@@ -1,0 +1,57 @@
+name: Validate and deploy SaaS staging
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: saas-staging
+  cancel-in-progress: false
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    environment: saas-staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            saas/package-lock.json
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m bigbungi.prepare && python -m bigbungi.model_access --offline
+      - run: OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m unittest discover -s tests -p 'test_*.py'
+      - run: npm ci && npm test
+        working-directory: web
+      - run: npm ci && npm test
+        working-directory: saas
+      - uses: actions/cache@v4
+        with:
+          path: .runtime/pyodide
+          key: pyodide-${{ hashFiles('web/pyodide-manifest.json') }}
+      - run: npm run build
+        working-directory: web
+        env:
+          VITE_EDITION: saas
+      - run: npm run build
+        working-directory: saas
+      - name: Deploy isolated staging and verify HTTPS/R2 hashes
+        run: npm run deploy:staging
+        working-directory: saas
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SAAS_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.SAAS_CLOUDFLARE_ACCOUNT_ID }}
+          SAAS_D1_ID: ${{ vars.SAAS_D1_ID }}
+          SAAS_APP_ORIGIN: ${{ vars.SAAS_APP_ORIGIN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TOSS_PAYMENT_CLIENT_KEY: ${{ secrets.TOSS_PAYMENT_CLIENT_KEY }}
+          TOSS_PAYMENT_SECRET_KEY: ${{ secrets.TOSS_PAYMENT_SECRET_KEY }}
+          TOSS_BILLING_CLIENT_KEY: ${{ secrets.TOSS_BILLING_CLIENT_KEY }}
+          TOSS_BILLING_SECRET_KEY: ${{ secrets.TOSS_BILLING_SECRET_KEY }}
+          BILLING_ENCRYPTION_KEY: ${{ secrets.BILLING_ENCRYPTION_KEY }}

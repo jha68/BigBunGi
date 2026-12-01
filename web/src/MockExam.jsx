@@ -7,6 +7,7 @@ import CodeEditor from "./CodeEditor.jsx";
 import { ExamAnswerFields, ExamConsole, MockRunToolbar, TaskFiles } from "./MockExamControls.jsx";
 import MockQuestionReview from "./MockQuestionReview.jsx";
 import RetryMark from "./RetryMark.jsx";
+import { AdSlot } from "./SaaSGate.jsx";
 import { preserveRetryScore } from "./mock-records.js";
 import {
   answerStatus, EXAM_SECTIONS, gradeExam, MOCK_CONTENT, MOCK_PREDICTION_FILE,
@@ -338,7 +339,7 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
 
 function ExamResults({
   exam, attempt, load, noteRecords, runner, updateRetry,
-  markedIds, showMarked, onToggleRetryMark,
+  markedIds, showMarked, onToggleRetryMark, adsEligible,
 }) {
   const [openId, setOpenId] = useState(null);
   const [markedOnly, setMarkedOnly] = useState(showMarked);
@@ -355,6 +356,7 @@ function ExamResults({
     <LoadState {...info}>
       {() => (
         <section className="mock-results">
+          <AdSlot eligible={adsEligible && !openId} />
           <header className="mock-panel mock-result-header">
             <div>
               <time dateTime={exam.date}>{examDate(exam.date)} 시행</time>
@@ -512,6 +514,7 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
   const submitted = saved.completed[view.round];
   return (
     <div className={"mock-page" + (view.mode === "attempt" && attempt ? " mock-taking" : "")}>
+      <AdSlot eligible={view.mode === 'list' && !saved.active} />
       {view.mode !== "list" && (
         <button className="mock-back" onClick={() => goTo("list")}>
           <ArrowLeft size={16} /> 회차 목록
@@ -558,6 +561,7 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
                   markedIds={saved.retryMarks?.[exam.round] ?? []}
                   showMarked={view.mode === "marked"}
                   onToggleRetryMark={(problemId) => toggleRetryMark(exam.round, problemId)}
+                  adsEligible={!saved.active}
                 />
               );
             }

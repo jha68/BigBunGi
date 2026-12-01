@@ -1,0 +1,122 @@
+"""Real local Worker/D1/R2 + Chromium. Provider responses are fixtures, not sandbox payments."""
+import asyncio
+import os
+from playwright.async_api import async_playwright, expect
+
+BASE = os.environ.get('APP_URL', 'http://127.0.0.1:3000')
+
+async def main():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH', '/usr/bin/chromium'), headless=True)
+        context = await browser.new_context(viewport={'width':1440,'height':1000})
+        page = await context.new_page()
+        errors, external = [], []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.on('request', lambda request: external.append(request.url) if request.url.startswith('http') and not request.url.startswith(BASE) and request.url != 'https://js.tosspayments.com/v2/standard' else None)
+        await page.goto(BASE)
+        await expect(page.get_by_text('비회원 무료 학습', exact=True)).to_be_visible()
+        await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_be_visible()
+        assert await page.locator('[data-ad-slot]').count() == 0, 'Editor must have no ad'
+        await page.locator('.brand').click()
+        await expect(page.locator('[data-ad-slot]')).to_have_count(1)
+        await page.get_by_role('button', name='이용권', exact=True).click()
+        await expect(page.get_by_role('dialog')).to_contain_text('50문제·모의시험 11회차')
+        await expect(page.get_by_role('dialog')).to_contain_text('월 6,900원')
+        await page.get_by_role('button', name='이용권 닫기').click()
+        await page.get_by_role('button', name='모의시험 연습하기', exact=True).click()
+        await expect(page.locator('.mock-round')).to_have_count(11)
+        await expect(page.locator('[data-ad-slot]')).to_have_count(1)
+        await page.get_by_role('button', name='응시 준비', exact=True).first.click()
+        await expect(page.get_by_role('button', name='시험 시작', exact=True)).to_be_enabled(timeout=120000)
+        await page.get_by_role('button', name='시험 시작', exact=True).click()
+        await expect(page.locator('.mock-taking')).to_be_visible()
+        assert await page.locator('[data-ad-slot]').count() == 0, 'Timed exam must have no ad'
+        page.once('dialog', lambda dialog: dialog.accept())
+        await page.get_by_role('button', name='최종 제출', exact=True).click()
+        await expect(page.locator('.mock-result-header')).to_be_visible()
+        await expect(page.locator('[data-ad-slot]')).to_have_count(1)
+        await page.locator('.mock-review-expand').first.click()
+        await expect(page.locator('[data-ad-slot]')).to_have_count(0)
+        print('Guest learning, single list ad and pricing verified.', flush=True)
+
+        await context.request.get(BASE + '/__test__/login/A')
+        await page.goto(BASE + '/?login=A#t1-01')
+        session_a = await page.evaluate("async () => (await fetch('/api/session')).json()")
+        account_a = session_a['user']['id']
+        editor = page.get_by_role('textbox', name='Python 코드 편집기')
+        await editor.click(); await page.keyboard.press('Control+a'); await page.keyboard.insert_text('print("ACCOUNT_A_CODE")')
+        await page.get_by_role('tab', name='노트', exact=True).click()
+        await page.get_by_label('풀이 노트', exact=True).fill('ACCOUNT_A_PRIVATE_NOTE')
+        await page.get_by_role('tab', name='AI 질문', exact=True).click()
+        await expect(page.locator('#gemini-key')).to_have_count(0)
+        await page.get_by_label('Gemini에게 질문', exact=True).fill('ACCOUNT_A_PRIVATE_QUESTION')
+        await page.get_by_role('button', name='Gemini 질문 보내기').click()
+        await expect(page.locator('.gemini-turn')).to_contain_text('모의 AI 답변')
+        await page.locator('.gemini-history-status.saved').wait_for(timeout=15000)
+        await expect(page.locator('.saas-account')).to_contain_text('AI 9회')
+        await page.get_by_role('tab', name='노트', exact=True).click()
+        await page.get_by_role('button', name='AI 대화로 노트 생성', exact=True).click()
+        await expect(page.locator('.note-ai-preview')).to_contain_text('모의 AI 답변')
+        await page.get_by_role('button', name='내 노트에 추가', exact=True).click()
+        await expect(page.locator('.saas-account')).to_contain_text('AI 8회')
+        # A second tab must not continue displaying A when the shared session changes.
+        other = await context.new_page(); await other.goto(BASE + '/#t1-01')
+        await expect(other.get_by_role('textbox', name='Python 코드 편집기')).to_contain_text('ACCOUNT_A_CODE')
+        await other.get_by_role('textbox', name='Python 코드 편집기').click()
+        await other.keyboard.press('End'); await other.keyboard.insert_text('\n# UNSAVED_ACCOUNT_A')
+        await page.get_by_role('button', name='로그아웃', exact=True).click()
+        await expect(page.get_by_text('비회원 무료 학습', exact=True)).to_be_visible()
+        await context.request.get(BASE + '/__test__/login/B')
+        await page.goto(BASE + '/?login=B#t1-01')
+        await expect(page.locator('.saas-account')).to_contain_text('AI 10회')
+        await expect(page.get_by_role('textbox', name='Python 코드 편집기')).not_to_contain_text('ACCOUNT_A_CODE')
+        await page.get_by_role('tab', name='노트', exact=True).click()
+        assert 'ACCOUNT_A_PRIVATE_NOTE' not in await page.locator('body').inner_text()
+        await page.get_by_role('tab', name='AI 질문', exact=True).click()
+        await expect(page.locator('.gemini-turn')).to_have_count(0)
+        await expect(other.get_by_role('textbox', name='Python 코드 편집기')).not_to_contain_text('ACCOUNT_A_CODE')
+        leaked = await page.evaluate("""async a => {
+          const r=await fetch('/api/state',{headers:{'X-BigBunGi-Account':a}}); return r.status;
+        }""", account_a)
+        assert leaked == 409, 'A stale tab must not write/read through B cookie'
+        assert await page.evaluate("id => !localStorage.getItem('bigbungi.saas.' + id + '.practice')", account_a)
+        print('Same browser A logout → B: code, notes, AI history and second tab isolated.', flush=True)
+
+        await page.get_by_role('button', name='이용권', exact=True).click()
+        await expect(page.get_by_role('dialog')).to_contain_text('가입·구매 10회')
+        await page.get_by_role('button', name='이용권 닫기').click()
+        await other.close()
+        # The SDK navigation is a fixture; approval/entitlement code is the real Worker.
+        await page.route('https://js.tosspayments.com/v2/standard', lambda route: route.fulfill(content_type='text/javascript', body="""
+          window.TossPayments = () => ({payment: ({customerKey}) => ({
+            requestPayment: async o => { const u=new URL(o.successUrl); u.searchParams.set('paymentKey','pay_'+o.orderId); u.searchParams.set('orderId',o.orderId); u.searchParams.set('amount',o.amount.value); location.assign(u); },
+            requestBillingAuth: async o => { const u=new URL(o.successUrl); u.searchParams.set('authKey','test-ui-auth'); u.searchParams.set('customerKey',customerKey); location.assign(u); }
+          })});
+        """))
+        await page.get_by_role('button', name='이용권', exact=True).click()
+        await page.get_by_role('button', name='일회 구매', exact=True).click()
+        await expect(page.locator('.saas-payment-result')).to_contain_text('결제가 완료됐습니다.')
+        await expect(page.locator('.saas-account')).to_contain_text('AI 40회')
+        await page.locator('.saas-payment-result').get_by_role('button', name='닫기', exact=True).click()
+        await page.locator('.brand').click()
+        await expect(page.locator('[data-ad-slot]')).to_have_count(0)
+        await page.get_by_role('button', name='이용권', exact=True).click()
+        await page.get_by_role('button', name='구독 시작 · 첫 달 4,900원', exact=True).click()
+        await expect(page.locator('.saas-payment-result')).to_contain_text('결제가 완료됐습니다.')
+        await expect(page.locator('.saas-account')).to_contain_text('AI 240회')
+        await page.locator('.saas-payment-result').get_by_role('button', name='닫기', exact=True).click()
+        await page.get_by_role('button', name='이용권', exact=True).click()
+        await expect(page.get_by_role('dialog')).to_contain_text('월 구독 200회 + 가입·구매 40회')
+        await page.get_by_role('button', name='기간 말에 구독 해지', exact=True).click()
+        await expect(page.get_by_role('dialog')).to_contain_text('해지 예약됨')
+        await page.get_by_role('button', name='이용권 닫기').click()
+        print('Checkout return, 4900 one-time, discounted subscription, balances, ad removal and cancellation UI verified with provider fixtures.', flush=True)
+        await page.set_viewport_size({'width':390,'height':844})
+        assert await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Mobile overflow'
+        await page.screenshot(path='/tmp/bigbungi-saas-mobile.png', full_page=True)
+        assert not errors, errors
+        assert not external, external
+        print('Mobile UI and server-only AI (no browser provider request) verified.', flush=True)
+        await browser.close()
+
+asyncio.run(main())

@@ -1,29 +1,156 @@
-# bigbungi.com 출시와 도메인 연결
+# bigbungi.com SaaS 개발·스테이징·출시
 
-SaaS의 공개 주소는 `https://bigbungi.com/`, API 기준 경로는 `https://bigbungi.com/api`다. 2026-12-01 기준 도메인은 Cloudflare에 등록됐고 공개 DNS에서 Cloudflare 네임서버 위임이 확인됐다. 루트 도메인에는 A·AAAA·CNAME 응답이 없으며, 현재 저장소의 자동 배포 대상은 기존 개인용 사이트다. [상품 정책](../README.md#saas-상품-정책) · [개인용 배포 안내](personal-edition.md)
+공개 예정 주소는 `https://bigbungi.com/`, API는 같은 원본의 `/api`다. 도메인은 Cloudflare에 구매되어 있지만 이 변경은 운영 Worker 연결, DNS 변경, 실제 결제를 활성화하지 않는다. 기존 개인용 사이트 `https://bigbungi.junununseo.com/`는 `.github/workflows/pages.yml`, `web/public/CNAME`, `sync/deploy.mjs`로 계속 운영한다.
 
-## Worker와 데이터 준비
+## 문서 목표와 기존 코드의 차이
 
-1. SaaS용 Worker와 D1·R2 바인딩을 스테이징과 운영 환경별로 구성한다. 일반 화면과 자료는 Workers Static Assets에서 제공한다. 검증된 Pyodide 배포 묶음 중 `statsmodels` 패키지 하나가 약 29.6MiB로 파일당 25MiB를 넘는다. 빌드에서 큰 파일을 R2로 분리하고 Worker가 기존 `/pyodide/0.27.7/` 경로에서 제공하도록 한다. [Workers 자산 한도](https://developers.cloudflare.com/workers/platform/limits/)
-2. Google 로그인에 사용할 원본은 `https://bigbungi.com`으로 정한다. 운영 OAuth 리디렉션 URI와 토스페이먼츠 결제 성공·실패 URL, 서버 웹훅에는 실제 구현한 HTTPS 경로를 각각 등록한다. 스테이징은 해당 환경의 주소와 테스트 키를 사용한다. Gemini 서비스 키와 결제 시크릿은 서버에 보관한다.
-3. 토스 테스트 환경에서 4,900원 일회 결제, 6,900원 직접 구독, 기존 구매자의 첫 달 4,900원과 다음 달 6,900원 갱신을 확인한다. 중복 통지와 환불 후에도 결제 원장·광고 권한·AI 잔여 횟수가 일치해야 한다. [토스페이먼츠 자동결제](https://docs.tosspayments.com/guides/v2/billing)
+기준은 2026-12-01 원격 main `7737cd1`이다. README와 AGENTS에는 상품·격리·배포 목표가 있었지만 구현은 개인용이었다.
 
-## 루트 도메인 연결
+| 영역 | 기존 main | 이번 구현 |
+| --- | --- | --- |
+| 배포 | GitHub Pages + 별도 개인 동기화 API | `VITE_EDITION=saas` 빌드, Workers Static Assets + 같은 원본 `/api` |
+| 계정 | 개인 비밀번호와 단일 `owner` | Google OIDC, 서버 세션, 계정 ID를 확인하는 API, 계정별 D1·브라우저 저장소 |
+| AI | 브라우저 개인 Gemini 키, 직접 호출 | Worker 서비스 키, 요청 예약·완료 원장, 성공만 1회 차감 |
+| 상품 | 문서에 정책만 존재 | 주문·결제 승인·월 갱신·해지·전액 환불, 이용권 화면 |
+| 런타임 | 전체 Pyodide를 Pages에 업로드 | 25MiB 초과 파일만 R2로 분리, 기존 경로·SHA-256 유지 |
+| 개인 기록 | 공용 owner 레코드 | 백업 지문·검증된 Google sub·별도 원본 바인딩이 필요한 일회 이전 |
 
-Worker가 스테이징에서 검증되면 Cloudflare 대시보드에서 `bigbungi.com` 영역이 **Active**인지 확인한다. **Workers & Pages → 배포한 SaaS Worker → Settings → Domains & Routes → Add → Custom Domain**에서 `bigbungi.com`을 연결한다. Cloudflare가 DNS 레코드와 TLS 인증서를 생성하므로 루트에 별도의 A 레코드나 GitHub Pages CNAME을 미리 만들 필요가 없다. [Cloudflare Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+구현 순서는 계정/기록 → AI 원장 → 결제 → 화면/자산 → 통합 검증이다. 학습 콘텐츠·브라우저 Python·채점기는 그대로 사용한다. 비회원도 50문제, 모의시험 11회차, 실행·채점·수동 노트를 무료로 쓴다.
 
-Wrangler로 도메인을 관리할 때는 SaaS **운영 환경**의 routes에 다음 항목을 사용한다. 이 예시는 개인용 동기화 Worker와 별도로 만들 SaaS Worker 설정의 일부다.
+## 실행과 검증
 
-```json
-{
-  "routes": [
-    { "pattern": "bigbungi.com", "custom_domain": true }
-  ]
-}
+저장소 루트에서 Python 3.12, Node 22 이상을 사용한다.
+
+```sh
+.venv/bin/python -m bigbungi.prepare
+.venv/bin/python -m bigbungi.model_access --offline
+npm ci --prefix web
+npm ci --prefix saas
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python -m unittest discover -s tests -p 'test_*.py'
+npm test --prefix web
+npm test --prefix sync
+npm test --prefix saas
+VITE_EDITION=saas npm run build --prefix web
+npm run build --prefix saas
+node saas/test-server.mjs
 ```
 
-## 전환 검증과 복구
+별도 터미널에서:
 
-- 인증서 발급 후 `https://bigbungi.com/`, `/content/catalog.json`, `/content/mock-exams/index.json`을 확인한다. 실제 브라우저에서 문제를 풀고 `statsmodels`를 불러 R2 파일 경로와 Python 실행을 함께 확인한다.
-- 새 도메인에서 두 계정으로 로그인해 기록 격리와 로그아웃을 확인한다. 브라우저 저장소와 세션 쿠키는 도메인별로 관리되므로 기존 주소에서 학습 기록을 백업하고 새 주소에서 다시 로그인한다. 개인 D1을 백업하고 기존 Worker의 `HISTORY_KEY` 바인딩을 보존한다. 개인 기록은 확인된 소유자에게만 가져오며 SaaS에는 서비스 전용 Gemini 키를 사용한다.
-- SaaS 배포 버전과 D1 마이그레이션 전 백업을 기록한다. 문제가 생기면 새 도메인에서 호환되는 이전 Worker 버전으로 복구하고, 결제 승인 건은 토스 조회 결과와 대조한다. 기존 개인용 주소는 기록 이전과 검증이 끝날 때까지 사용할 수 있도록 유지한다.
+```sh
+APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas.py
+APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_smoke.py
+```
+
+`test-server.mjs`는 **127.0.0.1에만** 열리는 테스트 서버다. 실제 Worker 코드와 D1/R2 에뮬레이터를 사용하고 Google/Gemini/토스 응답만 모의 처리한다. 테스트 로그인 경로는 Worker에 포함되지 않는다. OAuth 단위 테스트는 서명한 RSA ID 토큰·PKCE·nonce·단일 사용 state를 검증한다. 이는 Google 실제 로그인이나 토스 테스트 결제를 실행했다는 뜻이 아니다.
+
+`web`을 `VITE_EDITION` 없이 빌드하면 기존 개인용 버전이다. SaaS 테스트·개인용 테스트는 서로 다른 D1 스키마를 사용한다.
+
+## 계정과 저장
+
+- 로그인 시작 `/api/auth/google`, 콜백 `/api/auth/google/callback`.
+- Google 서명, issuer, audience, azp, nonce, 만료, 검증된 이메일을 확인한다. 사용자 식별자는 이메일 대신 변경되지 않는 Google `sub`다.
+- `__Host-bigbungi-saas` 쿠키는 Secure/HttpOnly/SameSite=Lax이며 토큰 해시만 D1에 보관한다. 로그아웃은 서버 세션을 삭제한다.
+- `/api/session` 이외 계정 API는 쿠키와 `X-BigBunGi-Account`가 모두 일치해야 한다. A 탭이 B 세션으로 바뀐 뒤 요청하면 409로 거부한다. 변경 요청은 정확한 Origin도 검사한다.
+- 첫 화면은 세션 확인이 끝날 때까지 계정 데이터를 렌더링하지 않는다. `bigbungi.saas.<account>.practice`, `.mock` 키를 사용하고 비회원은 별도의 `guest` 키를 쓴다. 로그아웃 때 해당 계정의 로컬 캐시를 지우며 다른 탭에도 계정 변경을 알린다. 개인용 키·비회원 기록을 새 계정에 자동 병합하지 않는다.
+- 코드·답안·노트·진행률은 `records(user_id, kind)`에 저장한다. AI 대화도 같은 계정으로 분리한다. 수정은 revision 비교로 충돌을 감지한다. 충돌 시 자동 덮어쓰지 않고 백업/새로고침을 안내한다.
+- 시험 진행 중 자료는 해당 계정의 브라우저에, 제출 결과는 D1에 저장한다. 다른 기기 간 시험 실시간 공동 편집은 지원하지 않는다.
+
+## AI 횟수와 결제 원장
+
+`saas/migrations/0001_saas.sql`에 사용자, 세션, 학습 기록, 주문, 구독, AI grant/요청, 이전 원장을 정의한다.
+
+| 상품 | 금액 | 권리 |
+| --- | ---: | --- |
+| 신규 가입 | 0원 | 계정 생성 트리거로 AI 10회 한 번 |
+| 광고 영구 제거 | 4,900원 | 광고 영구 제거 + 만료 없는 AI 30회 |
+| 직접 AI 구독 | 월 6,900원 | 결제 주기마다 AI 200회 + 기간 중 광고 제거 |
+| 영구 제거 구매자의 생애 첫 구독 | 첫 달 4,900원 | 이후 갱신·재구독 6,900원 |
+
+첫 구독 이력은 해지·환불 후에도 삭제하지 않는다. 월 사용권은 다음 주기에 이월되지 않으며 먼저 사용한다. 가입·구매 잔여분은 보존한다. 광고는 학습 홈/모의시험 목록과 결과 요약에 한 자리만 표시하고, 편집기·응시 중·결과의 코드 재풀이를 펼친 동안은 표시하지 않는다. 현재 광고 영역은 자체 안내이며 외부 광고 네트워크는 미연결이다.
+
+AI 요청은 서버가 예약할 사용권을 원자적으로 선택한다. 처리 중 예약은 다른 요청이 사용할 수 없다. 90초 내 정상 `STOP` 응답이 완료돼 D1에 결과가 저장될 때만 트리거가 1회를 차감한다. 빈 답변·제공자 오류·차단·잘린 응답·만료·취소에는 차감하지 않는다. 예약은 120초 만료다. 요청 ID/내용 지문과 성공 응답을 저장하여 중복 재시도는 같은 응답을 반환한다. 성공과 취소가 경합하면 D1에 먼저 확정된 상태를 따르며 이미 완료된 답변은 취소 응답에서도 복원한다. 브라우저의 질문 이력은 AI 요청 ID를 보존해 응답 유실 후 다시 조회할 수 있다. 중복 HTTP 전송으로는 결제나 AI 횟수가 늘지 않는다.
+
+토스 일반 결제와 자동결제는 각각의 API 개별 연동 `test_ck_`/`test_sk_` 키를 사용한다. 결제 위젯 `gck` 키가 아니다. 가격은 서버가 결정한다. 자동결제 빌링키는 서비스 전용 AES-GCM 키로 암호화해 저장한다. 노출되는 것은 공개 clientKey와 불투명 customerKey뿐이다.
+
+- `/api/billing/orders`: 서버 가격으로 주문 생성/내 계정 주문 조회.
+- `/api/billing/confirm`: 4,900원 일회 승인.
+- `/api/billing/authorize`: 카드 인증 후 빌링키 발급과 첫 구독 결제.
+- `/api/billing/cancel`: 기간 말 해지 예약. 현재 주기의 권리·노트·별도 영구 광고 제거는 유지.
+- `/api/billing/refund`: 해당 계정 주문의 **전액** 취소. 해당 grant의 미사용분과 권리만 회수하며 노트는 보존. 부분 환불은 자동 처리하지 않고 운영자 확인 오류를 반환한다.
+- `/api/billing/reconcile`: 응답 유실 등 미확정 주문의 토스 상태 조회.
+- `/api/billing/webhook`: 수신 내용으로 권리를 지급하지 않고, 서버 인증으로 토스 주문을 다시 조회해 금액·통화·주문 ID·결제 상태를 검증한다. 중복 통지는 상태 전이와 유일한 grant로 멱등 처리한다.
+- 15분 주기 Cron이 월 갱신을 처리한다. 주문 ID는 계정과 주기에서 결정하고 항상 6,900원이다. 재시도 전 토스 조회를 수행한다. 24시간 넘은 미확정 주문은 새 승인 없이 운영자 대조가 필요하다. 결제 실패 시 지난 기간의 월 횟수·광고 제거가 연장되지 않는다.
+
+## Cloudflare 스테이징 준비
+
+GitHub `saas-staging` environment에 별도 자원을 등록한다. 기존 `bigbungi-sync` D1과 개인용 secret을 재사용하지 않는다.
+
+1. Cloudflare에서 `bigbungi-saas-staging` D1과 `bigbungi-saas-staging-runtime` R2 버킷을 생성한다. SaaS 전용 API 토큰에 해당 계정의 Workers Scripts, D1, R2 권한을 부여한다.
+2. 스테이징 주소는 `https://bigbungi-saas-staging.<계정-subdomain>.workers.dev`로 정한다. 이 주소를 `SAAS_APP_ORIGIN` 변수에, D1 ID를 `SAAS_D1_ID` 변수에 등록한다.
+3. GitHub environment secrets를 등록한다.
+
+| 이름 | 용도 |
+| --- | --- |
+| `SAAS_CLOUDFLARE_ACCOUNT_ID`, `SAAS_CLOUDFLARE_API_TOKEN` | 스테이징 배포 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth 웹 앱 |
+| `GEMINI_API_KEY` | 서버 전용 Gemini 서비스 키 |
+| `TOSS_PAYMENT_CLIENT_KEY`, `TOSS_PAYMENT_SECRET_KEY` | 일반 결제 테스트 키 |
+| `TOSS_BILLING_CLIENT_KEY`, `TOSS_BILLING_SECRET_KEY` | 자동결제 테스트 키 |
+| `BILLING_ENCRYPTION_KEY` | 32바이트 무작위 값의 64자리 hex. 배포마다 바꾸지 말고 안전하게 백업 |
+
+4. Google OAuth 테스트 사용자 두 명과 스테이징 원본, `<스테이징>/api/auth/google/callback`을 등록한다.
+5. 토스 성공 URL `<스테이징>/billing/success`, 자동결제 성공 URL `<스테이징>/billing/billing-success`, 실패 URL `<스테이징>/billing/fail`, 웹훅 `<스테이징>/api/billing/webhook`을 사용한다. 카드 정보는 토스 결제창에만 입력한다.
+6. GitHub Actions의 **Validate and deploy SaaS staging**을 수동 실행한다. 로컬에서는 동일한 secrets와 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `SAAS_D1_ID`, `SAAS_APP_ORIGIN` 환경을 제공하고 `npm run deploy:staging --prefix saas`를 실행한다.
+
+배포기는 D1 마이그레이션, R2 업로드, Worker secret 등록, Static Assets/Worker 배포와 HTTPS 검증을 수행한다. Pyodide 런타임 빌드 단계가 원본·캐시를 SHA-256으로 검증하고, `build.mjs`가 25MiB 초과 파일을 다시 검증해 `sha256/<해시>/<파일명>`에 보관한다. Worker는 빌드에 고정된 매핑으로 **기존** `/pyodide/0.27.7/<파일명>`을 제공한다. 배포 후 해당 URL을 다운로드해 SHA-256을 재확인한다. 기존 Pyodide lockfile/클라이언트 무결성 검증을 유지한다. 예전 해시의 R2 객체는 롤백을 위해 삭제하지 않는다.
+
+## 개인용 owner 기록 이전
+
+1. 개인 D1 `bigbungi-sync`를 `wrangler d1 export bigbungi-sync --remote --output <안전한-백업.sql>`로 백업한다. 파일과 SHA-256, 기존 Worker의 `HISTORY_KEY`, `PASSWORD_HASH` 등 복구 비밀값을 저장소 밖에 안전하게 보관한다. 기존 개인용 배포와 키를 변경하지 않는다.
+2. 원소유자가 Google 로그인한 계정의 `google_sub`를 운영자가 독립적으로 확인한다. 첫 가입자나 같은 이메일이라고 자동 인정하지 않는다.
+3. 이전 작업에만 SaaS Worker에 원본 D1의 `LEGACY_DB` 바인딩과 `LEGACY_OWNER_GOOGLE_SUB`, `LEGACY_BACKUP_SHA256`, `LEGACY_HISTORY_KEY` secrets를 추가한다. 기본 배포에는 원본 바인딩이 없다.
+4. 해당 계정으로 `/api/migration/owner`에 Origin/계정 헤더를 포함해 POST한다. 빈 대상 계정에만 원자적으로 복사하며 기존 SaaS 기록이 있거나 이미 이전한 경우 거부한다. 개인 Gemini API 키/설정은 가져오지 않는다. 대화 복호화 실패 시 전체 이전을 중단한다.
+5. 코드·노트·대화를 확인하고 임시 `LEGACY_DB`/secrets 바인딩을 제거한다. 원본 D1과 백업은 보존한다.
+
+## 외부 스테이징 인수 검증
+
+로컬 자동화 통과와 별도로 아래 실제 작업을 완료해야 한다.
+
+- 두 실제 Google 테스트 계정으로 가입하고 각 10회, 재로그인 시 추가 지급 없음 확인.
+- A 코드·수동 노트·AI 대화 작성 → 로그아웃 → 같은 브라우저 B 로그인. 다른 열린 탭/새로고침/모의시험에서도 A 자료 미노출 확인.
+- 비회원 50문제·11회차와 브라우저 Python 실행/채점, `statsmodels` R2 로드·해시 확인.
+- 실제 Gemini 정상·취소·네트워크 오류 후 잔여 횟수와 서버 원장 대조.
+- 토스 **테스트 환경**에서 일회 4,900원, 직접 구독 6,900원, 영구 제거 구매 후 첫 구독 4,900원, 다음 주기 6,900원, 재구독 6,900원 확인. 갱신 시간 이동은 스테이징 테스트 계정에만 적용한다.
+- 테스트 해지·전액 환불·토스 재전송 웹훅·승인 응답 유실을 재현하고 토스 대시보드와 D1의 결제/사용권을 대조한다. 테스트 기록의 paymentKey/orderId와 실행 시간을 보관하되 secrets는 기록하지 않는다.
+
+## 출시 단계 — 아직 실행하지 않음
+
+스테이징을 통과한 뒤 운영 D1/R2/Google OAuth/서비스 키를 별도로 준비한다. 서비스 약관·개인정보/AI 전송 안내·사업자/연락처·환불 정책과 토스 자동결제 계약/심사를 완료한다. 현재 전액 환불 API의 서비스 정책을 확정한다. 실제 광고 네트워크를 연결할 경우 기존 한 자리·편집기 제외 규칙을 지킨다.
+
+운영 배포는 `SAAS_RELEASE_APPROVED=true`로 명시해야 하며, 현 전환 배포 스크립트는 운영에서도 테스트 키만 허용하고 도메인을 연결하지 않는다. 실제 결제 전환은 출시 변경으로 `PAYMENTS_MODE=live`, `LIVE_PAYMENTS_ENABLED=true`, 운영 `live_ck_`/`live_sk_` 키를 함께 적용한다. 스테이징은 live 키를 거부한다.
+
+Cloudflare 영역이 Active인지 확인하고 **Workers & Pages → 운영 Worker → Settings → Domains & Routes → Add → Custom Domain**에서 `bigbungi.com`을 연결한다. 별도 출시 설정에만 다음 route를 추가한다. 개인용 CNAME은 수정하지 않는다.
+
+```json
+{ "routes": [{ "pattern": "bigbungi.com", "custom_domain": true }] }
+```
+
+운영 HTTPS `/`, `/api/health`, 콘텐츠 인덱스, 로그인 콜백, R2 경로와 두 계정 격리를 다시 확인한다. D1 백업, 배포 버전, 암호화 키를 보관하고 결제 갱신 오류/미확정 주문을 감시한다. 문제가 생기면 결제 승인 건을 토스 조회 결과와 대조한 뒤 호환되는 이전 Worker와 유지된 R2 해시로 복구한다. 개인용 주소는 이전과 검증이 끝날 때까지 유지한다.
+
+참고: [Cloudflare Static Assets](https://developers.cloudflare.com/workers/static-assets/binding/) · [Workers 자산 한도](https://developers.cloudflare.com/workers/platform/limits/) · [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) · [토스 자동결제](https://docs.tosspayments.com/guides/v2/billing) · [토스 API](https://docs.tosspayments.com/reference)
+
+## 이번 로컬 검증 기록 (2026-12-01)
+
+| 실행 항목 | 결과 |
+| --- | --- |
+| Python `unittest` | 12개 통과: 콘텐츠·기준 풀이·런타임 자산 검증 |
+| `web` Node 테스트 | 70개 통과: 기존 채점/AI/저장 + 계정 요청·응답 유실 복구 |
+| `sync` Node 테스트 | 18개 통과: 기존 개인용 비밀번호·암호화 저장·배포 제한 |
+| `saas` Worker/D1/R2 테스트 | 27개 통과: Google 서명·state, 계정 격리, AI 차감·실패·취소·경합, 상품/갱신/환불/웹훅/응답 유실, owner 이전, 자산 분리 |
+| 실제 Chromium `browser_smoke.py` | 50개 기준 풀이 전부 실제 WASM 실행·채점 통과. 오류/중지/자동 저장/수동 노트/모바일, 외부 HTTP 요청 0개 |
+| 실제 Chromium `browser_saas.py` | 같은 브라우저와 다른 탭의 A→로그아웃→B 격리, 무료 11회차 목록, 시간제한 시험·결과·편집기 광고 규칙, AI 질문/노트, 결제 완료 화면·잔여분·해지 흐름 통과 (제공자 응답은 모의) |
+| 개인용 `browser_gemini.py`, `browser_editor.py` | 키 연결·오류·노트·취소·재풀이 보존 및 Ctrl/Cmd+Enter·IME·해설 검증 통과 |
+| SaaS/개인용 Vite 빌드, Wrangler `--dry-run` | 통과. Static Assets 475개, 초과 `statsmodels` 31,032,057바이트를 기존 경로의 R2로 분리 |
+
+외부 비밀값이 없는 상태에서 실제 배포기는 `Missing CLOUDFLARE_ACCOUNT_ID`로 배포 전 중단됨을 확인했다. 사용자 요청에 따라 외부 설정은 추후 진행한다. 실제 Google 로그인, 실제 Gemini 생성, **토스 테스트 환경**의 카드 인증·승인·갱신·환불·웹훅, Cloudflare 원격 D1/R2/스테이징 HTTPS, 실제 개인 owner 이전은 아직 검증하지 않았다. 운영 결제와 `bigbungi.com` 연결은 실행하지 않았다. 위 외부 스테이징 인수 검증을 완료하기 전 출시 완료로 간주하지 않는다.

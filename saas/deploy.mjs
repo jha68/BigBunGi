@@ -1,0 +1,175 @@
+import { readFile, writeFile, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+const root = fileURLToPath(new URL(".", import.meta.url));
+export function deploymentConfig(environment, vars) {
+  if (!["staging", "production"].includes(environment))
+    throw new Error("Choose staging or production.");
+  if (environment === "production" && vars.SAAS_RELEASE_APPROVED !== "true")
+    throw new Error(
+      "Production is a release step. Set SAAS_RELEASE_APPROVED only after staging acceptance.",
+    );
+  for (const name of [
+    "CLOUDFLARE_ACCOUNT_ID",
+    "CLOUDFLARE_API_TOKEN",
+    "SAAS_D1_ID",
+    "SAAS_APP_ORIGIN",
+  ])
+    if (!vars[name]) throw new Error("Missing " + name);
+  if (
+    !/^[a-f0-9-]{36}$/.test(vars.SAAS_D1_ID) ||
+    /^0+-0+-0+-0+-0+$/.test(vars.SAAS_D1_ID)
+  )
+    throw new Error("Set a dedicated SaaS D1 database ID.");
+  const origin = new URL(vars.SAAS_APP_ORIGIN);
+  if (origin.protocol !== "https:" || origin.origin !== vars.SAAS_APP_ORIGIN)
+    throw new Error("SAAS_APP_ORIGIN must be an HTTPS origin without a path.");
+  if (
+    environment === "staging" &&
+    ["bigbungi.com", "bigbungi.junununseo.com"].includes(origin.hostname)
+  )
+    throw new Error("Staging must use a separate hostname.");
+  const name = "bigbungi-saas-" + environment;
+  return {
+    name,
+    main: "worker.mjs",
+    compatibility_date: "2026-07-01",
+    account_id: vars.CLOUDFLARE_ACCOUNT_ID,
+    workers_dev: environment === "staging",
+    assets: {
+      directory: "dist/assets",
+      binding: "ASSETS",
+      not_found_handling: "single-page-application",
+      run_worker_first: ["/api", "/api/*", "/pyodide/*"],
+    },
+    vars: {
+      ENVIRONMENT: environment,
+      APP_ORIGIN: origin.origin,
+      PAYMENTS_MODE: "test",
+      LIVE_PAYMENTS_ENABLED: "false",
+      GEMINI_MODEL: vars.GEMINI_MODEL || "gemini-2.5-flash",
+    },
+    d1_databases: [
+      {
+        binding: "DB",
+        database_name: name,
+        database_id: vars.SAAS_D1_ID,
+        migrations_dir: "migrations",
+      },
+    ],
+    r2_buckets: [{ binding: "PYODIDE_R2", bucket_name: name + "-runtime" }],
+    triggers: { crons: ["*/15 * * * *"] },
+  };
+}
+function wrangler(args, input) {
+  const result = spawnSync(resolve(root, "node_modules/.bin/wrangler"), args, {
+    cwd: root,
+    env: process.env,
+    encoding: "utf8",
+    input,
+    stdio: input === undefined ? "inherit" : ["pipe", "inherit", "inherit"],
+  });
+  if (result.status !== 0)
+    throw new Error("Wrangler command failed: " + args.slice(0, 2).join(" "));
+}
+async function deploy(environment) {
+  const config = deploymentConfig(environment, process.env),
+    path = resolve(root, ".deploy-" + environment + ".json");
+  const secretNames = [
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "GEMINI_API_KEY",
+    "TOSS_PAYMENT_CLIENT_KEY",
+    "TOSS_PAYMENT_SECRET_KEY",
+    "TOSS_BILLING_CLIENT_KEY",
+    "TOSS_BILLING_SECRET_KEY",
+    "BILLING_ENCRYPTION_KEY",
+  ];
+  const secrets = Object.fromEntries(
+    secretNames.map((name) => {
+      if (!process.env[name]) throw new Error("Missing Worker secret: " + name);
+      return [name, process.env[name]];
+    }),
+  );
+  for (const name of secretNames.filter((x) => x.startsWith("TOSS_")))
+    if (!secrets[name].startsWith("test_"))
+      throw new Error(
+        "Only Toss test keys are accepted by this transition deployment.",
+      );
+  if (!/^[a-f0-9]{64}$/.test(secrets.BILLING_ENCRYPTION_KEY))
+    throw new Error(
+      "BILLING_ENCRYPTION_KEY must be 32 random bytes as hex. Preserve it across deployments.",
+    );
+  await writeFile(path, JSON.stringify(config, null, 2));
+  try {
+    wrangler(["d1", "migrations", "apply", "DB", "--remote", "--config", path]);
+    const manifest = JSON.parse(
+      await readFile(resolve(root, "generated/r2-manifest.json")),
+    );
+    for (const asset of Object.values(manifest)) {
+      const file = resolve(root, "dist/r2", asset.key),
+        bytes = await readFile(file);
+      if (
+        bytes.length !== asset.size ||
+        createHash("sha256").update(bytes).digest("hex") !== asset.sha256
+      )
+        throw new Error("R2 asset integrity check failed.");
+      wrangler([
+        "r2",
+        "object",
+        "put",
+        config.r2_buckets[0].bucket_name + "/" + asset.key,
+        "--file",
+        file,
+        "--remote",
+        "--content-type",
+        "application/octet-stream",
+        "--cache-control",
+        "public, max-age=31536000, immutable",
+        "--config",
+        path,
+      ]);
+    }
+    // Upload secrets before exposing this version. Wrangler creates a draft Worker if necessary.
+    wrangler(["secret", "bulk", "--config", path], JSON.stringify(secrets));
+    wrangler(["deploy", "--config", path]);
+    for (const route of [
+      "/",
+      "/api/health",
+      "/content/catalog.json",
+      "/content/mock-exams/index.json",
+    ]) {
+      const response = await fetch(config.vars.APP_ORIGIN + route);
+      if (!response.ok)
+        throw new Error("Deployed HTTPS check failed: " + route);
+      if (
+        route === "/content/catalog.json" &&
+        (await response.json()).length !== 50
+      )
+        throw new Error("Unexpected catalog size.");
+    }
+    for (const [route, asset] of Object.entries(manifest)) {
+      const response = await fetch(config.vars.APP_ORIGIN + route);
+      if (
+        !response.ok ||
+        createHash("sha256")
+          .update(Buffer.from(await response.arrayBuffer()))
+          .digest("hex") !== asset.sha256
+      )
+        throw new Error("Deployed R2 integrity check failed: " + route);
+    }
+    console.log(
+      "Staging HTTPS, catalog and R2 hashes verified:",
+      config.vars.APP_ORIGIN,
+    );
+  } finally {
+    await rm(path, { force: true });
+  }
+}
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  deploy(process.argv[2]).catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });

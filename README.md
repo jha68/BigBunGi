@@ -6,7 +6,7 @@
 
 ## SaaS 상품 정책
 
-아래는 새 서비스에 구현할 상품입니다. 현재 개인용 버전은 브라우저 저장, 개인 비밀번호 동기화, 개인 Gemini 키를 사용합니다. [개인용 버전 운영 안내](docs/personal-edition.md)
+아래 상품은 별도 SaaS 모드에 구현했습니다. 외부 계정 설정과 스테이징 인수 검증을 거쳐 출시합니다. 현재 공개된 개인용 버전은 브라우저 저장, 개인 비밀번호 동기화, 개인 Gemini 키를 사용합니다. [개인용 버전 운영 안내](docs/personal-edition.md)
 
 | 상품 | 가격 | 제공 내용 |
 | --- | ---: | --- |
@@ -36,7 +36,7 @@ AI 질문 답변이나 노트 생성이 정상 완료될 때 1회를 사용합�
 
 ## 실행 구조
 
-React, CodeMirror, Vite를 사용합니다. Python 3.12(Pyodide)는 브라우저의 Web Worker 안에서 실행되며, 풀이와 채점은 API 키 없이 작동합니다. SaaS에서는 Cloudflare Workers Static Assets가 화면을 제공하고, 같은 도메인의 `/api`에서 로그인·학습 기록·결제·AI 중계를 처리할 예정입니다. D1에 계정별 기록과 결제·이용권 원장을 저장하고, 정적 자산 한도를 넘는 파일은 R2에서 제공합니다.
+React, CodeMirror, Vite를 사용합니다. Python 3.12(Pyodide)는 브라우저의 Web Worker 안에서 실행되며, 풀이와 채점은 API 키 없이 작동합니다. SaaS에서는 Cloudflare Workers Static Assets가 화면을 제공하고, 같은 도메인의 `/api`에서 로그인·학습 기록·결제·AI 중계를 처리합니다. `saas/`에 별도 Worker·D1 스키마·결제 원장을 두며, 정적 자산 한도를 넘는 파일은 R2에서 제공합니다. `VITE_EDITION=saas`로 빌드하면 SaaS 모드가 되고, 기본 빌드와 기존 Pages 배포는 개인용 버전을 유지합니다.
 
 Python 런타임과 모든 기본 패키지는 현재 사이트의 `pyodide/0.27.7/`에서 제공합니다. pandas·NumPy는 초기화 때, scipy·scikit-learn·statsmodels·matplotlib는 코드의 import에 따라 같은 도메인에서 추가 로드됩니다. 실행 환경을 받기 위해 외부 CDN이나 PyPI에 접속하지 않습니다. 첫 실행에는 사이트 접속이 필요하며 이후 브라우저 캐시를 활용합니다. multiprocessing·임의의 네이티브 패키지·서버 파일 접근은 지원하지 않습니다. 각 실행은 새로운 풀이 네임스페이스와 새로운 `data/` 작업 폴더를 사용합니다.
 
@@ -103,7 +103,10 @@ Gemini 테스트는 Google의 HTTP 응답을 모의 처리하고 실제 Python �
 
 | 경로 | 역할 |
 |---|---|
-| `docs/saas-deployment.md` | 운영 도메인, Cloudflare 설정과 출시 검증 |
+| `docs/saas-deployment.md` | 구현 차이, 로컬 검증, 스테이징 설정, 운영 출시 절차 |
+| `saas/` | Google 로그인·계정 D1·AI 원장·토스 결제·R2 배포 |
+| `web/src/SaaSGate.jsx` | SaaS 계정 전환·이용권·광고 위치·결제 화면 |
+| `tests/browser_saas.py` | 동일 브라우저 계정 전환과 SaaS UI 검증 |
 | `docs/personal-edition.md` | 기존 GitHub Pages·개인 동기화·개인 Gemini 키 운영 |
 | `bigbungi/extra_content.py` | 추가 34문제의 조건·스키마·기준 풀이·힌트·해설 |
 | `bigbungi/extra_datasets.py` | 기존 데이터와 독립된 시드로 추가 합성 데이터 생성 |

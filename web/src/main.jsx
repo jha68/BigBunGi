@@ -48,6 +48,8 @@ import useMockExam from "./useMockExam.js";
 import RetryMark from "./RetryMark.jsx";
 import { gradeNumeric, gradePrediction } from "./grading.js";
 import SyncGate, { SyncStatus } from "./SyncGate.jsx";
+import SaaSGate, { SaaSAccount, AdSlot } from "./SaaSGate.jsx";
+import { SAAS_ENABLED } from "./saas-client.js";
 import "./styles.css";
 
 const BASE = import.meta.env.BASE_URL;
@@ -74,7 +76,7 @@ function savedState() {
     return {};
   }
 }
-const initial = { ...savedState(), mockExam: mockRecords(readMockExam()) };
+const initial = SAAS_ENABLED ? {} : { ...savedState(), mockExam: mockRecords(readMockExam()) };
 async function jsonFile(path) {
   const r = await fetch(BASE + path);
   if (!r.ok)
@@ -162,7 +164,7 @@ function RetryProblemDialog({ problem, onContinue, onReset }) {
   );
 }
 
-function App({ initialState = initial, onStateChange, syncControls }) {
+function App({ initialState = initial, onStateChange, syncControls, storageKey = STORAGE, mockStorageKey }) {
   const [catalog, setCatalog] = useState([]),
     [selected, setSelected] = useState(
       location.hash.slice(1) || initialState.selected || "t1-01",
@@ -179,7 +181,7 @@ function App({ initialState = initial, onStateChange, syncControls }) {
   const [aiExpanded, setAiExpanded] = useState(false);
   const [homeMode, setHomeMode] = useState("overview");
   const [mockExamView, setMockExamView] = useState(null);
-  const mockExam = useMockExam(initialState.mockExam);
+  const mockExam = useMockExam(initialState.mockExam, mockStorageKey);
   const { completed, retryMarks, retryMarkTimes } = mockExam.saved;
   const [retryProblem, setRetryProblem] = useState(null);
   const [solutions, setSolutions] = useState({}),
@@ -335,13 +337,13 @@ function App({ initialState = initial, onStateChange, syncControls }) {
   }), [drafts, answers, notes, highlights, progress, practiceSelected]);
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE, JSON.stringify(practiceSnapshot));
+      localStorage.setItem(storageKey, JSON.stringify(practiceSnapshot));
     } catch {
       notify(
         "브라우저 저장 공간이 부족해 자동 저장하지 못했습니다. 코드를 다운로드해 주세요.",
       );
     }
-  }, [practiceSnapshot, notify]);
+  }, [practiceSnapshot, notify, storageKey]);
   useEffect(() => {
     onStateChange?.({ ...practiceSnapshot, mockExam: { completed, retryMarks, retryMarkTimes } });
   }, [practiceSnapshot, completed, retryMarks, retryMarkTimes, onStateChange]);
@@ -912,7 +914,7 @@ function App({ initialState = initial, onStateChange, syncControls }) {
             </strong>
           </div>
           <div className="topbar-right">
-            {syncControls ? (
+            {syncControls?.saas ? <SaaSAccount /> : syncControls ? (
               <SyncStatus controls={syncControls} />
             ) : (
               <span className="autosave">
@@ -930,6 +932,8 @@ function App({ initialState = initial, onStateChange, syncControls }) {
             </a>
           </div>
         </header>
+        {syncControls?.saas && syncControls.error && <div className="fetch-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>다시 저장</button></div>}
+        <AdSlot eligible={selected === 'home' && homeMode === 'overview' && !mockExam.saved.active} />
         {inMockExam ? (
           <MockExam
             load={jsonFile}
@@ -1696,19 +1700,24 @@ function App({ initialState = initial, onStateChange, syncControls }) {
   );
 }
 
+const Gate = SAAS_ENABLED ? SaaSGate : SyncGate;
 createRoot(document.getElementById("root")).render(
-  <SyncGate initialState={initial}>
-    {(restored, onStateChange, syncControls) => (
+  <Gate initialState={initial}>
+    {(restored, onStateChange, syncControls, identity) => (
       <GeminiProvider
+        key={identity?.user?.id || (SAAS_ENABLED ? 'guest' : 'personal')}
         settingsApi={syncControls?.settingsApi}
         registerBeforeLogout={syncControls?.registerBeforeLogout}
+        saas={identity}
       >
         <App
           initialState={restored}
           onStateChange={onStateChange}
           syncControls={syncControls}
+          storageKey={identity?.storage.practice}
+          mockStorageKey={identity?.storage.mock}
         />
       </GeminiProvider>
     )}
-  </SyncGate>,
+  </Gate>,
 );

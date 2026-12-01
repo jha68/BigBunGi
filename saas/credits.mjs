@@ -1,0 +1,250 @@
+import { now, stmt, sha256, fail, json, body } from "./common.mjs";
+import {
+  makeRequest,
+  makeNoteRequest,
+  makeStudyRequest,
+} from "../web/src/gemini.js";
+
+export async function entitlements(env, userId) {
+  const at = now();
+  const rows = (
+    await stmt(
+      env,
+      `SELECT g.*, (SELECT COUNT(*) FROM ai_requests a WHERE a.grant_id=g.id AND a.status='pending' AND a.expires_at>?) AS reserved FROM credit_grants g WHERE g.user_id=? AND (g.expires_at IS NULL OR g.expires_at>?)`,
+      at,
+      userId,
+      at,
+    ).all()
+  ).results;
+  const monthly = rows
+    .filter((x) => x.kind === "monthly")
+    .reduce((sum, x) => sum + Math.max(0, x.remaining - x.reserved), 0);
+  const permanent = rows
+    .filter((x) => x.kind !== "monthly")
+    .reduce((sum, x) => sum + Math.max(0, x.remaining - x.reserved), 0);
+  const paid = await stmt(
+    env,
+    "SELECT id FROM orders WHERE user_id=? AND product='ad_free' AND status='paid' LIMIT 1",
+    userId,
+  ).first();
+  const subscription = await stmt(
+    env,
+    "SELECT status,period_end FROM subscriptions WHERE user_id=?",
+    userId,
+  ).first();
+  const user = await stmt(
+    env,
+    "SELECT first_subscribed_at FROM users WHERE id=?",
+    userId,
+  ).first();
+  return {
+    monthly,
+    permanent,
+    total: monthly + permanent,
+    permanentAdFree: !!paid,
+    adFree:
+      !!paid ||
+      !!(subscription?.period_end > at && subscription.status !== "ended"),
+    subscription,
+    firstMonthPrice: paid && !user.first_subscribed_at ? 4900 : 6900,
+  };
+}
+
+export async function cancelAI(env, userId, id) {
+  if (!/^[a-zA-Z0-9_-]{8,120}$/.test(id)) fail(400, "요청 ID를 확인해 주세요.");
+  await env.DB.batch([
+    stmt(
+      env,
+      "INSERT OR IGNORE INTO ai_cancellations VALUES(?,?,?)",
+      userId,
+      id,
+      now(),
+    ),
+    stmt(
+      env,
+      "UPDATE ai_requests SET status='cancelled' WHERE user_id=? AND id=? AND status='pending'",
+      userId,
+      id,
+    ),
+  ]);
+  const request = await stmt(
+    env,
+    "SELECT status,response FROM ai_requests WHERE user_id=? AND id=?",
+    userId,
+    id,
+  ).first();
+  // Completion and cancellation linearize in D1. A completed answer remains retrievable.
+  return json({
+    status: request?.status || "cancelled",
+    ...(request?.status === "succeeded" ? JSON.parse(request.response) : {}),
+  });
+}
+
+export async function generate(request, env, userId) {
+  const input = await body(request, 256 * 1024);
+  const {
+    requestId,
+    task = "chat",
+    context,
+    question,
+    history = [],
+    instructions = "",
+  } = input;
+  if (
+    !/^[a-zA-Z0-9_-]{8,120}$/.test(requestId || "") ||
+    !["chat", "study", "notes"].includes(task) ||
+    !Array.isArray(history) ||
+    history.length > 200
+  )
+    fail(400, "AI 요청 형식을 확인해 주세요.");
+  if (!env.GEMINI_API_KEY)
+    fail(503, "AI 서비스를 준비 중입니다. 횟수는 차감되지 않습니다.");
+  const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+  if (!/^gemini-[a-zA-Z0-9._-]+$/.test(model))
+    fail(503, "AI 모델 설정을 확인해 주세요.");
+  let payload;
+  try {
+    payload =
+      task === "notes"
+        ? makeNoteRequest({ history, instructions })
+        : task === "study"
+          ? makeStudyRequest({ context, question, history })
+          : makeRequest({ context, question, history });
+  } catch {
+    fail(400, "질문·컨텍스트·노트 생성 요청을 확인해 주세요.");
+  }
+  const fingerprint = await sha256(JSON.stringify({ task, payload }));
+  const existing = await stmt(
+    env,
+    "SELECT * FROM ai_requests WHERE user_id=? AND id=?",
+    userId,
+    requestId,
+  ).first();
+  if (existing) {
+    if (existing.fingerprint !== fingerprint)
+      fail(409, "같은 요청 ID의 내용이 달라졌습니다.");
+    if (existing.status === "succeeded")
+      return json({ ...JSON.parse(existing.response), replayed: true });
+    if (existing.status === "pending" && existing.expires_at > now())
+      return json({ error: "같은 요청을 처리 중입니다.", pending: true }, 409);
+    return json(
+      {
+        error: "종료된 요청입니다. 새 요청으로 다시 시도해 주세요.",
+        terminal: true,
+      },
+      409,
+    );
+  }
+  const at = now();
+  const reserved = await stmt(
+    env,
+    `INSERT OR IGNORE INTO ai_requests(user_id,id,fingerprint,status,grant_id,created_at,expires_at)
+    SELECT ?,?,?,'pending',g.id,?,? FROM credit_grants g
+    WHERE g.user_id=? AND (g.expires_at IS NULL OR g.expires_at>?)
+      AND g.remaining > (SELECT COUNT(*) FROM ai_requests a WHERE a.grant_id=g.id AND a.status='pending' AND a.expires_at>?)
+      AND NOT EXISTS(SELECT 1 FROM ai_cancellations WHERE user_id=? AND id=?)
+    ORDER BY CASE g.kind WHEN 'monthly' THEN 0 ELSE 1 END, g.expires_at, g.id LIMIT 1`,
+    userId,
+    requestId,
+    fingerprint,
+    at,
+    at + 120,
+    userId,
+    at,
+    at,
+    userId,
+    requestId,
+  ).run();
+  if (!reserved.meta.changes) {
+    if (
+      await stmt(
+        env,
+        "SELECT id FROM ai_requests WHERE user_id=? AND id=?",
+        userId,
+        requestId,
+      ).first()
+    )
+      return json({ error: "같은 요청을 처리 중입니다.", pending: true }, 409);
+    if (
+      await stmt(
+        env,
+        "SELECT id FROM ai_cancellations WHERE user_id=? AND id=?",
+        userId,
+        requestId,
+      ).first()
+    )
+      return json({ error: "취소된 요청입니다.", terminal: true }, 409);
+    return json(
+      {
+        error:
+          "사용 가능한 AI 횟수가 없습니다. 이용권에서 잔여 횟수를 확인해 주세요.",
+        terminal: true,
+      },
+      402,
+    );
+  }
+  try {
+    if (request.signal.aborted) throw new Error("aborted");
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": env.GEMINI_API_KEY,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(90000)]),
+      },
+    );
+    if (!response.ok) throw new Error("provider");
+    const result = await response.json(),
+      candidate = result.candidates?.[0];
+    const text = candidate?.content?.parts
+      ?.filter((x) => !x.thought && typeof x.text === "string")
+      .map((x) => x.text)
+      .join("\n");
+    // Partial output, safety blocks and MAX_TOKENS are not a successful completed answer.
+    if (
+      candidate?.finishReason !== "STOP" ||
+      result.promptFeedback?.blockReason ||
+      !text?.trim() ||
+      text.length > 60000 ||
+      request.signal.aborted
+    )
+      throw new Error("incomplete");
+    const output = JSON.stringify({ text, truncated: false, requestId });
+    const completed = await stmt(
+      env,
+      "UPDATE ai_requests SET status='succeeded',response=? WHERE user_id=? AND id=? AND status='pending' AND expires_at>?",
+      output,
+      userId,
+      requestId,
+      now(),
+    ).run();
+    if (!completed.meta.changes)
+      return json(
+        {
+          error: "취소되거나 만료된 요청입니다. 횟수는 차감되지 않았습니다.",
+          terminal: true,
+        },
+        409,
+      );
+    return json(JSON.parse(output));
+  } catch {
+    await stmt(
+      env,
+      "UPDATE ai_requests SET status='failed' WHERE user_id=? AND id=? AND status='pending'",
+      userId,
+      requestId,
+    ).run();
+    return json(
+      {
+        error:
+          "AI 응답이 완료되지 않았습니다. 횟수는 차감되지 않았습니다. 다시 시도해 주세요.",
+        terminal: true,
+      },
+      502,
+    );
+  }
+}

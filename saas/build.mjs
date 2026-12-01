@@ -1,0 +1,67 @@
+import {
+  cp,
+  readFile,
+  writeFile,
+  mkdir,
+  rm,
+  readdir,
+  stat,
+} from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { resolve, relative } from "node:path";
+const root = fileURLToPath(new URL(".", import.meta.url));
+export async function splitAssets(source, target, generated) {
+  const edition = JSON.parse(await readFile(resolve(source, "edition.json")));
+  if (edition.edition !== "saas")
+    throw new Error("Build web with VITE_EDITION=saas before packaging.");
+  await rm(target, { recursive: true, force: true });
+  await mkdir(target, { recursive: true });
+  await mkdir(generated, { recursive: true });
+  await cp(source, resolve(target, "assets"), { recursive: true });
+  await rm(resolve(target, "assets/CNAME"), { force: true });
+  const manifest = JSON.parse(
+    await readFile(resolve(source, "pyodide/0.27.7/manifest.json")),
+  );
+  const files = new Map(manifest.files.map((x) => [x.name, x]));
+  const large = {};
+  async function walk(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = resolve(directory, entry.name);
+      if (entry.isDirectory()) {
+        await walk(path);
+        continue;
+      }
+      const size = (await stat(path)).size;
+      if (size <= 25 * 1024 * 1024) continue;
+      const publicPath =
+        "/" + relative(resolve(target, "assets"), path).split("\\").join("/");
+      const known =
+        publicPath.startsWith("/pyodide/0.27.7/") && files.get(entry.name);
+      const sha256 = createHash("sha256")
+        .update(await readFile(path))
+        .digest("hex");
+      if (!known || known.sha256 !== sha256)
+        throw new Error("Unverified oversized asset: " + publicPath);
+      const key = "sha256/" + sha256 + "/" + entry.name;
+      await mkdir(resolve(target, "r2", "sha256", sha256), { recursive: true });
+      await cp(path, resolve(target, "r2", key));
+      await rm(path);
+      large[publicPath] = { key, size, sha256 };
+    }
+  }
+  await walk(resolve(target, "assets"));
+  await writeFile(
+    resolve(generated, "r2-manifest.json"),
+    JSON.stringify(large, null, 2) + "\n",
+  );
+  return large;
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const result = await splitAssets(
+    resolve(root, "../web/dist"),
+    resolve(root, "dist"),
+    resolve(root, "generated"),
+  );
+  console.log("Verified R2 assets:", Object.keys(result));
+}

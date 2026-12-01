@@ -12,9 +12,9 @@ export function mockRecords(value) {
   };
 }
 
-export function readMockExam() {
+export function readMockExam(storageKey = MOCK_STORAGE) {
   try {
-    const value = JSON.parse(localStorage.getItem(MOCK_STORAGE));
+    const value = JSON.parse(localStorage.getItem(storageKey));
     return { active: value?.active || null, ...mockRecords(value) };
   } catch {
     return { active: null, ...mockRecords() };

@@ -1,0 +1,151 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { fixture, origin, hash, timestamp } from "./helpers.mjs";
+let f;
+const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+});
+const jwk = {
+  ...publicKey.export({ format: "jwk" }),
+  kid: "google-test-key",
+  alg: "RS256",
+  use: "sig",
+};
+const encode = (value) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
+function token(claims) {
+  const data = encode({ kid: jwk.kid, alg: "RS256" }) + "." + encode(claims);
+  return (
+    data +
+    "." +
+    sign("RSA-SHA256", Buffer.from(data), privateKey).toString("base64url")
+  );
+}
+before(async () => {
+  f = await fixture();
+  f.mock
+    .get("https://www.googleapis.com")
+    .intercept({ path: "/oauth2/v3/certs" })
+    .reply(200, { keys: [jwk] })
+    .persist();
+});
+after(async () => {
+  await f?.close();
+});
+async function start() {
+  const response = await f.call("/auth/google", { redirect: "manual" });
+  assert.equal(response.status, 302);
+  const url = new URL(response.headers.get("location"));
+  assert.equal(url.origin, "https://accounts.google.com");
+  assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(
+    url.searchParams.get("redirect_uri"),
+    origin + "/api/auth/google/callback",
+  );
+  return {
+    state: url.searchParams.get("state"),
+    nonce: url.searchParams.get("nonce"),
+    cookie: response.headers.get("set-cookie").split(";")[0],
+  };
+}
+async function finish(started, override = {}) {
+  const claims = {
+    iss: "https://accounts.google.com",
+    aud: f.bindings.GOOGLE_CLIENT_ID,
+    sub: "google-account-A",
+    email: "verified@example.com",
+    email_verified: true,
+    name: "Account A",
+    exp: timestamp() + 3600,
+    iat: timestamp(),
+    nonce: started.nonce,
+    ...override,
+  };
+  f.mock
+    .get("https://oauth2.googleapis.com")
+    .intercept({ path: "/token", method: "POST" })
+    .reply(200, async (options) => {
+      assert.ok(
+        new URLSearchParams(await new Response(options.body).text()).get(
+          "code_verifier",
+        )?.length > 40,
+      );
+      return JSON.stringify({ id_token: token(claims) });
+    });
+  return f.call(
+    "/auth/google/callback?state=" + started.state + "&code=google-auth-code",
+    { cookie: started.cookie, redirect: "manual" },
+  );
+}
+test("signed Google identity, PKCE and one-time state create secure sessions and exactly one signup grant", async () => {
+  const started = await start(),
+    response = await finish(started);
+  assert.equal(response.status, 302, await response.clone().text());
+  const cookies = response.headers.getSetCookie();
+  const sessionCookie = cookies.find((x) =>
+    x.startsWith("__Host-bigbungi-saas="),
+  );
+  for (const part of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"])
+    assert.ok(sessionCookie.includes(part));
+  const result = await (
+    await f.call("/session", { cookie: sessionCookie.split(";")[0] })
+  ).json();
+  assert.equal(result.entitlements.total, 10);
+  assert.equal(result.user.email, "verified@example.com");
+  const stored = await f.db
+    .prepare("SELECT token_hash FROM sessions WHERE user_id=?")
+    .bind(result.user.id)
+    .first();
+  assert.equal(
+    stored.token_hash,
+    hash(sessionCookie.split(";")[0].split("=")[1]),
+  );
+  assert.equal(
+    (
+      await f.call(
+        "/auth/google/callback?state=" + started.state + "&code=replay",
+        { cookie: started.cookie, redirect: "manual" },
+      )
+    ).status,
+    401,
+  );
+  assert.equal((await finish(await start())).status, 302);
+  assert.equal(
+    (
+      await f.db
+        .prepare("SELECT COUNT(*) n FROM credit_grants WHERE user_id=?")
+        .bind(result.user.id)
+        .first()
+    ).n,
+    1,
+  );
+});
+test("wrong nonce, issuer, audience, unverified email and expired identity tokens are rejected", async () => {
+  for (const override of [
+    { nonce: "wrong" },
+    { iss: "https://evil.example" },
+    { aud: "other-client" },
+    { email_verified: false },
+    { exp: timestamp() - 1 },
+  ])
+    assert.equal((await finish(await start(), override)).status, 401);
+});
+test("state without browser cookie and expired sessions do not authenticate", async () => {
+  const started = await start();
+  assert.equal(
+    (
+      await f.call(
+        "/auth/google/callback?state=" + started.state + "&code=bad",
+        { redirect: "manual" },
+      )
+    ).status,
+    401,
+  );
+  const user = await f.user();
+  await f.db
+    .prepare("UPDATE sessions SET expires_at=0 WHERE user_id=?")
+    .bind(user.id)
+    .run();
+  assert.equal((await (await f.call("/session", { user })).json()).user, null);
+});

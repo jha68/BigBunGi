@@ -39,6 +39,8 @@ jobs:
         working-directory: sync
       - run: npm test
         working-directory: sync
+      - run: npm ci && npm test
+        working-directory: saas
       - name: Cache verified Python runtime assets
         uses: actions/cache@v4
         with:

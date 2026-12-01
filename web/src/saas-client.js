@@ -1,0 +1,122 @@
+export const SAAS_ENABLED = import.meta.env?.VITE_EDITION === "saas";
+export const accountStorage = (userId = "guest") => ({
+  practice: `bigbungi.saas.${userId}.practice`,
+  mock: `bigbungi.saas.${userId}.mock`,
+});
+export function readStored(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) || {};
+  } catch {
+    return {};
+  }
+}
+export function accountApi(userId, fetcher = fetch) {
+  return async (path, method = "GET", data, options = {}) => {
+    const response = await fetcher("/api" + path, {
+      method,
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        ...(userId ? { "X-BigBunGi-Account": userId } : {}),
+        ...(data === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: data === undefined ? undefined : JSON.stringify(data),
+      ...options,
+    });
+    const value = await response.json();
+    if (!response.ok) {
+      if (
+        response.status === 401 ||
+        value.error?.startsWith("로그인 계정이 바뀌었습니다")
+      )
+        window.dispatchEvent(new Event("bigbungi-account-changed"));
+      throw Object.assign(
+        new Error(value.error || "요청을 완료하지 못했습니다."),
+        { status: response.status, ...value },
+      );
+    }
+    return value;
+  };
+}
+
+// Keep the exact payload and request ID for retries after a lost response.
+export function createServerAI(api, refresh) {
+  const attempts = new Map();
+  return async (params) => {
+    const logicalId = params.requestId || crypto.randomUUID();
+    let attempt = attempts.get(logicalId);
+    if (!attempt) {
+      const { task, context, question, history, instructions } = params;
+      attempt = {
+        requestId: logicalId,
+        task,
+        context,
+        question,
+        history,
+        instructions,
+      };
+      attempts.set(logicalId, attempt);
+    }
+    let aborted = false;
+    const cancel = () => {
+      aborted = true;
+    };
+    params.signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      if (params.signal?.aborted)
+        throw new DOMException("Aborted", "AbortError");
+      const previous = await api("/ai/" + attempt.requestId);
+      if (previous.status === "succeeded") {
+        params.onText?.(previous.text);
+        return previous;
+      }
+      if (["failed", "cancelled"].includes(previous.status))
+        throw Object.assign(
+          new Error(
+            "이전 요청은 차감 없이 종료됐습니다. 다시 시도하면 새 요청을 보냅니다.",
+          ),
+          { terminal: true },
+        );
+      if (previous.status === "pending")
+        throw Object.assign(
+          new Error("같은 요청을 처리 중입니다. 잠시 후 다시 확인해 주세요."),
+          { pending: true },
+        );
+      if (params.signal?.aborted)
+        throw Object.assign(new DOMException("Aborted", "AbortError"), {
+          terminal: true,
+        });
+      // Cancellation is acknowledged by the server, including the complete/cancel race.
+      const operation = api("/ai", "POST", attempt);
+      const cancellation = new Promise((resolve) => {
+        const requestCancel = () =>
+          resolve(
+            api(`/ai/${attempt.requestId}/cancel`, "POST", {}).then((value) => {
+              if (value.status === "succeeded") return value;
+              throw Object.assign(new DOMException("Aborted", "AbortError"), {
+                terminal: true,
+              });
+            }),
+          );
+        params.signal?.addEventListener("abort", requestCancel, { once: true });
+        attempt.removeCancel = () =>
+          params.signal?.removeEventListener("abort", requestCancel);
+      });
+      const result = await Promise.race([operation, cancellation]);
+      if (aborted && !result.text)
+        throw Object.assign(new DOMException("Aborted", "AbortError"), {
+          terminal: true,
+        });
+      params.onText?.(result.text);
+      return result;
+    } catch (error) {
+      if (error.terminal) attempts.delete(logicalId);
+      throw error;
+    } finally {
+      params.signal?.removeEventListener("abort", cancel);
+      attempt.removeCancel?.();
+      delete attempt.removeCancel;
+      refresh?.();
+    }
+  };
+}

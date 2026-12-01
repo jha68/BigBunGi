@@ -46,10 +46,12 @@ export function GeminiProvider({
   children,
   settingsApi,
   registerBeforeLogout,
+  saas,
 }) {
   const [access, setAccess] = useState(null);
   const accessPromise = useRef(null);
   useEffect(() => {
+    if (saas) return;
     accessPromise.current = fetch(
       import.meta.env.BASE_URL + "content/model-access.json",
       { cache: "no-store", signal: AbortSignal.timeout(15000) },
@@ -63,12 +65,12 @@ export function GeminiProvider({
   }, []);
   // Plaintext credentials and conversations stay out of browser storage/backups.
   const [persistence, setPersistence] = useState({
-    state: settingsApi ? "loading" : "session",
+    state: settingsApi && !saas ? "loading" : "session",
     error: "",
   });
   const store = useMemo(
     () =>
-      settingsApi ? createSettingsStore(settingsApi, setPersistence) : null,
+      settingsApi && !saas ? createSettingsStore(settingsApi, setPersistence) : null,
     [settingsApi],
   );
   const preferred = useRef(""),
@@ -76,9 +78,9 @@ export function GeminiProvider({
   const [keyDraft, setKeyDraft] = useState("");
   const [backupKeyDraft, setBackupKeyDraft] = useState("");
   const [activeKeyIndex, setActiveKeyIndex] = useState(0);
-  const [connection, setConnection] = useState({ status: "idle", error: "" });
-  const [models, setModels] = useState([]),
-    [model, setModel] = useState("");
+  const [connection, setConnection] = useState({ status: saas?.user ? "ready" : "idle", error: "" });
+  const [models, setModels] = useState(saas ? [{ name: 'server', label: 'BigBunGi AI' }] : []),
+    [model, setModel] = useState(saas ? 'server' : "");
   const [turns, setTurns] = useState({}),
     [drafts, setDrafts] = useState({});
   const [conversationStates, setConversationStates] = useState({});
@@ -98,6 +100,7 @@ export function GeminiProvider({
     configuredKeys = useRef([]),
     activeIndex = useRef(0),
     request = useRef(null),
+    requestDone = useRef(null),
     connecting = useRef(null);
 
   async function restoreSettings() {
@@ -173,6 +176,7 @@ export function GeminiProvider({
     () =>
       registerBeforeLogout?.(async () => {
         request.current?.abort();
+        if (requestDone.current) await requestDone.current.catch(() => {});
         return historyStore.flushAll();
       }),
     [historyStore, registerBeforeLogout],
@@ -309,6 +313,11 @@ export function GeminiProvider({
     if (activeKey.current) saveKeys(value);
   }
   async function requestWithKeys(params, onAttempt) {
+    if (saas) {
+      const promise = saas.serverAI(params);
+      requestDone.current = promise;
+      try { return await promise; } finally { if (requestDone.current === promise) requestDone.current = null; }
+    }
     const keys = configuredKeys.current.slice();
     const response = await withKeyFallback({
       keys,
@@ -378,6 +387,7 @@ export function GeminiProvider({
       contextLines: code.split("\n").length,
       withExecution: !!context.lastExecution,
       at: new Date().toISOString(),
+      ...(saas ? { aiRequestId: retryId && !turns[pid]?.find(t => t.id === retryId)?.aiTerminal ? (turns[pid]?.find(t => t.id === retryId)?.aiRequestId || id) : crypto.randomUUID(), aiTerminal: false } : {}),
     };
     if (retryId) updateTurn(pid, id, turn);
     else {
@@ -437,6 +447,7 @@ export function GeminiProvider({
         {
           model,
           task: studyData ? "study" : "chat",
+          requestId: turn.aiRequestId || id,
           context,
           question,
           history,
@@ -469,7 +480,7 @@ export function GeminiProvider({
           : error instanceof TypeError
             ? `${error.name}: ${error.message}`
             : error.message;
-      updateTurn(pid, id, { error: message, status: "error" });
+      updateTurn(pid, id, { error: message, status: "error", ...(saas ? { aiTerminal: !!error.terminal } : {}) });
     } finally {
       if (request.current === controller) {
         request.current = null;
@@ -490,11 +501,22 @@ export function GeminiProvider({
     request.current = controller;
     setPending({ pid, kind: "note" });
     update({ status: "pending", error: "" });
+    const noteRequestKey = saas?.user ? `bigbungi.saas.${saas.user.id}.note-request.${pid}` : null;
     try {
+      let noteRequestId;
+      if (noteRequestKey) {
+        const bytes = new TextEncoder().encode(JSON.stringify({ instructions, history: turns[pid] || [] }));
+        const signature = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
+        let previous;
+        try { previous = JSON.parse(sessionStorage.getItem(noteRequestKey)); } catch { /* no saved request */ }
+        noteRequestId = previous?.signature === signature ? previous.id : crypto.randomUUID();
+        sessionStorage.setItem(noteRequestKey, JSON.stringify({ id: noteRequestId, signature }));
+      }
       const response = await requestWithKeys(
         {
           model,
           task: "notes",
+          requestId: noteRequestId,
           instructions,
           history: turns[pid] || [],
           signal: controller.signal,
@@ -515,7 +537,9 @@ export function GeminiProvider({
         truncated: response.truncated,
         model: models.find((item) => item.name === model)?.label || model,
       });
+      if (noteRequestKey) sessionStorage.removeItem(noteRequestKey);
     } catch (error) {
+      if (noteRequestKey && error.terminal) sessionStorage.removeItem(noteRequestKey);
       update({
         status: "error",
         error:
@@ -535,6 +559,7 @@ export function GeminiProvider({
   return (
     <TutorContext.Provider
       value={{
+        saas,
         access,
         keyDraft,
         backupKeyDraft,
@@ -547,6 +572,7 @@ export function GeminiProvider({
         connect: () => connect(),
         disconnect,
         settingsEnabled: !!store,
+        historyEnabled: !!settingsApi,
         persistence,
         retrySettings: () =>
           store?.hasIntent ? store.retry() : restoreSettings(),
@@ -639,13 +665,13 @@ export function GeminiNoteGenerator({
       </label>
       {ready ? (
         <small>
-          AI 질문과 동일한 모델:{" "}
+          {tutor.saas ? '정상 완료 시 AI 1회 사용' : <>AI 질문과 동일한 모델:{" "}
           {tutor.models.find((item) => item.name === tutor.model)?.label} · 같은
-          API 키의 할당량·요금 적용
+          API 키의 할당량·요금 적용</>}
         </small>
       ) : (
         <button className="note-ai-link" onClick={onOpenAI}>
-          AI 질문에서 키와 모델 연결하기
+          {tutor.saas ? 'Google 로그인 후 AI 이용하기' : 'AI 질문에서 키와 모델 연결하기'}
         </button>
       )}
       {ready && !count && <p>먼저 AI 질문에서 이 문제에 대해 질문해 보세요.</p>}
@@ -725,7 +751,7 @@ export function GeminiTutor({
   const currentTurns = tutor.turns[problem.id] || [],
     draft = tutor.drafts[problem.id] || "";
   const ready = tutor.connection.status === "ready",
-    showSettings = settingsOpen || !ready;
+    showSettings = !tutor.saas && (settingsOpen || !ready);
   const conversation = tutor.conversationStates[problem.id] || {
     state: "loading",
   };
@@ -782,7 +808,7 @@ export function GeminiTutor({
         <div>
           <strong>{isStudy ? "전체 학습 AI" : "Gemini 튜터"}</strong>
           <small className={ready ? "gemini-selected-model" : ""}>
-            {ready ? (
+            {tutor.saas ? 'AI 질문·노트 생성 정상 완료 시 1회 사용' : ready ? (
               <>
                 <span>
                   {tutor.models.find((m) => m.name === tutor.model)?.label}
@@ -807,7 +833,7 @@ export function GeminiTutor({
           </small>
         </div>
         <span className={`gemini-status ${ready ? "ready" : ""}`}>
-          {ready ? "연결됨" : "키 연결 필요"}
+          {ready ? "연결됨" : tutor.saas ? "로그인 필요" : "키 연결 필요"}
         </span>
         {!isStudy && (
           <button
@@ -821,13 +847,13 @@ export function GeminiTutor({
             {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
         )}
-        <button
+        {!tutor.saas && <button
           aria-label="Gemini 연결 설정"
           title="연결 설정"
           onClick={() => setSettingsOpen((value) => !value)}
         >
           <Settings2 size={15} />
-        </button>
+        </button>}
         <button
           aria-label={
             isStudy ? "홈 AI 대화 지우기" : "이 문제의 AI 대화 지우기"
@@ -848,6 +874,7 @@ export function GeminiTutor({
           <Trash2 size={14} />
         </button>
       </div>
+      {tutor.saas && !ready && <p className="gemini-persistence"><a href="/api/auth/google">Google 로그인</a> · 가입 시 AI 질문·노트 생성 합산 10회</p>}
       {showSettings && (
         <div className="gemini-settings">
           <label htmlFor="gemini-key">
@@ -1180,7 +1207,7 @@ export function GeminiTutor({
         {isStudy && tutor.studyCoverage && (
           <p className="gemini-study-coverage">{tutor.studyCoverage}</p>
         )}
-        {tutor.settingsEnabled && (
+        {tutor.historyEnabled && (
           <div
             className={`gemini-history-status ${conversation.state}`}
             role="status"
@@ -1274,7 +1301,7 @@ export function GeminiTutor({
                 ? isStudy
                   ? "학습 기록·노트·강조한 내용에 대해 질문하세요…"
                   : "현재 문제나 코드에 대해 질문하세요…"
-                : "키를 연결한 뒤 질문을 보내세요…"
+                : tutor.saas ? 'Google 로그인 후 질문을 보내세요…' : "키를 연결한 뒤 질문을 보내세요…"
             }
             value={draft}
             onChange={(event) => setDraft(event.target.value)}

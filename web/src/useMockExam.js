@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MOCK_STORAGE, mergeMockRecords, readMockExam } from "./mock-records.js";
 
-export default function useMockExam(initialRecords) {
+export default function useMockExam(initialRecords, storageKey = MOCK_STORAGE) {
   const [saved, setSaved] = useState(() => {
-    const local = readMockExam();
+    const local = readMockExam(storageKey);
     return { active: local.active, ...mergeMockRecords(initialRecords, local) };
   });
   const [saveError, setSaveError] = useState(false);
@@ -12,7 +12,7 @@ export default function useMockExam(initialRecords) {
   const storageFailed = useRef(false);
   const persist = useCallback((next) => {
     try {
-      localStorage.setItem(MOCK_STORAGE, JSON.stringify(next));
+      localStorage.setItem(storageKey, JSON.stringify(next));
       storageFailed.current = false;
     } catch {
       storageFailed.current = true;
@@ -20,15 +20,15 @@ export default function useMockExam(initialRecords) {
     setSaveError(storageFailed.current);
     current.current = next;
     setSaved(next);
-  }, []);
+  }, [storageKey]);
 
   const changeSaved = useCallback((change) => {
-    const previous = storageFailed.current ? current.current : readMockExam();
+    const previous = storageFailed.current ? current.current : readMockExam(storageKey);
     const next = change(previous);
     if (next === previous) return false;
     persist(next);
     return true;
-  }, [persist]);
+  }, [persist, storageKey]);
 
   const finish = useCallback((id) => {
     changeSaved((previous) => {
@@ -63,8 +63,8 @@ export default function useMockExam(initialRecords) {
   useEffect(() => {
     persist(current.current);
     function refresh(event) {
-      if (event.key !== MOCK_STORAGE || storageFailed.current) return;
-      current.current = readMockExam();
+      if (event.key !== storageKey || storageFailed.current) return;
+      current.current = readMockExam(storageKey);
       setSaved(current.current);
     }
     window.addEventListener("storage", refresh);

@@ -11,5 +11,13 @@ web/public/content/
 web/public/pyodide/
 playwright-report/
 test-results/
+saas/node_modules/
+saas/.wrangler/
+saas/dist/
+saas/generated/
+saas/.dev.vars*
+saas/.deploy-*.json
+.env
+.env.*
 tests/fixtures/
 .DS_Store

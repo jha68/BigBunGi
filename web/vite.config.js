@@ -10,8 +10,22 @@ const workerVersion = createHash("sha256")
   .slice(0, 12);
 
 export default defineConfig({
-  base: "./",
-  plugins: [react()],
+  base: process.env.VITE_EDITION === "saas" ? "/" : "./",
+  plugins: [
+    react(),
+    {
+      name: "bigbungi-edition",
+      generateBundle() {
+        this.emitFile({
+          type: "asset",
+          fileName: "edition.json",
+          source: JSON.stringify({
+            edition: process.env.VITE_EDITION === "saas" ? "saas" : "personal",
+          }),
+        });
+      },
+    },
+  ],
   define: { __PYTHON_WORKER_VERSION__: JSON.stringify(workerVersion) },
   build: {
     rollupOptions: {
@@ -28,5 +42,5 @@ export default defineConfig({
       },
     },
   },
-  server: { proxy: { "/api": "http://127.0.0.1:8000" } },
+  server: { proxy: { "/api": "http://127.0.0.1:8787" } },
 });

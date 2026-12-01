@@ -1,0 +1,115 @@
+.saas-loading {
+  max-width: 680px;
+  margin: 12vh auto;
+  padding: 24px;
+}
+.saas-account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.saas-account button,
+.saas-account a,
+.saas-ad button {
+  border: 1px solid #d8e1ef;
+  border-radius: 7px;
+  padding: 6px 9px;
+  background: #fff;
+  color: #243e63;
+  cursor: pointer;
+}
+.saas-ad {
+  margin: 10px 20px;
+  padding: 10px 14px;
+  border: 1px solid #d8e1ef;
+  border-radius: 8px;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.saas-ad small {
+  color: #64748b;
+}
+.saas-plans {
+  width: min(760px, calc(100vw - 32px));
+  max-height: 85vh;
+  border: 1px solid #d8e1ef;
+  border-radius: 16px;
+  padding: 28px;
+  color: #263449;
+  line-height: 1.7;
+}
+.saas-plans::backdrop {
+  background: #14283c88;
+}
+.saas-close {
+  float: right;
+}
+.saas-products {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+.saas-products article {
+  padding: 18px;
+  border: 1px solid #cfdaec;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+.saas-plans button {
+  padding: 7px 12px;
+  border-radius: 7px;
+  border: 1px solid #b8c9e3;
+  background: #fff;
+  cursor: pointer;
+}
+.saas-plans button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.saas-test {
+  padding: 8px;
+  background: #fff1cc;
+  border-radius: 6px;
+}
+.saas-payment-result {
+  position: fixed;
+  bottom: 20px;
+  left: 5%;
+  right: 5%;
+  z-index: 100;
+  padding: 18px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 4px 24px #0003;
+  display: flex;
+  gap: 12px;
+}
+@media (max-width: 720px) {
+  .saas-products {
+    grid-template-columns: 1fr;
+  }
+  .saas-account span {
+    max-width: 150px;
+    overflow-wrap: anywhere;
+  }
+  .saas-plans {
+    padding: 16px;
+  }
+  .saas-ad {
+    margin: 8px;
+  }
+  .topbar:has(.saas-account) {
+    height: auto;
+    min-height: 60px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block: 8px;
+  }
+}

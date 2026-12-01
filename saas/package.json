@@ -1,0 +1,17 @@
+{
+  "name": "bigbungi-saas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "build": "node build.mjs",
+    "dev": "wrangler dev --env staging --port 8787",
+    "deploy:staging": "node deploy.mjs staging",
+    "deploy:production": "node deploy.mjs production"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "4.20260730.0",
+    "wrangler": "4.156.1"
+  }
+}
