@@ -4,6 +4,37 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 const root = fileURLToPath(new URL(".", import.meta.url));
+function enabled(vars, name) {
+  const value = vars[name] || "false";
+  if (!["true", "false"].includes(value))
+    throw new Error(name + " must be true or false.");
+  return value === "true";
+}
+
+export function deploymentSecrets(vars) {
+  const names = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];
+  if (enabled(vars, "SAAS_AI_ENABLED")) names.push("GEMINI_API_KEY");
+  if (enabled(vars, "SAAS_PAYMENTS_ENABLED"))
+    names.push(
+      "TOSS_PAYMENT_CLIENT_KEY", "TOSS_PAYMENT_SECRET_KEY",
+      "TOSS_BILLING_CLIENT_KEY", "TOSS_BILLING_SECRET_KEY",
+      "BILLING_ENCRYPTION_KEY",
+    );
+  const secrets = Object.fromEntries(names.map((name) => {
+    if (!vars[name]?.trim()) throw new Error("Missing Worker secret: " + name);
+    return [name, vars[name]];
+  }));
+  for (const name of names.filter((x) => x.startsWith("TOSS_"))) {
+    const prefix = name.endsWith("CLIENT_KEY") ? "test_ck_" : "test_sk_";
+    if (!secrets[name].startsWith(prefix))
+      throw new Error("Only Toss test API individual integration keys are accepted: " + name);
+  }
+  if (enabled(vars, "SAAS_PAYMENTS_ENABLED") &&
+      !/^[a-f0-9]{64}$/.test(secrets.BILLING_ENCRYPTION_KEY))
+    throw new Error("BILLING_ENCRYPTION_KEY must be 32 random bytes as hex. Preserve it across deployments.");
+  return secrets;
+}
+
 export function deploymentConfig(environment, vars) {
   if (!["staging", "production"].includes(environment))
     throw new Error("Choose staging or production.");
@@ -47,7 +78,9 @@ export function deploymentConfig(environment, vars) {
     vars: {
       ENVIRONMENT: environment,
       APP_ORIGIN: origin.origin,
-      PAYMENTS_MODE: "test",
+      AI_ENABLED: String(enabled(vars, "SAAS_AI_ENABLED")),
+      PAYMENTS_ENABLED: String(enabled(vars, "SAAS_PAYMENTS_ENABLED")),
+      PAYMENTS_MODE: enabled(vars, "SAAS_PAYMENTS_ENABLED") ? "test" : "disabled",
       LIVE_PAYMENTS_ENABLED: "false",
       GEMINI_MODEL: vars.GEMINI_MODEL || "gemini-2.5-flash",
     },
@@ -77,31 +110,7 @@ function wrangler(args, input) {
 async function deploy(environment) {
   const config = deploymentConfig(environment, process.env),
     path = resolve(root, ".deploy-" + environment + ".json");
-  const secretNames = [
-    "GOOGLE_CLIENT_ID",
-    "GOOGLE_CLIENT_SECRET",
-    "GEMINI_API_KEY",
-    "TOSS_PAYMENT_CLIENT_KEY",
-    "TOSS_PAYMENT_SECRET_KEY",
-    "TOSS_BILLING_CLIENT_KEY",
-    "TOSS_BILLING_SECRET_KEY",
-    "BILLING_ENCRYPTION_KEY",
-  ];
-  const secrets = Object.fromEntries(
-    secretNames.map((name) => {
-      if (!process.env[name]) throw new Error("Missing Worker secret: " + name);
-      return [name, process.env[name]];
-    }),
-  );
-  for (const name of secretNames.filter((x) => x.startsWith("TOSS_")))
-    if (!secrets[name].startsWith("test_"))
-      throw new Error(
-        "Only Toss test keys are accepted by this transition deployment.",
-      );
-  if (!/^[a-f0-9]{64}$/.test(secrets.BILLING_ENCRYPTION_KEY))
-    throw new Error(
-      "BILLING_ENCRYPTION_KEY must be 32 random bytes as hex. Preserve it across deployments.",
-    );
+  const secrets = deploymentSecrets(process.env);
   await writeFile(path, JSON.stringify(config, null, 2));
   try {
     wrangler(["d1", "migrations", "apply", "DB", "--remote", "--config", path]);
@@ -144,6 +153,14 @@ async function deploy(environment) {
       const response = await fetch(config.vars.APP_ORIGIN + route);
       if (!response.ok)
         throw new Error("Deployed HTTPS check failed: " + route);
+      if (route === "/api/health") {
+        const health = await response.json();
+        if (!health.ok || health.environment !== environment ||
+            health.payments !== config.vars.PAYMENTS_MODE ||
+            health.features?.ai !== (config.vars.AI_ENABLED === "true") ||
+            health.features?.payments !== (config.vars.PAYMENTS_ENABLED === "true"))
+          throw new Error("Deployed feature settings do not match the requested deployment.");
+      }
       if (
         route === "/content/catalog.json" &&
         (await response.json()).length !== 50

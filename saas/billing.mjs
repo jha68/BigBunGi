@@ -1,6 +1,7 @@
 import { now, uuid, sha256, stmt, fail, json, body } from "./common.mjs";
 import { entitlements } from "./credits.mjs";
 import { encryptSettings, decryptSettings } from "../sync/worker.js";
+import { paymentsEnabled } from "./features.mjs";
 
 export function nextMonth(seconds) {
   const date = new Date(seconds * 1000),
@@ -188,6 +189,10 @@ async function charge(env, order, subscription) {
 }
 
 export async function billingRoute(request, env, user, path) {
+  // Reading receipts and reserving cancellation remain available while paused.
+  if (path.startsWith("/billing/") && request.method !== "GET" &&
+      path !== "/billing/cancel" && !paymentsEnabled(env))
+    fail(503, "결제 서비스를 준비 중입니다. 무료 학습은 계속 이용할 수 있습니다.");
   if (path === "/billing/orders" && request.method === "GET")
     return json({
       orders: (
@@ -392,6 +397,7 @@ export async function billingRoute(request, env, user, path) {
   return null;
 }
 export async function webhook(request, env) {
+  if (!paymentsEnabled(env)) fail(503, "결제 서비스를 준비 중입니다.");
   const input = await body(request, 32768),
     data = input.data;
   if (!data?.orderId) fail(400, "주문 정보가 필요합니다.");
@@ -413,6 +419,7 @@ export async function webhook(request, env) {
   return json({ status: result.status });
 }
 export async function renewSubscriptions(env) {
+  if (!paymentsEnabled(env)) return [];
   const at = now();
   await stmt(
     env,

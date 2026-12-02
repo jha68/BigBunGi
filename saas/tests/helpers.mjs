@@ -47,6 +47,8 @@ export async function fixture(overrides = {}, options = {}) {
   const bindings = {
     APP_ORIGIN: origin,
     ENVIRONMENT: "staging",
+    AI_ENABLED: "true",
+    PAYMENTS_ENABLED: "true",
     PAYMENTS_MODE: "test",
     GOOGLE_CLIENT_ID: "test-google-client",
     GOOGLE_CLIENT_SECRET: "test-google-secret",

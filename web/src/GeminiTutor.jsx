@@ -78,7 +78,10 @@ export function GeminiProvider({
   const [keyDraft, setKeyDraft] = useState("");
   const [backupKeyDraft, setBackupKeyDraft] = useState("");
   const [activeKeyIndex, setActiveKeyIndex] = useState(0);
-  const [connection, setConnection] = useState({ status: saas?.user ? "ready" : "idle", error: "" });
+  const [connection, setConnection] = useState({ status: "idle", error: "" });
+  const activeConnection = saas
+    ? { status: saas.user && saas.features?.ai ? "ready" : "idle", error: "" }
+    : connection;
   const [models, setModels] = useState(saas ? [{ name: 'server', label: 'BigBunGi AI' }] : []),
     [model, setModel] = useState(saas ? 'server' : "");
   const [turns, setTurns] = useState({}),
@@ -357,7 +360,7 @@ export function GeminiProvider({
     studyData,
     examReview,
   }) {
-    if (request.current || connection.status !== "ready") return;
+    if (request.current || activeConnection.status !== "ready") return;
     if (!historyStore.ready(problem.id))
       return "AI 대화 저장·복원이 완료된 뒤 다시 보내 주세요.";
     let context;
@@ -489,7 +492,7 @@ export function GeminiProvider({
     }
   }
   async function generateNote({ problem, instructions = "" }) {
-    if (request.current || connection.status !== "ready") return;
+    if (request.current || activeConnection.status !== "ready") return;
     if (!historyStore.ready(problem.id)) return;
     const pid = problem.id;
     const controller = new AbortController();
@@ -565,7 +568,7 @@ export function GeminiProvider({
         backupKeyDraft,
         activeKeyIndex,
         updateKey,
-        connection,
+        connection: activeConnection,
         models,
         model,
         setModel: chooseModel,
@@ -663,7 +666,9 @@ export function GeminiNoteGenerator({
           }
         />
       </label>
-      {ready ? (
+      {tutor.saas && !tutor.saas.features?.ai ? (
+        <small>AI 노트 생성은 준비 중입니다. 수동 노트는 계속 작성할 수 있습니다.</small>
+      ) : ready ? (
         <small>
           {tutor.saas ? '정상 완료 시 AI 1회 사용' : <>AI 질문과 동일한 모델:{" "}
           {tutor.models.find((item) => item.name === tutor.model)?.label} · 같은
@@ -752,6 +757,7 @@ export function GeminiTutor({
     draft = tutor.drafts[problem.id] || "";
   const ready = tutor.connection.status === "ready",
     showSettings = !tutor.saas && (settingsOpen || !ready);
+  const aiUnavailable = !!tutor.saas && !tutor.saas.features?.ai;
   const conversation = tutor.conversationStates[problem.id] || {
     state: "loading",
   };
@@ -800,13 +806,13 @@ export function GeminiTutor({
   const setDraft = (value) =>
     tutor.setDrafts((previous) => ({ ...previous, [problem.id]: value }));
   return (
-    <section className="gemini-panel" aria-label="Gemini 튜터">
+    <section className="gemini-panel" aria-label={tutor.saas ? "AI 튜터" : "Gemini 튜터"}>
       <div className="gemini-heading">
         <span className="gemini-avatar">
           <Sparkles size={17} />
         </span>
         <div>
-          <strong>{isStudy ? "전체 학습 AI" : "Gemini 튜터"}</strong>
+          <strong>{isStudy ? "전체 학습 AI" : tutor.saas ? "AI 튜터" : "Gemini 튜터"}</strong>
           <small className={ready ? "gemini-selected-model" : ""}>
             {tutor.saas ? 'AI 질문·노트 생성 정상 완료 시 1회 사용' : ready ? (
               <>
@@ -833,7 +839,7 @@ export function GeminiTutor({
           </small>
         </div>
         <span className={`gemini-status ${ready ? "ready" : ""}`}>
-          {ready ? "연결됨" : tutor.saas ? "로그인 필요" : "키 연결 필요"}
+          {aiUnavailable ? "준비 중" : ready ? "연결됨" : tutor.saas ? "로그인 필요" : "키 연결 필요"}
         </span>
         {!isStudy && (
           <button
@@ -874,7 +880,9 @@ export function GeminiTutor({
           <Trash2 size={14} />
         </button>
       </div>
-      {tutor.saas && !ready && <p className="gemini-persistence"><a href="/api/auth/google">Google 로그인</a> · 가입 시 AI 질문·노트 생성 합산 10회</p>}
+      {aiUnavailable ? (
+        <p className="gemini-persistence">AI 질문과 노트 생성은 준비 중입니다. 잔여 횟수는 보존됩니다. 문제 풀이와 수동 노트는 무료로 이용할 수 있습니다.</p>
+      ) : tutor.saas && !ready && <p className="gemini-persistence"><a href="/api/auth/google">Google 로그인</a> · 가입 시 AI 질문·노트 생성 합산 10회</p>}
       {showSettings && (
         <div className="gemini-settings">
           <label htmlFor="gemini-key">
@@ -1293,7 +1301,8 @@ export function GeminiTutor({
         <div className="gemini-input-wrap">
           <textarea
             ref={input}
-            aria-label="Gemini에게 질문"
+            aria-label={tutor.saas ? "AI에게 질문" : "Gemini에게 질문"}
+            disabled={aiUnavailable}
             rows={2}
             maxLength={4000}
             placeholder={
@@ -1301,7 +1310,7 @@ export function GeminiTutor({
                 ? isStudy
                   ? "학습 기록·노트·강조한 내용에 대해 질문하세요…"
                   : "현재 문제나 코드에 대해 질문하세요…"
-                : tutor.saas ? 'Google 로그인 후 질문을 보내세요…' : "키를 연결한 뒤 질문을 보내세요…"
+                : aiUnavailable ? 'AI 서비스를 준비 중입니다…' : tutor.saas ? 'Google 로그인 후 질문을 보내세요…' : "키를 연결한 뒤 질문을 보내세요…"
             }
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -1321,7 +1330,7 @@ export function GeminiTutor({
             <button
               type="button"
               className="gemini-stop"
-              aria-label="Gemini 응답 중지"
+              aria-label={tutor.saas ? "AI 응답 중지" : "Gemini 응답 중지"}
               onClick={tutor.cancel}
             >
               <Square size={14} />
@@ -1329,7 +1338,7 @@ export function GeminiTutor({
           ) : (
             <button
               type="submit"
-              aria-label="Gemini 질문 보내기"
+              aria-label={tutor.saas ? "AI 질문 보내기" : "Gemini 질문 보내기"}
               disabled={!ready || !historyReady || !draft.trim()}
             >
               <Send size={15} />
@@ -1337,7 +1346,7 @@ export function GeminiTutor({
           )}
         </div>
         <div className="gemini-composer-note">
-          <span>질문·첨부 내용은 Google Gemini로 전송됩니다.</span>
+          <span>{aiUnavailable ? "AI 기능은 아직 연결되지 않았습니다." : "질문·첨부 내용은 Google Gemini로 전송됩니다."}</span>
           <span>Enter 전송 · Shift+Enter 줄바꿈</span>
         </div>
       </form>

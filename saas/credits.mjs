@@ -1,4 +1,5 @@
 import { now, stmt, sha256, fail, json, body } from "./common.mjs";
+import { aiEnabled } from "./features.mjs";
 import {
   makeRequest,
   makeNoteRequest,
@@ -81,6 +82,8 @@ export async function cancelAI(env, userId, id) {
 }
 
 export async function generate(request, env, userId) {
+  if (!aiEnabled(env))
+    fail(503, "AI 서비스를 준비 중입니다. 횟수는 차감되지 않습니다.");
   const input = await body(request, 256 * 1024);
   const {
     requestId,
@@ -97,8 +100,6 @@ export async function generate(request, env, userId) {
     history.length > 200
   )
     fail(400, "AI 요청 형식을 확인해 주세요.");
-  if (!env.GEMINI_API_KEY)
-    fail(503, "AI 서비스를 준비 중입니다. 횟수는 차감되지 않습니다.");
   const model = env.GEMINI_MODEL || "gemini-2.5-flash";
   if (!/^gemini-[a-zA-Z0-9._-]+$/.test(model))
     fail(503, "AI 모델 설정을 확인해 주세요.");

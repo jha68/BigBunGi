@@ -3,6 +3,7 @@ import { session, login, callback, logout } from "./auth.mjs";
 import { entitlements, generate, cancelAI } from "./credits.mjs";
 import { recordRoute, importOwner } from "./records.mjs";
 import { billingRoute, webhook, renewSubscriptions } from "./billing.mjs";
+import { features, paymentsEnabled } from "./features.mjs";
 import largeAssets from "./generated/r2-manifest.json";
 
 export default {
@@ -23,7 +24,8 @@ export default {
           return json({
             ok: true,
             environment: env.ENVIRONMENT,
-            payments: env.PAYMENTS_MODE || "test",
+            payments: paymentsEnabled(env) ? env.PAYMENTS_MODE : "disabled",
+            features: features(env),
           });
         if (path === "/api/auth/google" && request.method === "GET")
           return await login(env);
@@ -39,6 +41,7 @@ export default {
               : null,
             entitlements: user ? await entitlements(env, user.id) : null,
             testMode: env.PAYMENTS_MODE !== "live",
+            features: features(env),
           });
         requireAccount(request, user);
         if (path === "/api/logout" && request.method === "POST")

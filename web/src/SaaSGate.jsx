@@ -62,6 +62,7 @@ export default function SaaSGate({ children }) {
         api,
         initialState: normalizeState(remote.state || {}),
         testMode: session.testMode,
+        features: session.features || { ai: false, payments: false },
       };
       current.current = {
         ...identity,
@@ -120,6 +121,8 @@ export default function SaaSGate({ children }) {
         return;
       }
       setRights(session.entitlements);
+      const features = session.features || { ai: false, payments: false };
+      setIdentity((previous) => previous && ({ ...previous, features, testMode: session.testMode }));
     } catch {
       /* Keep the last known balance until the next successful refresh. */
     }
@@ -371,7 +374,10 @@ function Plans({ onClose }) {
         비회원도 50문제·모의시험 11회차·Python 실행·채점·수동 노트를 무료로
         이용합니다.
       </p>
-      {saas.testMode && <p className="saas-test">테스트 결제 환경입니다.</p>}
+      {!saas.features.payments ? (
+        <p className="saas-test">결제 서비스는 준비 중입니다. 무료 학습과 계정 저장을 이용할 수 있습니다.</p>
+      ) : saas.testMode && <p className="saas-test">테스트 결제 환경입니다.</p>}
+      {!saas.features.ai && <p className="saas-test">AI 서비스는 준비 중입니다. 가입 시 받은 AI 10회는 보관되며, 서비스 연결 후 사용할 수 있습니다.</p>}
       {saas.user ? (
         <p>
           AI 잔여: 월 구독 {r?.monthly || 0}회 + 가입·구매 {r?.permanent || 0}회
@@ -388,7 +394,7 @@ function Plans({ onClose }) {
           <strong>4,900원 · 한 번</strong>
           <p>계정 광고 영구 제거 + AI 30회 추가</p>
           <button
-            disabled={busy || !saas.user || r?.permanentAdFree}
+            disabled={busy || !saas.user || !saas.features.payments || r?.permanentAdFree}
             onClick={() => purchase("ad_free")}
           >
             {r?.permanentAdFree ? "보유 중" : "일회 구매"}
@@ -406,6 +412,7 @@ function Plans({ onClose }) {
             disabled={
               busy ||
               !saas.user ||
+              !saas.features.payments ||
               r?.subscription?.period_end > Date.now() / 1000
             }
             onClick={() => purchase("subscription")}
@@ -453,7 +460,7 @@ function Plans({ onClose }) {
               {o.amount.toLocaleString()}원 · {o.status}{" "}
               {o.status === "paid" && (
                 <button
-                  disabled={busy}
+                  disabled={busy || !saas.features.payments}
                   onClick={() => {
                     if (
                       confirm(
@@ -468,7 +475,7 @@ function Plans({ onClose }) {
               )}
               {o.status === "pending" && (
                 <button
-                  disabled={busy}
+                  disabled={busy || !saas.features.payments}
                   onClick={() =>
                     action("/billing/reconcile", { orderId: o.id })
                   }
@@ -492,6 +499,10 @@ function PaymentReturn() {
   useEffect(() => {
     if (!location.pathname.startsWith("/billing/") || started.current) return;
     started.current = true;
+    if (!saas.features.payments) {
+      setMessage("결제 서비스는 준비 중입니다. 무료 학습은 계속 이용할 수 있습니다.");
+      return;
+    }
     if (location.pathname === "/billing/fail") {
       setMessage(
         "결제가 완료되지 않았습니다. 이용권에서 다시 시도할 수 있습니다.",
@@ -537,6 +548,7 @@ function PaymentReturn() {
     <div className="saas-payment-result" role="status">
       <span>{message}</span>
       <button
+        disabled={!saas.features.payments}
         onClick={() => {
           started.current = false;
           setRetry((x) => x + 1);

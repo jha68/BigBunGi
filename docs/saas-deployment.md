@@ -42,6 +42,8 @@ APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas.py
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_smoke.py
 ```
 
+AI·결제가 없는 기본 배포를 로컬에서 확인하려면 서버를 `SAAS_TEST_BASIC=true node saas/test-server.mjs`로 실행하고, 브라우저 검사도 `SAAS_TEST_BASIC=true APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas.py`로 실행한다. 이 모드에는 Gemini·토스 키와 모의 응답도 없으며, Google 로그인만 테스트 세션으로 대체한다. 기존 대화 읽기·격리 검사에는 저장된 대화 fixture를 사용한다. `browser_smoke.py`도 같은 기본 서버에서 그대로 실행할 수 있다.
+
 `test-server.mjs`는 **127.0.0.1에만** 열리는 테스트 서버다. 실제 Worker 코드와 D1/R2 에뮬레이터를 사용하고 Google/Gemini/토스 응답만 모의 처리한다. 테스트 로그인 경로는 Worker에 포함되지 않는다. OAuth 단위 테스트는 서명한 RSA ID 토큰·PKCE·nonce·단일 사용 state를 검증한다. 이는 Google 실제 로그인이나 토스 테스트 결제를 실행했다는 뜻이 아니다.
 
 `web`을 `VITE_EDITION` 없이 빌드하면 기존 개인용 버전이다. SaaS 테스트·개인용 테스트는 서로 다른 D1 스키마를 사용한다.
@@ -86,6 +88,10 @@ AI 요청은 서버가 예약할 사용권을 원자적으로 선택한다. 처�
 
 GitHub `saas-staging` environment에 별도 자원을 등록한다. 기존 `bigbungi-sync` D1과 개인용 secret을 재사용하지 않는다.
 
+### 먼저 진행: Google 로그인과 무료 학습
+
+**Gemini와 토스 등록 없이 시작할 수 있다.** 기본값은 AI·결제 비활성화다. 배포에 필요한 값은 Cloudflare/Google secrets 4개와 D1/주소 variables 2개뿐이다. 결제 암호화 키도 지금은 만들지 않아도 된다. AI 제공자를 정하지 않은 상태에서 무료 학습부터 검증할 수 있다.
+
 1. Cloudflare에서 `bigbungi-saas-staging` D1과 `bigbungi-saas-staging-runtime` R2 버킷을 생성한다. SaaS 전용 API 토큰에 해당 계정의 Workers Scripts, D1, R2 권한을 부여한다.
 2. 스테이징 주소는 `https://bigbungi-saas-staging.<계정-subdomain>.workers.dev`로 정한다. 이 주소를 `SAAS_APP_ORIGIN` 변수에, D1 ID를 `SAAS_D1_ID` 변수에 등록한다.
 3. GitHub environment secrets를 등록한다.
@@ -94,14 +100,33 @@ GitHub `saas-staging` environment에 별도 자원을 등록한다. 기존 `bigb
 | --- | --- |
 | `SAAS_CLOUDFLARE_ACCOUNT_ID`, `SAAS_CLOUDFLARE_API_TOKEN` | 스테이징 배포 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth 웹 앱 |
-| `GEMINI_API_KEY` | 서버 전용 Gemini 서비스 키 |
-| `TOSS_PAYMENT_CLIENT_KEY`, `TOSS_PAYMENT_SECRET_KEY` | 일반 결제 테스트 키 |
-| `TOSS_BILLING_CLIENT_KEY`, `TOSS_BILLING_SECRET_KEY` | 자동결제 테스트 키 |
-| `BILLING_ENCRYPTION_KEY` | 32바이트 무작위 값의 64자리 hex. 배포마다 바꾸지 말고 안전하게 백업 |
 
-4. Google OAuth 테스트 사용자 두 명과 스테이징 원본, `<스테이징>/api/auth/google/callback`을 등록한다.
-5. 토스 성공 URL `<스테이징>/billing/success`, 자동결제 성공 URL `<스테이징>/billing/billing-success`, 실패 URL `<스테이징>/billing/fail`, 웹훅 `<스테이징>/api/billing/webhook`을 사용한다. 카드 정보는 토스 결제창에만 입력한다.
-6. GitHub Actions의 **Validate and deploy SaaS staging**을 수동 실행한다. 로컬에서는 동일한 secrets와 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `SAAS_D1_ID`, `SAAS_APP_ORIGIN` 환경을 제공하고 `npm run deploy:staging --prefix saas`를 실행한다.
+4. Google OAuth 웹 앱에 테스트 사용자 두 명과 `<스테이징>/api/auth/google/callback` 리디렉션 URI를 등록한다.
+5. `SAAS_AI_ENABLED`, `SAAS_PAYMENTS_ENABLED` GitHub environment variables는 생략하거나 각각 `false`로 둔다. 이전에 키가 등록돼 있어도 이 설정에서는 AI 호출·결제 승인·웹훅 처리·자동 갱신을 실행하지 않는다. 임의의 가짜 키를 등록하지 않는다.
+6. GitHub Actions의 **Validate and deploy SaaS staging**을 `main`에서 수동 실행한다. 로컬에서는 동일한 secrets와 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `SAAS_D1_ID`, `SAAS_APP_ORIGIN` 환경을 제공하고 `npm run deploy:staging --prefix saas`를 실행한다.
+
+기본 배포의 `/api/health` 응답은 다음과 같다. 배포기는 이 값까지 확인한다.
+
+```json
+{"ok":true,"environment":"staging","payments":"disabled","features":{"ai":false,"payments":false}}
+```
+
+비회원 무료 학습, Google 가입/로그아웃, 계정별 코드·수동 노트·진행률 저장, 다른 탭 및 A→B 계정 격리, R2 런타임을 먼저 검증한다. 기존 대화 열람도 유지한다. 가입 시 AI 10회는 한 번 지급해 보존하며, 생성 API를 직접 호출해도 예약/차감 없이 503으로 거부한다. AI 질문·노트 생성과 구매 버튼은 준비 중 안내와 함께 비활성화된다. 결제 내역 조회와 기간 말 해지 예약은 계속 가능하지만 결제·환불·조회 대조·웹훅·자동 갱신 같은 토스 연동은 실행하지 않는다.
+
+### 나중에 진행: AI·토스 연결
+
+각 기능은 독립적으로 켤 수 있다. 기본 학습 검증을 위해 아래 설정을 먼저 할 필요는 없다.
+
+| 기능 | environment variable | 추가 environment secrets |
+| --- | --- | --- |
+| AI 생성 | `SAAS_AI_ENABLED=true` | Gemini를 선택한다면 `GEMINI_API_KEY` |
+| 테스트 결제 | `SAAS_PAYMENTS_ENABLED=true` | `TOSS_PAYMENT_CLIENT_KEY`, `TOSS_PAYMENT_SECRET_KEY`, `TOSS_BILLING_CLIENT_KEY`, `TOSS_BILLING_SECRET_KEY`, `BILLING_ENCRYPTION_KEY` |
+
+연결 전에 AI 제공자/모델을 확정하고 실제 호출을 검증해야 한다. 현재 Gemini 기본 모델 이름은 `gemini-2.5-flash`이며, [제공자 모델 변경 안내](https://ai.google.dev/gemini-api/docs/deprecations)에 맞춘 모델·요금·요청 호환성 검토는 후속 작업이다. 다른 제공자를 선택하면 서버 어댑터와 전송 안내를 바꾼다. 토스도 [최신 웹훅 서명 검증](https://docs.tosspayments.com/guides/v2/webhook)과 검증용 키의 배포 연결을 추가해야 한다. 현재 서버 결제 재조회 검증은 유지하지만 서명 검증은 아직 미구현이다. 이 보완과 실제 테스트 없이 AI·결제를 출시하지 않는다.
+
+토스 키는 일반 결제/자동결제를 지원하는 API 개별 연동 `test_ck_`/`test_sk_` 쌍을 사용한다. `BILLING_ENCRYPTION_KEY`는 32바이트 무작위 값의 64자리 hex이며 배포마다 바꾸지 않고 안전하게 백업한다. SDK는 성공 URL `<스테이징>/billing/success`, 자동결제 성공 URL `<스테이징>/billing/billing-success`, 실패 URL `<스테이징>/billing/fail`을 사용한다. 토스 개발자센터에는 웹훅 `<스테이징>/api/billing/webhook`을 등록한다. 카드 정보는 토스 결제창에만 입력한다.
+
+활성화한 기능의 키가 누락되거나 잘못되면 배포는 자원 변경 전에 중단된다. 기능 설정 변경 후에는 workflow를 다시 실행한다. Worker에 남은 비밀값은 자동으로 지우지 않으며, 기능을 끈다고 가입 횟수나 결제 이력을 삭제하지 않는다.
 
 배포기는 D1 마이그레이션, R2 업로드, Worker secret 등록, Static Assets/Worker 배포와 HTTPS 검증을 수행한다. Pyodide 런타임 빌드 단계가 원본·캐시를 SHA-256으로 검증하고, `build.mjs`가 25MiB 초과 파일을 다시 검증해 `sha256/<해시>/<파일명>`에 보관한다. Worker는 빌드에 고정된 매핑으로 **기존** `/pyodide/0.27.7/<파일명>`을 제공한다. 배포 후 해당 URL을 다운로드해 SHA-256을 재확인한다. 기존 Pyodide lockfile/클라이언트 무결성 검증을 유지한다. 예전 해시의 R2 객체는 롤백을 위해 삭제하지 않는다.
 
@@ -117,6 +142,8 @@ GitHub `saas-staging` environment에 별도 자원을 등록한다. 기존 `bigb
 
 로컬 자동화 통과와 별도로 아래 실제 작업을 완료해야 한다.
 
+AI·결제가 없는 첫 단계에서는 Google 가입/격리, 무료 학습, 기록 저장과 R2 로드를 확인한다. 실제 AI 생성·테스트 결제·갱신·환불·웹훅 항목은 해당 기능을 연결한 이후에 검증한다. 첫 단계 통과만으로 전체 SaaS 출시 검증을 완료했다고 간주하지 않는다.
+
 - 두 실제 Google 테스트 계정으로 가입하고 각 10회, 재로그인 시 추가 지급 없음 확인.
 - A 코드·수동 노트·AI 대화 작성 → 로그아웃 → 같은 브라우저 B 로그인. 다른 열린 탭/새로고침/모의시험에서도 A 자료 미노출 확인.
 - 비회원 50문제·11회차와 브라우저 Python 실행/채점, `statsmodels` R2 로드·해시 확인.
@@ -128,7 +155,7 @@ GitHub `saas-staging` environment에 별도 자원을 등록한다. 기존 `bigb
 
 스테이징을 통과한 뒤 운영 D1/R2/Google OAuth/서비스 키를 별도로 준비한다. 서비스 약관·개인정보/AI 전송 안내·사업자/연락처·환불 정책과 토스 자동결제 계약/심사를 완료한다. 현재 전액 환불 API의 서비스 정책을 확정한다. 실제 광고 네트워크를 연결할 경우 기존 한 자리·편집기 제외 규칙을 지킨다.
 
-운영 배포는 `SAAS_RELEASE_APPROVED=true`로 명시해야 하며, 현 전환 배포 스크립트는 운영에서도 테스트 키만 허용하고 도메인을 연결하지 않는다. 실제 결제 전환은 출시 변경으로 `PAYMENTS_MODE=live`, `LIVE_PAYMENTS_ENABLED=true`, 운영 `live_ck_`/`live_sk_` 키를 함께 적용한다. 스테이징은 live 키를 거부한다.
+운영 배포는 `SAAS_RELEASE_APPROVED=true`로 명시해야 하며, 현 전환 배포 스크립트는 운영에서도 결제를 켤 때 테스트 키만 허용하고 도메인을 연결하지 않는다. 실제 결제 전환은 출시 변경으로 `PAYMENTS_ENABLED=true`, `PAYMENTS_MODE=live`, `LIVE_PAYMENTS_ENABLED=true`, 운영 `live_ck_`/`live_sk_` 키를 함께 적용한다. 스테이징은 활성화된 결제 기능에 live 키를 거부한다.
 
 Cloudflare 영역이 Active인지 확인하고 **Workers & Pages → 운영 Worker → Settings → Domains & Routes → Add → Custom Domain**에서 `bigbungi.com`을 연결한다. 별도 출시 설정에만 다음 route를 추가한다. 개인용 CNAME은 수정하지 않는다.
 
@@ -154,3 +181,11 @@ Cloudflare 영역이 Active인지 확인하고 **Workers & Pages → 운영 Work
 | SaaS/개인용 Vite 빌드, Wrangler `--dry-run` | 통과. Static Assets 475개, 초과 `statsmodels` 31,032,057바이트를 기존 경로의 R2로 분리 |
 
 외부 비밀값이 없는 상태에서 실제 배포기는 `Missing CLOUDFLARE_ACCOUNT_ID`로 배포 전 중단됨을 확인했다. 사용자 요청에 따라 외부 설정은 추후 진행한다. 실제 Google 로그인, 실제 Gemini 생성, **토스 테스트 환경**의 카드 인증·승인·갱신·환불·웹훅, Cloudflare 원격 D1/R2/스테이징 HTTPS, 실제 개인 owner 이전은 아직 검증하지 않았다. 운영 결제와 `bigbungi.com` 연결은 실행하지 않았다. 위 외부 스테이징 인수 검증을 완료하기 전 출시 완료로 간주하지 않는다.
+
+## AI·결제 없는 기본 배포 검증 (2026-12-02)
+
+- SaaS Node 테스트 31개, web Node 테스트 70개 통과. 키가 없거나 예전 키가 남아 있어도 기능이 꺼져 있으면 AI 요청/주문 생성/승인/웹훅/자동 갱신이 제공자를 호출하지 않고 가입 횟수를 보존함을 확인했다. AI와 결제를 각각 켜는 설정도 검증했다.
+- `SAAS_TEST_BASIC=true` 브라우저 검사 통과: 무료 모의시험, 광고 위치, AI/구매 비활성화 안내, 수동 노트, 저장된 대화 읽기, 같은 브라우저 및 다른 탭의 A→B 격리, 가입 10회 보존, 모바일. AI·토스 모의 응답 없이 실행했고 외부 브라우저 HTTP 요청은 0개다. Google 로그인은 로컬 테스트 세션으로 대체했다.
+- 같은 기본 서버에서 `browser_smoke.py` 통과: 실제 WASM으로 50개 기준 풀이·채점, 노트 저장, 실행 중지/복구, 모바일, 외부 HTTP 요청 0개. 대형 statsmodels 파일은 로컬 R2 에뮬레이터에서 제공했다.
+- 기능을 켠 기존 `browser_saas.py`와 개인용 `browser_gemini.py` 회귀 검사 통과. 이 검사의 AI·토스 응답은 모의 데이터다.
+- SaaS/개인용 Vite 빌드, R2 분리 빌드, Wrangler 배포 dry-run 통과. 원격 Cloudflare와 실제 Google 로그인 검증은 외부 설정 후 진행한다.

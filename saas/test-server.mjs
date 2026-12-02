@@ -17,7 +17,14 @@ const types = {
   ".wasm": "application/wasm",
 };
 const f = await fixture(
-  { APP_ORIGIN: origin },
+  {
+    APP_ORIGIN: origin,
+    ...(process.env.SAAS_TEST_BASIC === "true" ? {
+      AI_ENABLED: "false", PAYMENTS_ENABLED: "false", PAYMENTS_MODE: "disabled",
+      GEMINI_API_KEY: "", TOSS_PAYMENT_CLIENT_KEY: "", TOSS_PAYMENT_SECRET_KEY: "",
+      TOSS_BILLING_CLIENT_KEY: "", TOSS_BILLING_SECRET_KEY: "", BILLING_ENCRYPTION_KEY: "",
+    } : {}),
+  },
   {
     serviceBindings: {
       ASSETS: async (request) => {
@@ -44,8 +51,10 @@ const f = await fixture(
     },
   },
 );
-gemini(f).persist();
-tossProvider(f);
+if (process.env.SAAS_TEST_BASIC !== "true") {
+  gemini(f).persist();
+  tossProvider(f);
+}
 const users = {
   A: await f.user("test-account-A"),
   B: await f.user("test-account-B"),

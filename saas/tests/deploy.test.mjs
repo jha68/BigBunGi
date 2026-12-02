@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { splitAssets } from "../build.mjs";
-import { deploymentConfig } from "../deploy.mjs";
+import { deploymentConfig, deploymentSecrets } from "../deploy.mjs";
 test("large Pyodide assets retain public paths and hashes while leaving personal build unchanged", async () => {
   const temp = await mkdtemp(join(tmpdir(), "bigbungi-assets-"));
   try {
@@ -75,7 +75,12 @@ test("deployment keeps staging, production and personal resources separate and l
     SAAS_APP_ORIGIN: "https://bigbungi-saas-staging.example.workers.dev",
   };
   const config = deploymentConfig("staging", vars);
-  assert.equal(config.vars.PAYMENTS_MODE, "test");
+  assert.equal(config.vars.PAYMENTS_MODE, "disabled");
+  assert.equal(config.vars.AI_ENABLED, "false");
+  assert.equal(config.vars.PAYMENTS_ENABLED, "false");
+  const paid = deploymentConfig("staging", { ...vars, SAAS_PAYMENTS_ENABLED: "true" });
+  assert.equal(paid.vars.PAYMENTS_MODE, "test");
+  assert.equal(paid.vars.AI_ENABLED, "false");
   assert.equal(config.vars.LIVE_PAYMENTS_ENABLED, "false");
   assert.equal(config.routes, undefined);
   assert.equal(config.d1_databases[0].database_name, "bigbungi-saas-staging");
@@ -92,4 +97,33 @@ test("deployment keeps staging, production and personal resources separate and l
     () => deploymentConfig("staging", {}),
     /Missing CLOUDFLARE_ACCOUNT_ID/,
   );
+});
+
+test("basic staging requires only Google secrets; optional providers must be explicitly enabled and complete", () => {
+  const google = { GOOGLE_CLIENT_ID: "google-client", GOOGLE_CLIENT_SECRET: "google-secret" };
+  assert.deepEqual(deploymentSecrets(google), google);
+  const configured = {
+    ...google,
+    GEMINI_API_KEY: "gemini-secret",
+    TOSS_PAYMENT_CLIENT_KEY: "test_ck_payment", TOSS_PAYMENT_SECRET_KEY: "test_sk_payment",
+    TOSS_BILLING_CLIENT_KEY: "test_ck_billing", TOSS_BILLING_SECRET_KEY: "test_sk_billing",
+    BILLING_ENCRYPTION_KEY: "a".repeat(64),
+  };
+  // Existing environment secrets must not silently turn services on.
+  assert.deepEqual(deploymentSecrets(configured), google);
+  assert.deepEqual(deploymentSecrets({ ...configured, SAAS_AI_ENABLED: "true" }),
+    { ...google, GEMINI_API_KEY: configured.GEMINI_API_KEY });
+  const all = { ...configured, SAAS_AI_ENABLED: "true", SAAS_PAYMENTS_ENABLED: "true" };
+  assert.deepEqual(deploymentSecrets(all), configured);
+  assert.equal(deploymentSecrets({ ...configured, SAAS_PAYMENTS_ENABLED: "true" }).GEMINI_API_KEY, undefined);
+  for (const key of Object.keys(configured))
+    assert.throws(() => deploymentSecrets({ ...all, [key]: "" }), new RegExp(key));
+  for (const [key, value] of [
+    ["TOSS_PAYMENT_CLIENT_KEY", "live_ck_no"],
+    ["TOSS_BILLING_SECRET_KEY", "live_sk_no"],
+    ["TOSS_PAYMENT_CLIENT_KEY", "test_gck_widget"],
+    ["BILLING_ENCRYPTION_KEY", "short"],
+  ]) assert.throws(() => deploymentSecrets({ ...all, [key]: value }), new RegExp(key));
+  for (const flag of ["SAAS_AI_ENABLED", "SAAS_PAYMENTS_ENABLED"])
+    assert.throws(() => deploymentSecrets({ ...google, [flag]: "yes" }), /true or false/);
 });
