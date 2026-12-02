@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { verifyDeployment } from "./verify-deployment.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
 function enabled(vars, name) {
   const value = vars[name] || "false";
@@ -69,6 +70,7 @@ export function deploymentConfig(environment, vars) {
     compatibility_date: "2026-07-01",
     account_id: vars.CLOUDFLARE_ACCOUNT_ID,
     workers_dev: environment === "staging",
+    preview_urls: false,
     assets: {
       directory: "dist/assets",
       binding: "ASSETS",
@@ -144,43 +146,7 @@ async function deploy(environment) {
     // Upload secrets before exposing this version. Wrangler creates a draft Worker if necessary.
     wrangler(["secret", "bulk", "--config", path], JSON.stringify(secrets));
     wrangler(["deploy", "--config", path]);
-    for (const route of [
-      "/",
-      "/api/health",
-      "/content/catalog.json",
-      "/content/mock-exams/index.json",
-    ]) {
-      const response = await fetch(config.vars.APP_ORIGIN + route);
-      if (!response.ok)
-        throw new Error("Deployed HTTPS check failed: " + route);
-      if (route === "/api/health") {
-        const health = await response.json();
-        if (!health.ok || health.environment !== environment ||
-            health.payments !== config.vars.PAYMENTS_MODE ||
-            health.features?.ai !== (config.vars.AI_ENABLED === "true") ||
-            health.features?.payments !== (config.vars.PAYMENTS_ENABLED === "true"))
-          throw new Error("Deployed feature settings do not match the requested deployment.");
-      }
-      if (
-        route === "/content/catalog.json" &&
-        (await response.json()).length !== 50
-      )
-        throw new Error("Unexpected catalog size.");
-    }
-    for (const [route, asset] of Object.entries(manifest)) {
-      const response = await fetch(config.vars.APP_ORIGIN + route);
-      if (
-        !response.ok ||
-        createHash("sha256")
-          .update(Buffer.from(await response.arrayBuffer()))
-          .digest("hex") !== asset.sha256
-      )
-        throw new Error("Deployed R2 integrity check failed: " + route);
-    }
-    console.log(
-      "Staging HTTPS, catalog and R2 hashes verified:",
-      config.vars.APP_ORIGIN,
-    );
+    await verifyDeployment(config, manifest);
   } finally {
     await rm(path, { force: true });
   }

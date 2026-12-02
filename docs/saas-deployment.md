@@ -130,6 +130,8 @@ GitHub `saas-staging` environment에 별도 자원을 등록한다. 기존 `bigb
 
 배포기는 D1 마이그레이션, R2 업로드, Worker secret 등록, Static Assets/Worker 배포와 HTTPS 검증을 수행한다. Pyodide 런타임 빌드 단계가 원본·캐시를 SHA-256으로 검증하고, `build.mjs`가 25MiB 초과 파일을 다시 검증해 `sha256/<해시>/<파일명>`에 보관한다. Worker는 빌드에 고정된 매핑으로 **기존** `/pyodide/0.27.7/<파일명>`을 제공한다. 배포 후 해당 URL을 다운로드해 SHA-256을 재확인한다. 기존 Pyodide lockfile/클라이언트 무결성 검증을 유지한다. 예전 해시의 R2 객체는 롤백을 위해 삭제하지 않는다.
 
+Worker 업로드 성공 직후에도 공개 주소가 준비되는 동안 HTTP 오류가 날 수 있다. HTTPS 검증은 실패하면 5초 간격으로 최대 12회 전체 검사를 다시 수행하며, 요청별 제한 시간은 일반 URL 15초/R2 30초다. 최종 실패에는 대상 URL·HTTP 상태·가능한 경우 CF-Ray를 기록한다. 리디렉션은 성공으로 간주하지 않으며, 매번 SaaS 버전·기능 설정·50문제·11회차·R2 크기/해시가 모두 맞아야 통과한다. 버전별 Preview URL은 `preview_urls=false`로 끄고 등록된 스테이징 주소만 사용한다.
+
 ## 개인용 owner 기록 이전
 
 1. 개인 D1 `bigbungi-sync`를 `wrangler d1 export bigbungi-sync --remote --output <안전한-백업.sql>`로 백업한다. 파일과 SHA-256, 기존 Worker의 `HISTORY_KEY`, `PASSWORD_HASH` 등 복구 비밀값을 저장소 밖에 안전하게 보관한다. 기존 개인용 배포와 키를 변경하지 않는다.
@@ -189,3 +191,13 @@ Cloudflare 영역이 Active인지 확인하고 **Workers & Pages → 운영 Work
 - 같은 기본 서버에서 `browser_smoke.py` 통과: 실제 WASM으로 50개 기준 풀이·채점, 노트 저장, 실행 중지/복구, 모바일, 외부 HTTP 요청 0개. 대형 statsmodels 파일은 로컬 R2 에뮬레이터에서 제공했다.
 - 기능을 켠 기존 `browser_saas.py`와 개인용 `browser_gemini.py` 회귀 검사 통과. 이 검사의 AI·토스 응답은 모의 데이터다.
 - SaaS/개인용 Vite 빌드, R2 분리 빌드, Wrangler 배포 dry-run 통과. 원격 Cloudflare와 실제 Google 로그인 검증은 외부 설정 후 진행한다.
+
+## 첫 원격 스테이징 검증 (2026-12-02)
+
+실제 주소: `https://bigbungi-saas-staging.sukkiha14.workers.dev`.
+
+- R2 버킷 생성 후 Worker 업로드까지 성공했지만 직후 단회 HTTPS 검사가 `/`에서 실패했다. 당시 검사기는 상태 코드를 남기지 않아 정확한 응답 원인은 확정할 수 없다. 후속 점검에서는 실제 주소의 `/`, `/api/health`, `/edition.json`, 콘텐츠 목록이 모두 200으로 응답했다.
+- 원격 검증기로 SaaS 모드, AI·결제 비활성화, 50문제·11회차, 실제 R2에서 제공한 statsmodels 파일 크기와 SHA-256을 확인했다.
+- 같은 원격 주소에서 `browser_smoke.py` 통과: 50개 기준 풀이를 실제 브라우저 Python에서 실행·채점, 수동 노트, 실행 중지/복구, 모바일 검증. 브라우저의 다른 도메인 HTTP 요청은 0개였다.
+- 재시도·HTTP 상태/연결 오류·리디렉션 거부·잘못된 기능 설정/콘텐츠/해시 검증을 추가한 SaaS 테스트 36개 통과. 검증 실패를 무시하지 않는다.
+- 실제 Google 사용자 가입·두 계정 간 격리의 원격 검증은 아직 별도로 필요하다. AI·토스·개인 owner 이전·운영 도메인 연결은 실행하지 않았다.

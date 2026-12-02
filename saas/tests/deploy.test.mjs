@@ -82,6 +82,7 @@ test("deployment keeps staging, production and personal resources separate and l
   assert.equal(paid.vars.PAYMENTS_MODE, "test");
   assert.equal(paid.vars.AI_ENABLED, "false");
   assert.equal(config.vars.LIVE_PAYMENTS_ENABLED, "false");
+  assert.equal(config.preview_urls, false);
   assert.equal(config.routes, undefined);
   assert.equal(config.d1_databases[0].database_name, "bigbungi-saas-staging");
   assert.throws(
