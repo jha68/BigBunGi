@@ -9,7 +9,10 @@ import { EditorState, Prec } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { python } from "@codemirror/lang-python";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { completeComposedBracket } from "./bracket-completion.js";
+import {
+  completeComposedBracket,
+  pythonBracketConfig,
+} from "./bracket-completion.js";
 
 export default function CodeEditor({
   value,
@@ -61,6 +64,7 @@ export default function CodeEditor({
             ]),
         basicSetup,
         python(),
+        pythonBracketConfig,
         oneDark,
         EditorView.domEventHandlers({
           compositionstart(_event, editor) {

@@ -7,13 +7,16 @@ import {
   insertBracket,
 } from "@codemirror/autocomplete";
 import { python } from "@codemirror/lang-python";
-import { completeComposedBracket } from "../src/bracket-completion.js";
+import {
+  completeComposedBracket,
+  pythonBracketConfig,
+} from "../src/bracket-completion.js";
 
 const state = (doc, anchor = doc.length, extra = []) =>
   EditorState.create({
     doc,
     selection: { anchor },
-    extensions: [python(), closeBrackets(), ...extra],
+    extensions: [python(), closeBrackets(), pythonBracketConfig, ...extra],
   });
 const commit = (before, text) =>
   before.update({
@@ -67,6 +70,38 @@ test("committed IME delimiters pair inside the supplied answers dictionary", () 
       }),
     );
     assert.equal(removed.newDoc.toString(), before.doc.toString());
+  }
+});
+
+test("keyboard and IME pair delimiters before dictionary closers and commas", () => {
+  for (const [prefix, suffix] of [
+    ["answer = {", "}"],
+    ['answer = {"result": round', ', "next": 2}'],
+    ['answer = {\n    "result": round', ',\n}'],
+  ]) {
+    for (const [opening, closing] of [
+      ["(", ")"],
+      ["[", "]"],
+      ["{", "}"],
+    ]) {
+      const before = state(prefix + suffix, prefix.length);
+      const keyboard = insertBracket(before, opening);
+      const composed = completeComposedBracket(
+        commit(before, opening),
+        before,
+        opening,
+      );
+      for (const transaction of [keyboard, composed]) {
+        assert.equal(
+          transaction?.newDoc.toString(),
+          prefix + opening + closing + suffix,
+        );
+        assert.equal(transaction.newSelection.main.head, prefix.length + 1);
+        const skipped = insertBracket(transaction.state, closing);
+        assert.equal(skipped.newDoc.toString(), transaction.newDoc.toString());
+        assert.equal(skipped.newSelection.main.head, prefix.length + 2);
+      }
+    }
   }
 });
 

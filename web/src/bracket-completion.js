@@ -1,4 +1,17 @@
 import { insertBracket } from "@codemirror/autocomplete";
+import { pythonLanguage } from "@codemirror/lang-python";
+import { EditorState } from "@codemirror/state";
+
+const [pythonBrackets = {}] = EditorState.create({ extensions: pythonLanguage })
+  .languageDataAt("closeBrackets", 0);
+
+// A comma can already be present when editing a dictionary entry or argument.
+export const pythonBracketConfig = pythonLanguage.data.of({
+  closeBrackets: {
+    ...pythonBrackets,
+    before: `${pythonBrackets.before ?? ")]}:;>"},`,
+  },
+});
 
 // The normal closeBrackets input handler skips IME updates. Once a single
 // delimiter has actually been committed, apply the same language-aware behavior

@@ -117,6 +117,10 @@ async def main():
             first = '    "coefficient": model.params[\'ad_spend\'].round(3),  # ad_spend 회귀계수'
             second = '    "pvalue": model.pvalues[\'ad_spend\'].round(6),  # ad_spend 계수의 p-value'
             cases = [
+                ("answer = {", "(", ")", "}"),
+                ('answers = {"result": round', "(", ")", ', "other": 2}'),
+                ('answers = {\n    "result": data', "[", "]", ",\n}"),
+                ('answers = {\n    "result": ', "{", "}", ",\n}"),
                 ("answers = ", "{", "}", ""),
                 ("answers = {\n    ", '"', '"', "\n}"),
                 ('answers = {\n    "coefficient": model.params', "[", "]", "\n}"),
