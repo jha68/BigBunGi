@@ -2,7 +2,7 @@
 export const POLICY_VERSION = "2026-12-03";
 // Public contact supplied by the operator; keep policy and support in sync.
 export const SERVICE_CONTACT = {
-  operator: "하준서",
+  operator: "운영자",
   email: "sukkiha14@gmail.com",
 };
 export function assertServiceContact(contact = SERVICE_CONTACT) {

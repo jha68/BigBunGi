@@ -61,6 +61,7 @@ export function ServiceDialogs({ children }) {
 
 function ServiceDialog({ path, onClose }) {
   const dialog = useRef(null), title = useRef(null), body = useRef(null);
+  const pressedBackdrop = useRef(false);
   const { title: heading, Content } = documents[path];
 
   useEffect(() => {
@@ -79,12 +80,24 @@ function ServiceDialog({ path, onClose }) {
     onClose();
   }
 
+  function isBackdrop(event) {
+    if (event.target !== event.currentTarget) return false;
+    const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+    return event.clientX < left || event.clientX >= right ||
+      event.clientY < top || event.clientY >= bottom;
+  }
+
   return (
     <dialog
       ref={dialog}
       className="service-dialog"
       aria-labelledby="service-dialog-title"
       onCancel={(event) => { event.preventDefault(); close(); }}
+      onPointerDown={(event) => { pressedBackdrop.current = isBackdrop(event); }}
+      onClick={(event) => {
+        if (pressedBackdrop.current && isBackdrop(event)) close();
+        pressedBackdrop.current = false;
+      }}
     >
       <header>
         <h1 id="service-dialog-title" ref={title} tabIndex={-1}>{heading}</h1>
