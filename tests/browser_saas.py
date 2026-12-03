@@ -86,6 +86,9 @@ async def main():
 
         await context.request.get(BASE + '/__test__/login/A')
         await page.goto(BASE + '/?login=A#t1-01')
+        await page.locator('.guest-import, .saas-account').first.wait_for(state='visible')
+        if await page.get_by_role('heading', name='이 브라우저의 변경분 가져오기').count():
+            await page.get_by_role('button', name='이번에는 건너뛰기').click()
         session_a = await page.evaluate("async () => (await fetch('/api/session')).json()")
         account_a = session_a['user']['id']
         editor = page.get_by_role('textbox', name='Python 코드 편집기')
@@ -132,12 +135,20 @@ async def main():
         await expect(page.get_by_text('비회원 무료 학습', exact=True)).to_be_visible()
         await context.request.get(BASE + '/__test__/login/B')
         await page.goto(BASE + '/?login=B#t1-01')
+        await page.locator('.guest-import, .saas-account').first.wait_for(state='visible')
+        if await page.get_by_role('heading', name='이 브라우저의 변경분 가져오기').count():
+            await page.get_by_role('button', name='이번에는 건너뛰기').click()
         await expect(page.locator('.saas-account')).to_contain_text('AI 10회')
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).not_to_contain_text('ACCOUNT_A_CODE')
         await page.get_by_role('tab', name='노트', exact=True).click()
         assert 'ACCOUNT_A_PRIVATE_NOTE' not in await page.locator('body').inner_text()
         await page.get_by_role('tab', name='AI 질문', exact=True).click()
         await expect(page.locator('.gemini-turn')).to_have_count(0)
+        await other.locator('.guest-import, .saas-account').first.wait_for(state='visible')
+        await expect(other.locator('body')).not_to_contain_text('ACCOUNT_A_CODE')
+        await expect(other.locator('body')).not_to_contain_text('ACCOUNT_A_PRIVATE_NOTE')
+        if await other.get_by_role('heading', name='이 브라우저의 변경분 가져오기').count():
+            await other.get_by_role('button', name='이번에는 건너뛰기').click()
         await expect(other.get_by_role('textbox', name='Python 코드 편집기')).not_to_contain_text('ACCOUNT_A_CODE')
         leaked = await page.evaluate("""async a => {
           const r=await fetch('/api/state',{headers:{'X-BigBunGi-Account':a}}); return r.status;

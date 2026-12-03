@@ -14,7 +14,7 @@ export async function deleteAccount(request, env, user) {
   try {
     await env.DB.batch([
       stmt(env, "INSERT INTO deleted_accounts VALUES(?,?)", user.id, now()),
-      ...["ai_requests", "ai_cancellations", "records", "sessions", "account_agreements", "legacy_imports", "credit_grants"].map(
+      ...["guest_imports", "ai_requests", "ai_cancellations", "records", "sessions", "account_agreements", "legacy_imports", "credit_grants"].map(
         (table) => stmt(env, `DELETE FROM ${table} WHERE user_id=?`, user.id),
       ),
       // Foreign keys roll back the whole batch if a concurrent checkout adds

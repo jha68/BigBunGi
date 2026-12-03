@@ -10,6 +10,14 @@ test("network failures and non-JSON server pages get usable Korean errors", asyn
   await assert.rejects(accountApi(null, async () => new Response("<html>Bad Gateway</html>",{status:502}))("/session"), /서버 응답을 확인하지 못했습니다/);
   await assert.rejects(accountApi(null, async () => Response.json(null))("/session"), /서버 응답 형식/);
 });
+test("deleted or expired AI recovery records never trigger a new POST, including repeat clicks", async () => {
+  for (const status of ["deleted", "expired"]) {
+    let posts = 0;
+    const ai = createServerAI(async (_path, method) => { if (method === "POST") posts++; return { status }; });
+    for (let i=0;i<2;i++) await assert.rejects(ai({ requestId:"removed-response-id" }), error => error.unavailable === status);
+    assert.equal(posts,0);
+  }
+});
 test("browser keys isolate guests/accounts and every account request carries its original identity", async () => {
   const keys = ["guest", "A", "B"].flatMap((id) =>
     Object.values(accountStorage(id)),

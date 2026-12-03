@@ -1,6 +1,6 @@
 // Per-problem snapshots with optimistic revisions. Only unsaved turn edits are
 // merged on explicit retry, so a stale tab never resurrects a cleared transcript.
-export function createConversationStore(api, notify, delay = 2000) {
+export function createConversationStore(api, notify, delay = 2000, options = {}) {
   const records = new Map();
   let stopped = false;
   const entry = (pid) => {
@@ -8,6 +8,7 @@ export function createConversationStore(api, notify, delay = 2000) {
       records.set(pid, {
         turns: [],
         revision: null,
+        epoch: 0,
         loaded: false,
         state: "loading",
         error: "",
@@ -49,6 +50,7 @@ export function createConversationStore(api, notify, delay = 2000) {
         if (stopped) return false;
         e.turns = restored(result.turns);
         e.revision = result.revision;
+        e.epoch = result.epoch || 0;
         e.loaded = true;
         emit(pid, e, api ? "saved" : "session");
         return true;
@@ -83,15 +85,23 @@ export function createConversationStore(api, notify, delay = 2000) {
     emit(pid, e, "saving");
     e.running = (async () => {
       try {
-        const result = await api(path(pid), "PUT", {
+        let result = await api(path(pid), options.saas && clearing ? "DELETE" : "PUT", {
           revision: e.revision,
           turns: target,
+          ...(options.saas ? { epoch: clearing?.epoch ?? e.epoch } : {}),
         });
         if (stopped) return false;
+        if (result.alreadyCleared) {
+          result = await api(path(pid));
+          if (stopped) return false;
+          e.turns = restored(result.turns);
+        }
         e.revision = result.revision;
+        e.epoch = result.epoch ?? e.epoch;
         for (const [id, value] of edits)
           if (e.dirty.get(id) === value) e.dirty.delete(id);
         if (e.clearing === clearing) e.clearing = null;
+        if (options.saas && clearing) options.onClear?.(pid, e.epoch);
         emit(pid, e, dirty(e) ? "saving" : "saved");
         return true;
       } catch (error) {
@@ -115,8 +125,9 @@ export function createConversationStore(api, notify, delay = 2000) {
     if (stopped || !e.loaded) return false;
     const next = change(e.turns),
       previous = new Map(e.turns.map((turn) => [turn.id, turn]));
+    if (next === e.turns) return false;
     if (!next.length) {
-      e.clearing = {};
+      e.clearing ||= { epoch: e.epoch };
       e.dirty.clear();
     }
     for (const turn of next)
@@ -146,6 +157,15 @@ export function createConversationStore(api, notify, delay = 2000) {
     try {
       const remote = await api(path(pid));
       if (stopped) return false;
+      if (options.saas && remote.epoch !== e.epoch) {
+        // A clear invalidates every pre-clear draft, even an in-flight retry.
+        e.turns = restored(remote.turns);
+        e.revision = remote.revision;
+        e.epoch = remote.epoch;
+        e.dirty.clear(); e.clearing = null;
+        emit(pid, e, "saved");
+        return true;
+      }
       const merged = new Map(
         (e.clearing ? [] : restored(remote.turns)).map((turn) => [
           turn.id,
@@ -188,7 +208,8 @@ export function createConversationStore(api, notify, delay = 2000) {
       return true;
     },
     ready: (pid) =>
-      entry(pid).loaded && !["error", "conflict"].includes(entry(pid).state),
+      entry(pid).loaded && !(options.saas && entry(pid).clearing) && !["error", "conflict"].includes(entry(pid).state),
+    epoch: pid => entry(pid).epoch,
     hasUnsaved: () => !!api && [...records.values()].some(dirty),
     start: () => {
       stopped = false;

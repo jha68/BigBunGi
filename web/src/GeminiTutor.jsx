@@ -92,9 +92,20 @@ export function GeminiProvider({
       createConversationStore(settingsApi, (pid, record) => {
         setTurns((previous) => ({ ...previous, [pid]: record.turns }));
         setConversationStates((previous) => ({ ...previous, [pid]: record }));
-      }),
-    [settingsApi],
+      }, 2000, { saas: !!saas?.user, onClear: (pid, epoch) => {
+        try { localStorage.setItem("bigbungi.saas.conversation-event", JSON.stringify({ account: saas.user.id, pid, epoch, nonce: crypto.randomUUID() })); } catch { /* Server deletion is already confirmed. */ }
+      } }),
+    [settingsApi, saas?.user?.id],
   );
+  useEffect(() => {
+    if (!saas?.user) return;
+    const cleared = event => {
+      if (event.key !== "bigbungi.saas.conversation-event") return;
+      try { const value = JSON.parse(event.newValue); if (value.account === saas.user.id) historyStore.retry(value.pid); } catch { /* unrelated storage */ }
+    };
+    window.addEventListener("storage", cleared);
+    return () => window.removeEventListener("storage", cleared);
+  }, [historyStore, saas?.user?.id]);
   const [pending, setPending] = useState(null);
   const [studyCoverage, setStudyCoverage] = useState("");
   const [noteGenerations, setNoteGenerations] = useState({});
@@ -349,7 +360,8 @@ export function GeminiProvider({
     historyStore.update(
       pid,
       (current) =>
-        current.map((turn) => (turn.id === id ? { ...turn, ...safe } : turn)),
+        current.some(turn => turn.id === id)
+          ? current.map((turn) => (turn.id === id ? { ...turn, ...safe } : turn)) : current,
       !!safe.status,
     );
   }
@@ -454,6 +466,7 @@ export function GeminiProvider({
           model,
           task: studyData ? "study" : "chat",
           requestId: turn.aiRequestId || id,
+          conversationId: pid, epoch: historyStore.epoch(pid),
           context,
           question,
           history,
@@ -486,7 +499,7 @@ export function GeminiProvider({
           : error instanceof TypeError
             ? `${error.name}: ${error.message}`
             : error.message;
-      updateTurn(pid, id, { error: message, status: "error", ...(saas ? { aiTerminal: !!error.terminal } : {}) });
+      updateTurn(pid, id, { error: message, status: "error", ...(saas ? { aiTerminal: !!error.terminal, ...(error.unavailable ? { aiUnavailable: error.unavailable } : {}) } : {}) });
     } finally {
       if (request.current === controller) {
         request.current = null;
@@ -523,6 +536,7 @@ export function GeminiProvider({
           model,
           task: "notes",
           requestId: noteRequestId,
+          conversationId: pid, epoch: historyStore.epoch(pid),
           instructions,
           history: turns[pid] || [],
           signal: controller.signal,
@@ -873,8 +887,8 @@ export function GeminiTutor({
             if (
               confirm(
                 isStudy
-                  ? "홈 AI 대화만 지울까요? 문제별 대화는 유지됩니다."
-                  : "이 문제의 AI 대화를 지울까요?",
+                  ? "홈 AI 대화와 재시도용 답변 사본을 지울까요? 문제별 대화와 별도로 저장한 노트는 유지됩니다."
+                  : "이 문제의 AI 대화와 재시도용 답변 사본을 지울까요? 별도로 저장한 노트는 유지됩니다.",
               )
             )
               tutor.clear(problem.id);
@@ -1196,7 +1210,7 @@ export function GeminiTutor({
                   <XCircle size={14} />
                   <span>{turn.error}</span>
                   <button
-                    disabled={busy || !ready}
+                    disabled={busy || !ready || !!turn.aiUnavailable}
                     onClick={() => submit(turn.question, turn.id)}
                   >
                     <RotateCcw size={12} />

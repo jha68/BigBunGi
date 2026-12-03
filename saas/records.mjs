@@ -4,6 +4,7 @@ import {
   validConversation,
   decryptSettings,
 } from "../sync/worker.js";
+import { conversationEpoch } from "./ai-responses.mjs";
 
 const validId = (id) => /^(home|t[123]-\d{2}|r\d{2}-\d{2})$/.test(id);
 const validTurns = (turns) =>
@@ -16,7 +17,8 @@ const validTurns = (turns) =>
   validConversation(
     turns.map((turn) => {
       if (!turn || typeof turn !== "object") return turn;
-      const { aiRequestId, aiTerminal, ...value } = turn;
+      const { aiRequestId, aiTerminal, aiUnavailable, ...value } = turn;
+      if (aiUnavailable !== undefined && !["deleted", "expired"].includes(aiUnavailable)) return null;
       return value.model === "server"
         ? { ...value, model: "models/gemini-server" }
         : value;
@@ -55,6 +57,7 @@ export async function recordRoute(request, env, userId, path) {
   if (path !== "/state" && !validId(pid || "")) return null;
   const kind = path === "/state" ? "state" : "conversation:" + pid;
   const field = path === "/state" ? "state" : "turns";
+  const epoch = field === "turns" ? await conversationEpoch(env, userId, pid) : undefined;
   if (request.method === "GET") {
     const row = await stmt(
       env,
@@ -66,10 +69,18 @@ export async function recordRoute(request, env, userId, path) {
       revision: row?.revision || 0,
       [field]: row ? JSON.parse(row.data) : field === "state" ? null : [],
       updatedAt: row?.updated_at || null,
+      ...(field === "turns" ? { epoch } : {}),
     });
   }
-  if (request.method !== "PUT") fail(405, "지원하지 않는 요청입니다.");
+  if (request.method !== "PUT" && !(field === "turns" && request.method === "DELETE")) fail(405, "지원하지 않는 요청입니다.");
   const value = await body(request);
+  const clearing = field === "turns" && request.method === "DELETE";
+  if (clearing) value.turns = [];
+  if (field === "turns" && value.epoch !== undefined && (!Number.isSafeInteger(value.epoch) || value.epoch < 0)) fail(400, "대화 버전을 확인해 주세요.");
+  if (field === "turns" && (value.epoch ?? 0) !== epoch) {
+    if (clearing && value.epoch < epoch) return json({ epoch, alreadyCleared: true });
+    fail(409, "다른 접속에서 대화를 삭제했습니다. 최신 대화를 다시 불러와 주세요.");
+  }
   if (
     !Number.isSafeInteger(value.revision) ||
     value.revision < 0 ||
@@ -80,24 +91,28 @@ export async function recordRoute(request, env, userId, path) {
     value.revision === 0
       ? await stmt(
           env,
-          "INSERT OR IGNORE INTO records(user_id,kind,data,updated_at) VALUES(?,?,?,?)",
+          "INSERT OR IGNORE INTO records(user_id,kind,data,updated_at) SELECT ?,?,?,? WHERE COALESCE((SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?),0)=?",
           userId,
           kind,
           JSON.stringify(value[field]),
           now(),
+          userId, pid || "", epoch || 0,
         ).run()
       : await stmt(
           env,
-          "UPDATE records SET data=?,revision=revision+1,updated_at=? WHERE user_id=? AND kind=? AND revision=?",
+          "UPDATE records SET data=?,revision=revision+1,updated_at=? WHERE user_id=? AND kind=? AND revision=? AND COALESCE((SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?),0)=?",
           JSON.stringify(value[field]),
           now(),
           userId,
           kind,
           value.revision,
+          userId, pid || "", epoch || 0,
         ).run();
   if (!result.meta.changes)
     fail(409, "다른 접속에서 기록이 바뀌었습니다. 백업 후 새로고침해 주세요.");
-  return json({ revision: value.revision + 1 });
+  // Report the epoch of this write, not a later clear that may have committed
+  // before the response. Giving old turns a newer epoch could resurrect them.
+  return json({ revision: value.revision + 1, ...(field === "turns" ? { epoch: epoch + (value.turns.length ? 0 : 1) } : {}) });
 }
 
 export async function importOwner(env, user) {

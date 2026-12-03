@@ -16,6 +16,9 @@ import {
 import { normalizeState, sameState } from "./sync.js";
 import { ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import "./saas.css";
+import { guestJournal, guestSnapshot, guestCandidates, guestReviewKey, GUEST_REVIEW_STORAGE } from "./guest-journal.js";
+import { learningDiff } from "../../shared/learning-patch.mjs";
+import GuestImport from "./GuestImport.jsx";
 
 const Context = createContext(null);
 export const useSaaS = () => useContext(Context);
@@ -26,6 +29,7 @@ export default function SaaSGate({ children }) {
   const [plans, setPlans] = useState(false),
     [rights, setRights] = useState(null);
   const [dialogKind, setDialogKind] = useState(null), [busy, setBusy] = useState(false);
+  const [importReview, setImportReview] = useState(null);
   const leaving = useRef(false);
   const current = useRef(null),
     timer = useRef(null),
@@ -58,7 +62,10 @@ export default function SaaSGate({ children }) {
         api = accountApi(user?.id);
       const remote = user
         ? await api("/state")
-        : { state: readStored(storage.practice), revision: 0 };
+        : { state: guestSnapshot(), revision: 0 };
+      let journal;
+      try { journal = await guestJournal.read(); }
+      catch { if (live) setError("비회원 변경 내역을 보관하지 못했습니다. 브라우저 저장 설정을 확인해 주세요."); }
       if (!live) return;
       const identity = {
         user,
@@ -78,6 +85,7 @@ export default function SaaSGate({ children }) {
         baseline: identity.initialState,
         revision: remote.revision,
         blocked: false,
+        defaults: {},
       };
       identity.serverAI = createServerAI(api, () => refresh());
       const previousAccount = localStorage.getItem("bigbungi.saas.account");
@@ -89,6 +97,10 @@ export default function SaaSGate({ children }) {
           crypto.randomUUID(),
         );
       setRights(session.entitlements);
+      if (!user) localStorage.removeItem(GUEST_REVIEW_STORAGE);
+      if (user && journal && (guestCandidates(journal).length || journal.pending) &&
+          localStorage.getItem(GUEST_REVIEW_STORAGE) !== guestReviewKey(journal, user.id))
+        setImportReview({ journal, remote });
       setIdentity(identity);
     })().catch((err) => {
       if (live) setError(err.message);
@@ -167,9 +179,14 @@ export default function SaaSGate({ children }) {
     });
     return saving.current;
   }
-  const changed = useCallback((state) => {
+  const changed = useCallback((state, defaults = {}) => {
     const c = current.current;
+    if (c) Object.assign(c.defaults, defaults);
     if (!c || sameState(c.snapshot, state)) return;
+    if (!c.user) {
+      const edits = learningDiff(c.snapshot, state, c.defaults);
+      if (edits.length) guestJournal.record(edits).catch(() => setError("비회원 변경 내역을 보관하지 못했습니다. 브라우저 저장 공간을 확인해 주세요."));
+    }
     c.snapshot = normalizeState(state);
     if (c.user && !c.blocked) {
       setStatus("pending");
@@ -212,6 +229,7 @@ export default function SaaSGate({ children }) {
     try {
       localStorage.removeItem(c.storage.practice);
       localStorage.removeItem(c.storage.mock);
+      localStorage.removeItem(GUEST_REVIEW_STORAGE);
       for (const key of Object.keys(sessionStorage))
         if (key.startsWith(`bigbungi.saas.${c.user.id}.`)) sessionStorage.removeItem(key);
       localStorage.setItem("bigbungi.saas.session-event", crypto.randomUUID());
@@ -259,6 +277,36 @@ export default function SaaSGate({ children }) {
     } catch (err) { setError(err.message); }
     finally { if (!leaving.current) setBusy(false); }
   }
+  async function finishImport(batch) {
+    const c = current.current;
+    const remote = await c.api("/state");
+    const restored = normalizeState(remote.state || {});
+    if (batch) {
+      // An explicit import wins over older cached attempts, regardless of the
+      // device clock. Keep the active exam and unrelated cached rounds intact.
+      const cached = readStored(c.storage.mock);
+      cached.completed ||= {}; cached.retryMarks ||= {}; cached.retryMarkTimes ||= {};
+      for (const { path } of batch.entries) {
+        if (path[0] !== "mockExam") continue;
+        if (["completed", "retries"].includes(path[1])) {
+          if (restored.mockExam.completed[path[2]]) cached.completed[path[2]] = restored.mockExam.completed[path[2]];
+          else delete cached.completed[path[2]];
+        } else {
+          cached.retryMarks[path[2]] = restored.mockExam.retryMarks[path[2]] || [];
+          cached.retryMarkTimes[path[2]] = restored.mockExam.retryMarkTimes[path[2]] || 0;
+        }
+      }
+      localStorage.setItem(c.storage.mock, JSON.stringify(cached));
+    }
+    localStorage.setItem(GUEST_REVIEW_STORAGE, guestReviewKey(await guestJournal.read(), c.user.id));
+    Object.assign(c, { snapshot: restored, baseline: restored, revision: remote.revision });
+    setIdentity(previous => ({ ...previous, initialState: restored }));
+    setImportReview(null);
+  }
+  async function beginLogin() {
+    await guestJournal.flush();
+    location.assign("/start");
+  }
   if (!identity)
     return (
       <main className="saas-loading">
@@ -296,13 +344,15 @@ export default function SaaSGate({ children }) {
     openPlans: () => setPlans(true),
     logout,
     busy,
+    beginLogin,
     openAccount: () => { setError(""); setDialogKind("account"); },
     status,
     error,
   };
   return (
     <Context.Provider value={value}>
-      {children(identity.initialState, changed, controls, identity)}
+      {importReview ? <GuestImport user={identity.user} api={identity.api} review={importReview}
+        onComplete={finishImport} onSkip={finishImport} /> : children(identity.initialState, changed, controls, identity)}
       {plans && <Plans onClose={() => setPlans(false)} />}
       {dialogKind && <AccountDialog key={dialogKind} kind={dialogKind} user={identity.user} busy={busy} error={error}
         unsaved={unsavedItems()}
@@ -375,7 +425,7 @@ export function SaaSAccount() {
       ) : (
         <>
           <span>비회원 무료 학습</span>
-          <a href="/start">Google 로그인</a>
+          <a href="/start" onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); saas.beginLogin(); } }}>Google 로그인</a>
           <button onClick={saas.openPlans}>이용권</button>
         </>
       )}

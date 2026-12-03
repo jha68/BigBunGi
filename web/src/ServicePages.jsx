@@ -4,6 +4,7 @@ import ThemeToggle from "./ThemeToggle.jsx";
 import { accountApi } from "./saas-client.js";
 import { POLICY_VERSION, SERVICE_CONTACT } from "../../shared/service-policy.mjs";
 import "./service.css";
+import { guestJournal, guestCandidates, GUEST_REVIEW_STORAGE } from "./guest-journal.js";
 const operator = SERVICE_CONTACT.operator || "빅분기 운영자";
 const ServiceDialogContext = createContext(null);
 const documents = {
@@ -113,6 +114,8 @@ function ServiceDialog({ path, onClose }) {
 }
 
 function Signup() {
+  const [guestCount, setGuestCount] = useState(null);
+  useEffect(() => { let live = true; guestJournal.read().then(journal => { if (live) setGuestCount(guestCandidates(journal).length); }).catch(() => {}); return () => { live = false; }; }, []);
   const [agreed, setAgreed] = useState(false), [age, setAge] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function start(event) {
@@ -121,6 +124,7 @@ function Signup() {
       const { url } = await accountApi()("/auth/google", "POST", {
         termsVersion: agreed ? POLICY_VERSION : "", privacyVersion: POLICY_VERSION, ageConfirmed: age,
       });
+      localStorage.removeItem(GUEST_REVIEW_STORAGE);
       location.assign(url);
     } catch (error) {
       setError(error.status === 429 ? "로그인 요청이 많습니다. 잠시 후 다시 시도해 주세요." : error.message);
@@ -136,7 +140,7 @@ function Signup() {
       <ul>
         <li>Google에서 계정 식별자, 이메일 주소, 이름을 받아 로그인과 계정 구분에 사용합니다.</li>
         <li>로그인 후 코드·답안·노트·학습 결과는 계정별로 서버에 저장됩니다. 응시 중인 모의시험은 이 브라우저에 저장됩니다.</li>
-        <li>비회원 기록은 별도로 남아 있으며, 현재는 로그인한 계정으로 자동 이전되지 않습니다.</li>
+        <li>로그인 후 이 브라우저에서 수정한 항목을 확인해 계정 기록에 가져올 수 있습니다.{guestCount > 0 && ` 현재 확인할 항목은 ${guestCount}개입니다.`} 선택하지 않은 항목은 계정 기록을 유지하며, 예전 비회원 기록은 직접 선택합니다.</li>
         <li>계정 메뉴에서 탈퇴할 수 있습니다. 개인정보 열람·정정·삭제 요청은 <ServiceLink href="/support">문의하기</ServiceLink>로도 접수할 수 있습니다.</li>
       </ul>
     </div>
@@ -171,6 +175,8 @@ function Privacy() {
       <tr><td>Google 계정 식별자, 이메일, 이름</td><td>계정 생성·인증·계정 구분</td><td>회원 탈퇴 시까지</td></tr>
       <tr><td>코드, 답안, 노트·강조, 채점·모의시험 결과, 저장된 AI 대화·응답</td><td>계정별 학습 기록 보관·복원</td><td>회원 탈퇴 시까지. 개별 기록을 수정·삭제할 수 있습니다.</td></tr>
       <tr><td>약관 버전, 개인정보 안내 버전, 동의 시각</td><td>가입 의사와 적용 문서 확인</td><td>회원 탈퇴 시까지</td></tr>
+      <tr><td>AI 응답 유실 복구용 답변 사본</td><td>중복 생성·차감 없이 답변 복구</td><td>24시간 동안 재조회 가능. 만료 후 15분 주기 작업으로 본문 삭제. 대화를 지우면 즉시 삭제</td></tr>
+      <tr><td>AI 요청 번호·처리 상태·차감 여부, 비회원 가져오기 처리 번호</td><td>중복 처리 방지·저장 결과 확인</td><td>회원 탈퇴 시까지. 답변·비회원 기록 본문은 이 처리 내역에 보관하지 않음</td></tr>
       <tr><td>로그인 세션, 임시 로그인 요청</td><td>로그인 유지·요청 검증</td><td>세션 최대 30일, 임시 요청 최대 10분. 로그아웃·탈퇴 시 세션 종료</td></tr>
       <tr><td>탈퇴한 계정의 내부 식별자와 삭제 시각</td><td>백업 복구 시 삭제 내역 재적용</td><td>30일</td></tr>
       <tr><td>문의 발신 이메일, 문의 내용과 이용자가 보낸 첨부 자료</td><td>문의 답변·오류 확인·권리 요청 처리</td><td>문의 처리 완료 후 지체 없이 삭제. 법령상 별도 보관이 필요하면 사유·기간 안내</td></tr>
@@ -183,7 +189,8 @@ function Privacy() {
     <p>계정 제공에 필요한 위탁·보관은 계약 체결·이행을 위해 처리합니다. 계정 정보의 국외 보관을 원하지 않으면 계정을 만들지 않고 학습하거나 탈퇴·처리정지를 요청할 수 있습니다. 비회원도 웹페이지 제공에 필요한 Cloudflare 전송은 발생합니다. AI 생성 기능을 제공하기 전에는 실제 제공자와 전송·보관 사항을 별도로 안내합니다.</p>
     <h2>삭제와 복구용 사본</h2><p>무료 베타 계정을 탈퇴하면 계정 정보, 학습 기록, 저장된 AI 대화·응답, 가입 사용권과 모든 로그인 세션을 운영 데이터베이스에서 삭제합니다. 현재 브라우저의 해당 계정 저장소도 정리합니다. 다른 기기의 브라우저 사본은 해당 기기에서 직접 삭제할 수 있습니다. 비회원 기록과 별도 개인용 사이트의 기록은 계정 탈퇴 대상에 포함되지 않습니다.</p>
     <p>Cloudflare D1의 복구용 사본은 요금제에 따라 7일 또는 최대 30일까지 남을 수 있습니다. 복구 작업 시 삭제 내역을 먼저 보존하고 다시 적용합니다. <a href="https://developers.cloudflare.com/d1/reference/time-travel/" target="_blank" rel="noreferrer">복구용 사본 안내</a></p>
-    <p>AI 대화의 ‘지우기’는 대화 목록을 정리합니다. 중복 요청 복구용 응답 기록까지 삭제하려면 계정 탈퇴 또는 문의를 통해 요청해 주세요.</p>
+    <p>AI 대화의 ‘지우기’는 해당 대화 목록과 재시도용 답변 사본을 함께 삭제합니다. 요청 번호·처리 상태·차감 여부는 중복 생성을 막기 위해 남기며 삭제한 답변은 다시 조회할 수 없습니다. 별도로 저장한 수동·AI 노트는 유지되므로 노트에서 직접 수정·삭제할 수 있습니다. 복구용 사본이 24시간 후 만료되어도 대화 목록에 저장된 내용은 유지됩니다.</p>
+    <p>비회원 변경 내역은 이 브라우저에 보관합니다. 로그인 후 선택한 항목만 해당 계정에 가져오며, 선택하지 않은 계정 기록은 유지합니다. 가져오기 성공 후 같은 변경분을 반복 반영하지 않지만 비회원 원본은 브라우저에 남습니다.</p>
     <h2>열람·정정·삭제·처리정지와 연락처</h2><p>로그인한 계정 메뉴에서 탈퇴할 수 있습니다. 계정에 접근하지 못하는 경우에도 <ServiceLink href="/support">문의하기</ServiceLink>로 요청할 수 있습니다. 본인 확인에 필요한 최소한의 정보를 확인한 뒤 처리 결과를 안내합니다. 다른 법령에 따라 보관이 필요한 자료가 있다면 보관 사유와 기간을 설명합니다.</p>
     <p>개인정보 문의: 하준서{SERVICE_CONTACT.email && <> · <a href={`mailto:${SERVICE_CONTACT.email}`}>{SERVICE_CONTACT.email}</a></>}</p>
   </>;

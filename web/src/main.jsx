@@ -348,8 +348,9 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     }
   }, [practiceSnapshot, notify, storageKey]);
   useEffect(() => {
-    onStateChange?.({ ...practiceSnapshot, mockExam: { completed, retryMarks, retryMarkTimes } });
-  }, [practiceSnapshot, completed, retryMarks, retryMarkTimes, onStateChange]);
+    onStateChange?.({ ...practiceSnapshot, mockExam: { completed, retryMarks, retryMarkTimes } },
+      problem ? { [problem.id]: problem.starter } : {});
+  }, [practiceSnapshot, completed, retryMarks, retryMarkTimes, onStateChange, problem]);
 
   const startWorker = useCallback(() => {
     worker.current?.terminate();

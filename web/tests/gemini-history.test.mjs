@@ -10,6 +10,32 @@ const turn = (id, status = "complete") => ({
   status,
 });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+test("SaaS clear retry after a lost response preserves post-clear turns and rejects stale draft resurrection", async () => {
+  let remote={revision:1,epoch:0,turns:[turn("old")]}, lose=true;
+  const api=async (_path,method,value)=>{
+    if(!method)return structuredClone(remote);
+    if(method==="DELETE"){
+      if(value.epoch<remote.epoch)return {alreadyCleared:true,epoch:remote.epoch};
+      remote={revision:remote.revision+1,epoch:remote.epoch+1,turns:[]};
+      if(lose){lose=false;throw new Error("lost clear response");}
+      return structuredClone(remote);
+    }
+    if(value.epoch!==remote.epoch || value.revision!==remote.revision)throw Object.assign(new Error("conflict"),{status:409});
+    remote={...remote,revision:remote.revision+1,turns:value.turns};return structuredClone(remote);
+  };
+  let aState,bState;
+  const a=createConversationStore(api,(_p,r)=>aState=r,5,{saas:true});
+  const b=createConversationStore(api,(_p,r)=>bState=r,5,{saas:true});
+  await a.load("t1-01");await b.load("t1-01");
+  a.update("t1-01",()=>[],true);assert.equal(await a.flushAll(),false);
+  remote={...remote,revision:3,turns:[turn("post-clear")]};
+  await a.retry("t1-01");assert.deepEqual(aState.turns.map(t=>t.id),["post-clear"]);
+  b.update("t1-01",old=>[...old,turn("stale-draft")],true);assert.equal(await b.flushAll(),false);
+  await b.retry("t1-01");assert.deepEqual(bState.turns.map(t=>t.id),["post-clear"]);
+  assert.equal(a.epoch("t1-01"),1);assert.equal(b.epoch("t1-01"),1);
+  assert.equal(remote.epoch,1);assert.equal(remote.revision,3);
+  a.stop();b.stop();
+});
 function server() {
   const records = new Map(),
     writes = [];

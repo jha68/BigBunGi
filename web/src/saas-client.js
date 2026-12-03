@@ -59,11 +59,17 @@ export function accountApi(userId, fetcher = fetch) {
 // Keep the exact payload and request ID for retries after a lost response.
 export function createServerAI(api, refresh) {
   const attempts = new Map();
+  const unavailable = result => {
+    if (!["deleted", "expired"].includes(result.status)) return;
+    throw Object.assign(new Error(result.status === "deleted"
+      ? "삭제된 답변입니다. 같은 요청으로 다시 생성하거나 차감하지 않습니다. 새 질문을 작성해 주세요."
+      : "답변 복구 기간(24시간)이 지났습니다. 저장된 대화를 확인하거나 새 질문을 작성해 주세요."), { unavailable: result.status });
+  };
   return async (params) => {
     const logicalId = params.requestId || crypto.randomUUID();
     let attempt = attempts.get(logicalId);
     if (!attempt) {
-      const { task, context, question, history, instructions } = params;
+      const { task, context, question, history, instructions, conversationId, epoch } = params;
       attempt = {
         requestId: logicalId,
         task,
@@ -71,6 +77,7 @@ export function createServerAI(api, refresh) {
         question,
         history,
         instructions,
+        conversationId, epoch,
       };
       attempts.set(logicalId, attempt);
     }
@@ -83,6 +90,7 @@ export function createServerAI(api, refresh) {
       if (params.signal?.aborted)
         throw new DOMException("Aborted", "AbortError");
       const previous = await api("/ai/" + attempt.requestId);
+      unavailable(previous);
       if (previous.status === "succeeded") {
         params.onText?.(previous.text);
         return previous;
@@ -109,6 +117,7 @@ export function createServerAI(api, refresh) {
         const requestCancel = () =>
           resolve(
             api(`/ai/${attempt.requestId}/cancel`, "POST", {}).then((value) => {
+              unavailable(value);
               if (value.status === "succeeded") return value;
               throw Object.assign(new DOMException("Aborted", "AbortError"), {
                 terminal: true,
@@ -120,6 +129,7 @@ export function createServerAI(api, refresh) {
           params.signal?.removeEventListener("abort", requestCancel);
       });
       const result = await Promise.race([operation, cancellation]);
+      unavailable(result);
       if (aborted && !result.text)
         throw Object.assign(new DOMException("Aborted", "AbortError"), {
           terminal: true,

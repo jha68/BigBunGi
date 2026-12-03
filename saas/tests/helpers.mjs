@@ -153,6 +153,7 @@ export function gemini(
 }
 export const aiBody = (requestId = randomUUID()) => ({
   requestId,
+  conversationId: "t1-01", epoch: 0,
   question: "결측치를 처리하려면?",
   context: { problem: { id: "t1-01" }, code: "print(1)" },
   history: [],

@@ -1,5 +1,6 @@
 import { now, stmt, sha256, fail, json, body } from "./common.mjs";
 import { aiEnabled } from "./features.mjs";
+import { AI_RECOVERY_SECONDS, validConversationId, storedAI, unavailableAI } from "./ai-responses.mjs";
 import {
   makeRequest,
   makeNoteRequest,
@@ -68,17 +69,8 @@ export async function cancelAI(env, userId, id) {
       id,
     ),
   ]);
-  const request = await stmt(
-    env,
-    "SELECT status,response FROM ai_requests WHERE user_id=? AND id=?",
-    userId,
-    id,
-  ).first();
   // Completion and cancellation linearize in D1. A completed answer remains retrievable.
-  return json({
-    status: request?.status || "cancelled",
-    ...(request?.status === "succeeded" ? JSON.parse(request.response) : {}),
-  });
+  return json(await storedAI(env, userId, id));
 }
 
 export async function generate(request, env, userId) {
@@ -87,6 +79,8 @@ export async function generate(request, env, userId) {
   const input = await body(request, 256 * 1024);
   const {
     requestId,
+    conversationId,
+    epoch,
     task = "chat",
     context,
     question,
@@ -95,6 +89,7 @@ export async function generate(request, env, userId) {
   } = input;
   if (
     !/^[a-zA-Z0-9_-]{8,120}$/.test(requestId || "") ||
+    !validConversationId(conversationId) || !Number.isSafeInteger(epoch) || epoch < 0 ||
     !["chat", "study", "notes"].includes(task) ||
     !Array.isArray(history) ||
     history.length > 200
@@ -114,7 +109,7 @@ export async function generate(request, env, userId) {
   } catch {
     fail(400, "질문·컨텍스트·노트 생성 요청을 확인해 주세요.");
   }
-  const fingerprint = await sha256(JSON.stringify({ task, payload }));
+  const fingerprint = await sha256(JSON.stringify({ task, payload, conversationId, epoch }));
   const existing = await stmt(
     env,
     "SELECT * FROM ai_requests WHERE user_id=? AND id=?",
@@ -122,10 +117,12 @@ export async function generate(request, env, userId) {
     requestId,
   ).first();
   if (existing) {
+    const recovered = await storedAI(env, userId, requestId);
+    if (["deleted", "expired"].includes(recovered.status)) return json(unavailableAI(recovered), 410);
     if (existing.fingerprint !== fingerprint)
       fail(409, "같은 요청 ID의 내용이 달라졌습니다.");
     if (existing.status === "succeeded")
-      return json({ ...JSON.parse(existing.response), replayed: true });
+      return json({ ...recovered, replayed: true });
     if (existing.status === "pending" && existing.expires_at > now())
       return json({ error: "같은 요청을 처리 중입니다.", pending: true }, 409);
     return json(
@@ -137,13 +134,14 @@ export async function generate(request, env, userId) {
     );
   }
   const at = now();
-  const reserved = await stmt(
+  const [reserved] = await env.DB.batch([stmt(
     env,
     `INSERT OR IGNORE INTO ai_requests(user_id,id,fingerprint,status,grant_id,created_at,expires_at)
     SELECT ?,?,?,'pending',g.id,?,? FROM credit_grants g
     WHERE g.user_id=? AND (g.expires_at IS NULL OR g.expires_at>?)
       AND g.remaining > (SELECT COUNT(*) FROM ai_requests a WHERE a.grant_id=g.id AND a.status='pending' AND a.expires_at>?)
       AND NOT EXISTS(SELECT 1 FROM ai_cancellations WHERE user_id=? AND id=?)
+      AND COALESCE((SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?),0)=?
     ORDER BY CASE g.kind WHEN 'monthly' THEN 0 ELSE 1 END, g.expires_at, g.id LIMIT 1`,
     userId,
     requestId,
@@ -155,8 +153,13 @@ export async function generate(request, env, userId) {
     at,
     userId,
     requestId,
-  ).run();
+    userId, conversationId, epoch,
+  ), stmt(env, `INSERT OR IGNORE INTO ai_request_context(user_id,request_id,conversation_id,epoch,body_expires_at)
+    SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ai_requests WHERE user_id=? AND id=? AND fingerprint=? AND status='pending')`,
+    userId, requestId, conversationId, epoch, at + AI_RECOVERY_SECONDS, userId, requestId, fingerprint)]);
   if (!reserved.meta.changes) {
+    const currentEpoch = (await stmt(env, "SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?", userId, conversationId).first())?.epoch || 0;
+    if (currentEpoch !== epoch) return json({ error: "대화가 삭제되었습니다. 최신 대화를 불러온 뒤 새 질문을 작성해 주세요.", unavailable: "deleted", status: "deleted" }, 409);
     if (
       await stmt(
         env,

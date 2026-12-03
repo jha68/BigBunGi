@@ -14,13 +14,16 @@ test("account deletion requires its owner and exact email, erases all account da
     await f.db.prepare("INSERT INTO sessions VALUES(?,?,?)").bind(hash("other-session"),a.id,timestamp()+3600).run();
     await f.db.prepare("INSERT INTO ai_requests(user_id,id,fingerprint,status,response,created_at,expires_at) VALUES(?,?,?,'succeeded',?,?,?)")
       .bind(a.id,"saved-ai-request","fingerprint",JSON.stringify({text:"private answer"}),timestamp(),timestamp()+120).run();
+    await f.db.prepare("INSERT INTO ai_request_context VALUES(?,?,?,?,?,NULL)").bind(a.id,"saved-ai-request","t1-01",0,timestamp()+86400).run();
+    await f.db.prepare("INSERT INTO conversation_epochs VALUES(?,?,?)").bind(a.id,"t1-01",0).run();
+    await f.db.prepare("INSERT INTO guest_imports VALUES(?,?,?,?,?,?)").bind(a.id,"imported-guest","hash",1,1,timestamp()).run();
     assert.equal((await f.call("/account",{method:"DELETE",user:a,body:{confirmation:"wrong@example.com"}})).status,400);
     assert.equal((await f.call("/account",{method:"DELETE",user:a,cookie:b.cookie,body:{confirmation:email}})).status,409);
     const removed=await f.call("/account",{method:"DELETE",user:a,body:{confirmation:email}});
     assert.equal(removed.status,200,await removed.clone().text());
     assert.match(removed.headers.get("set-cookie"),/Max-Age=0/);
     assert.equal(await f.db.prepare("SELECT id FROM users WHERE id=?").bind(a.id).first(),null);
-    for (const table of ["records","sessions","ai_requests","ai_cancellations","credit_grants","account_agreements"])
+    for (const table of ["records","sessions","ai_requests","ai_request_context","conversation_epochs","guest_imports","ai_cancellations","credit_grants","account_agreements"])
       assert.equal((await f.db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE user_id=?`).bind(a.id).first()).n,0,table);
     assert.ok(await f.db.prepare("SELECT user_id FROM deleted_accounts WHERE user_id=?").bind(a.id).first());
     assert.equal((await f.call("/state",{user:a})).status,401);

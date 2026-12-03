@@ -29,6 +29,11 @@
 .account-dialog .account-danger { color: light-dark(#a02c2c, var(--dark-red)); border-color: currentColor; }
 .account-dialog label { display: grid; gap: 8px; }
 .account-unsaved ul { max-height: 130px; overflow-y: auto; }
+.guest-import-list { max-height: 55vh; overflow-y: auto; }
+.guest-import-values { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.guest-import-values pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; max-height: 140px; overflow-y: auto; }
+.guest-import .service-check { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 600px) { .guest-import-values { grid-template-columns: 1fr; } }
 .saas-loading .service-links { justify-content: center; margin-top: 24px; }
 .service-dialog {
   width: min(760px, calc(100vw - 32px));

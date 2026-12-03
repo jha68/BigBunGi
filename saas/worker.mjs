@@ -1,12 +1,14 @@
 import { now, stmt, fail, json, body, redirect, requireAccount } from "./common.mjs";
 import { session, login, callback, logout, clearOAuthCookie } from "./auth.mjs";
 import { deleteAccount } from "./account.mjs";
+import { importGuest } from "./guest-import.mjs";
 import { entitlements, generate, cancelAI } from "./credits.mjs";
 import { recordRoute, importOwner } from "./records.mjs";
 import { billingRoute, webhook, renewSubscriptions } from "./billing.mjs";
 import { features, paymentsEnabled } from "./features.mjs";
 import { GOOGLE_LOGIN_PATH, GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import largeAssets from "./generated/r2-manifest.json";
+import { storedAI, expireResponses } from "./ai-responses.mjs";
 
 export default {
   async fetch(request, env) {
@@ -59,6 +61,8 @@ export default {
             features: features(env),
           });
         requireAccount(request, user);
+        if (path === "/api/state/import" && request.method === "POST")
+          return await importGuest(request, env, user.id);
         if (path === "/api/account" && request.method === "DELETE")
           return await deleteAccount(request, env, user);
         if (path === "/api/logout" && request.method === "POST")
@@ -69,29 +73,7 @@ export default {
           return await generate(request, env, user.id);
         const aiResult = /^\/api\/ai\/([a-zA-Z0-9_-]{8,120})$/.exec(path);
         if (aiResult && request.method === "GET") {
-          const saved = await stmt(
-            env,
-            "SELECT status,response,expires_at FROM ai_requests WHERE user_id=? AND id=?",
-            user.id,
-            aiResult[1],
-          ).first();
-          const cancelled =
-            !saved &&
-            (await stmt(
-              env,
-              "SELECT id FROM ai_cancellations WHERE user_id=? AND id=?",
-              user.id,
-              aiResult[1],
-            ).first());
-          return json({
-            status:
-              saved?.status === "pending" && saved.expires_at <= now()
-                ? "failed"
-                : saved?.status || (cancelled ? "cancelled" : "new"),
-            ...(saved?.status === "succeeded"
-              ? JSON.parse(saved.response)
-              : {}),
-          });
+          return json(await storedAI(env, user.id, aiResult[1]));
         }
         const cancel = /^\/api\/ai\/([a-zA-Z0-9_-]+)\/cancel$/.exec(path);
         if (cancel && request.method === "POST")
@@ -141,6 +123,7 @@ export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(
       (async () => {
+        await expireResponses(env);
         await env.DB.batch([
           stmt(env, "DELETE FROM sessions WHERE expires_at<=?", now()),
           stmt(env, "DELETE FROM oauth_states WHERE expires_at<=?", now()),
