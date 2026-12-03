@@ -8,24 +8,26 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12px;
 }
 .saas-account button,
 .saas-account a,
 .saas-ad button {
-  border: 1px solid #d8e1ef;
+  border: 1px solid light-dark(#d8e1ef, var(--dark-border));
   border-radius: 7px;
   padding: 6px 9px;
-  background: #fff;
-  color: #243e63;
+  background: var(--theme-surface);
+  color: light-dark(#243e63, var(--dark-blue));
   cursor: pointer;
 }
 .saas-ad {
   margin: 10px 20px;
   padding: 10px 14px;
-  border: 1px solid #d8e1ef;
+  border: 1px solid light-dark(#d8e1ef, var(--dark-border));
   border-radius: 8px;
-  background: #f8fafc;
+  background: light-dark(#f8fafc, var(--dark-raised));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -33,19 +35,20 @@
   font-size: 12px;
 }
 .saas-ad small {
-  color: #64748b;
+  color: light-dark(#64748b, var(--dark-muted));
 }
 .saas-plans {
   width: min(760px, calc(100vw - 32px));
   max-height: 85vh;
-  border: 1px solid #d8e1ef;
+  background: var(--theme-surface);
+  border: 1px solid light-dark(#d8e1ef, var(--dark-border));
   border-radius: 16px;
   padding: 28px;
-  color: #263449;
+  color: light-dark(#263449, var(--dark-text));
   line-height: 1.7;
 }
 .saas-plans::backdrop {
-  background: #14283c88;
+  background: light-dark(#14283c88, var(--dark-scrim));
 }
 .saas-close {
   float: right;
@@ -57,15 +60,15 @@
 }
 .saas-products article {
   padding: 18px;
-  border: 1px solid #cfdaec;
+  border: 1px solid light-dark(#cfdaec, var(--dark-border));
   border-radius: 12px;
-  background: #f8fafc;
+  background: light-dark(#f8fafc, var(--dark-raised));
 }
 .saas-plans button {
   padding: 7px 12px;
   border-radius: 7px;
-  border: 1px solid #b8c9e3;
-  background: #fff;
+  border: 1px solid light-dark(#b8c9e3, var(--dark-control-border));
+  background: var(--theme-surface);
   cursor: pointer;
 }
 .saas-plans button:disabled {
@@ -74,7 +77,8 @@
 }
 .saas-test {
   padding: 8px;
-  background: #fff1cc;
+  background: light-dark(#fff1cc, var(--dark-amber-surface));
+  color: light-dark(#263449, var(--dark-amber));
   border-radius: 6px;
 }
 .saas-payment-result {
@@ -85,8 +89,8 @@
   z-index: 100;
   padding: 18px;
   border-radius: 10px;
-  background: #fff;
-  border: 1px solid #cbd5e1;
+  background: var(--theme-surface);
+  border: 1px solid light-dark(#cbd5e1, var(--dark-border));
   box-shadow: 0 4px 24px #0003;
   display: flex;
   gap: 12px;
@@ -104,12 +108,5 @@
   }
   .saas-ad {
     margin: 8px;
-  }
-  .topbar:has(.saas-account) {
-    height: auto;
-    min-height: 60px;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding-block: 8px;
   }
 }

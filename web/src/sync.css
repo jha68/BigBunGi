@@ -5,24 +5,24 @@
   justify-content: center;
   min-height: 100dvh;
   padding: 24px;
-  background: #f2f6fa;
+  background: light-dark(#f2f6fa, var(--dark-page));
 }
 .sync-overlay {
   position: fixed;
   inset: 0;
-  background: #192e4a70;
+  background: light-dark(#192e4a70, var(--dark-scrim));
   z-index: 1000;
   overflow: auto;
 }
 .sync-card {
-  background: white;
-  border: 1px solid #dae4ee;
+  background: var(--theme-surface);
+  border: 1px solid light-dark(#dae4ee, var(--dark-border));
   border-radius: 14px;
   padding: 30px;
   width: 100%;
   max-width: 440px;
-  color: #334b66;
-  box-shadow: 0 12px 50px #14253a12;
+  color: light-dark(#334b66, var(--dark-heading));
+  box-shadow: 0 12px 50px light-dark(#14253a12, var(--dark-shadow));
 }
 .sync-card h1 {
   font-size: 22px;
@@ -39,7 +39,7 @@
 .sync-card small {
   font-size: 11px;
   line-height: 1.8;
-  color: #73839a;
+  color: light-dark(#73839a, var(--dark-muted));
 }
 .sync-card button {
   display: block;
@@ -47,9 +47,9 @@
   width: 100%;
   padding: 11px;
   border-radius: 7px;
-  border: 1px solid #cbd9e8;
-  background: #f8fafc;
-  color: #365778;
+  border: 1px solid light-dark(#cbd9e8, var(--dark-control-border));
+  background: light-dark(#f8fafc, var(--dark-raised));
+  color: light-dark(#365778, var(--dark-blue));
   cursor: pointer;
 }
 .sync-card button.primary {
@@ -69,12 +69,12 @@
 .sync-card input {
   width: 100%;
   padding: 12px;
-  border: 1px solid #cbd9e8;
+  border: 1px solid light-dark(#cbd9e8, var(--dark-control-border));
   border-radius: 7px;
   font-size: 16px;
 }
 .sync-icon {
-  color: #427aa5;
+  color: light-dark(#427aa5, var(--dark-blue));
 }
 .sync-controls {
   display: flex;
@@ -87,8 +87,8 @@
 .sync-controls button {
   cursor: pointer;
   border: 0;
-  background: #eff4fa;
-  color: #486a8e;
+  background: light-dark(#eff4fa, var(--dark-raised));
+  color: light-dark(#486a8e, var(--dark-blue));
   padding: 5px 7px;
   border-radius: 4px;
 }
@@ -96,12 +96,12 @@
   display: flex;
   gap: 5px;
   align-items: center;
-  color: #477a68;
+  color: light-dark(#477a68, var(--dark-teal));
 }
 .sync-status.error,
 .sync-status.conflict,
 .sync-error {
-  color: #b84c4c;
+  color: light-dark(#b84c4c, var(--dark-red));
 }
 .sync-controls .sync-error {
   flex-basis: 100%;

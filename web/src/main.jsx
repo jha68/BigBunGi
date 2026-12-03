@@ -50,6 +50,7 @@ import { gradeNumeric, gradePrediction } from "./grading.js";
 import SyncGate, { SyncStatus } from "./SyncGate.jsx";
 import SaaSGate, { SaaSAccount, AdSlot } from "./SaaSGate.jsx";
 import { SAAS_ENABLED } from "./saas-client.js";
+import ThemeToggle from "./ThemeToggle.jsx";
 import "./styles.css";
 
 const BASE = import.meta.env.BASE_URL;
@@ -922,6 +923,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                 자동 저장됨
               </span>
             )}
+            <ThemeToggle />
             <a
               href="https://github.com/jha68/BigBunGi"
               target="_blank"

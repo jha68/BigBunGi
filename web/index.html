@@ -4,6 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#111c30" />
+    <script>
+      try {
+        const theme = localStorage.getItem("bigbungi.theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch {}
+    </script>
     <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
     <meta
       name="description"

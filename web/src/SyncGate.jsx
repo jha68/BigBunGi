@@ -9,6 +9,7 @@ import {
   downloadState,
 } from "./sync.js";
 import { mergeMockRecords } from "./mock-records.js";
+import ThemeToggle from "./ThemeToggle.jsx";
 import "./sync.css";
 
 export function SyncStatus({ controls }) {
@@ -327,6 +328,7 @@ export default function SyncGate({
     );
   return (
     <main className="sync-screen">
+      <ThemeToggle />
       <div className="sync-card">
         <div className="sync-icon">
           <LockKeyhole size={25} />
