@@ -2,6 +2,7 @@ import { Miniflare, createFetchMock } from "miniflare";
 import { build } from "esbuild";
 import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
+import { GOOGLE_LOGIN_RATE } from "../login-rate-limit.mjs";
 export const origin = "https://staging.bigbungi.example";
 export const hash = (text) => createHash("sha256").update(text).digest("hex");
 export const timestamp = () => Math.floor(Date.now() / 1000);
@@ -70,6 +71,7 @@ export async function fixture(overrides = {}, options = {}) {
     cf: false,
     d1Databases: ["DB", "LEGACY_DB"],
     r2Buckets: ["PYODIDE_R2"],
+    ratelimits: { GOOGLE_LOGIN_LIMITER: { namespace_id: "1652078101", simple: GOOGLE_LOGIN_RATE } },
     bindings,
     fetchMock: mock,
     ...options,

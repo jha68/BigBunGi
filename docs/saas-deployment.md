@@ -219,6 +219,8 @@ Google OAuth의 **기존 웹 클라이언트 → 승인된 리디렉션 URI**에
 
 Cloudflare 토큰에는 운영 자원에 대한 Workers Scripts/D1/R2 권한과 `bigbungi.com` Custom Domain을 연결할 권한이 필요하다. 영역은 Active 상태여야 한다. 도메인 단계에서 권한 오류가 나면 해당 SaaS 토큰의 Zone Read/Workers Routes Edit 범위에 `bigbungi.com`을 포함하고 다시 실행한다. 토큰을 교체하면 선택한 GitHub environment의 `SAAS_CLOUDFLARE_API_TOKEN`도 갱신한다. 비밀값을 로그나 저장소에 넣지 않는다.
 
+Google 로그인 시작은 Cloudflare 위치별로 IP당 10초에 30회를 허용한다. Worker는 이 검사를 D1에 쓰기 전에 실행한다. 운영 배포는 `bigbungi.com`의 `/api/auth/google` WAF 규칙도 같은 기준으로 추가하고 적용을 확인한다. Zone Read와 Zone WAF Write 권한 또는 사용 가능한 규칙 슬롯이 부족하면 배포 로그에 경고가 표시되고 Worker에서 제한한다. 기존 WAF 규칙의 설정은 운영자가 관리한다. OAuth 임시 상태와 동의 기록은 15분 주기의 기존 예약 작업에서 만료 시각 인덱스로 찾아 삭제한다.
+
 이 workflow는 콘텐츠/서버 테스트, SaaS 빌드, 운영 자원 준비, 마이그레이션, R2 해시 검증과 업로드, secrets 등록, Custom Domain 배포를 순서대로 수행한다. 최초 DNS/인증서 준비를 고려해 운영 HTTPS 검증은 5초 간격 최대 36회 재시도한다. 검증 실패를 무시하지 않으며, 인증서 발급이 더 오래 걸리면 Cloudflare 상태를 확인한 뒤 같은 workflow를 재실행한다. 기존 자원과 계정 자료는 재사용한다.
 
 SaaS 정적 자산에는 `Cache-Control: public, max-age=0, must-revalidate, no-transform`을 적용한다. Custom Domain의 Cloudflare Web Analytics가 외부 beacon 스크립트를 자동 삽입하는 것을 막고, 기존 브라우저 학습의 외부 HTTP 요청 0개 조건을 유지한다. 개인용 빌드와 Worker가 직접 제공하는 R2 파일의 immutable 캐시는 변경하지 않는다. [Cloudflare 자동 삽입과 no-transform 안내](https://developers.cloudflare.com/web-analytics/faq/)

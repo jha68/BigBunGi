@@ -44,7 +44,6 @@ export async function login(env, agreement) {
   const state = uuid(),
     verifier = uuid() + uuid(),
     nonce = uuid();
-  await stmt(env, "DELETE FROM oauth_states WHERE expires_at<?", now()).run();
   const stateHash = await sha256(state), acceptedAt = now();
   await env.DB.batch([
     stmt(env, "INSERT INTO oauth_states(state_hash,verifier,nonce,expires_at) VALUES (?,?,?,?)",

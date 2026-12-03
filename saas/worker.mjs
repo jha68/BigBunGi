@@ -5,6 +5,7 @@ import { entitlements, generate, cancelAI } from "./credits.mjs";
 import { recordRoute, importOwner } from "./records.mjs";
 import { billingRoute, webhook, renewSubscriptions } from "./billing.mjs";
 import { features, paymentsEnabled } from "./features.mjs";
+import { GOOGLE_LOGIN_PATH, GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import largeAssets from "./generated/r2-manifest.json";
 
 export default {
@@ -28,10 +29,21 @@ export default {
             payments: paymentsEnabled(env) ? env.PAYMENTS_MODE : "disabled",
             features: features(env),
           });
-        if (path === "/api/auth/google" && request.method === "GET")
+        if (path === GOOGLE_LOGIN_PATH && request.method === "GET")
           return redirect(env.APP_ORIGIN + "/start");
-        if (path === "/api/auth/google" && request.method === "POST")
+        if (path === GOOGLE_LOGIN_PATH && request.method === "POST") {
+          const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+          const { success } = await env.GOOGLE_LOGIN_LIMITER.limit({
+            key: `bigbungi:google-login:${ip}`,
+          });
+          if (!success)
+            return json(
+              { error: "로그인 요청이 많습니다. 잠시 후 다시 시도해 주세요." },
+              429,
+              { "Retry-After": String(GOOGLE_LOGIN_RATE.period) },
+            );
           return await login(env, await body(request, 4096));
+        }
         if (path === "/api/auth/google/callback" && request.method === "GET")
           return await callback(request, env);
         if (path === "/api/billing/webhook" && request.method === "POST")

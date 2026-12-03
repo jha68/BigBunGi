@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { verifyDeployment } from "./verify-deployment.mjs";
+import { GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
+import { ensureLoginWaf } from "./login-waf.mjs";
 import { assertServiceContact } from "../shared/service-policy.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
 function enabled(vars, name) {
@@ -74,6 +76,11 @@ export function deploymentConfig(environment, vars) {
     account_id: vars.CLOUDFLARE_ACCOUNT_ID,
     workers_dev: environment === "staging",
     preview_urls: false,
+    ratelimits: [{
+      name: "GOOGLE_LOGIN_LIMITER",
+      namespace_id: environment === "production" ? "1652078102" : "1652078101",
+      simple: GOOGLE_LOGIN_RATE,
+    }],
     ...(environment === "production"
       ? { routes: [{ pattern: "bigbungi.com", custom_domain: true }] }
       : {}),
@@ -157,6 +164,14 @@ async function deploy(environment) {
       // A newly attached domain also needs DNS and its managed certificate.
       attempts: environment === "production" ? 36 : 12,
     });
+    if (environment === "production") {
+      try {
+        await ensureLoginWaf(process.env);
+        console.log("Google login WAF rule verified on bigbungi.com.");
+      } catch (error) {
+        console.warn(`::warning title=Google login WAF::${error.message} The Worker login rate limit is active.`);
+      }
+    }
   } finally {
     await rm(path, { force: true });
   }

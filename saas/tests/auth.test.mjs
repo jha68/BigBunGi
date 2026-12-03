@@ -166,6 +166,52 @@ test("OAuth cannot start without current terms and age confirmation; GET only op
     assert.equal(response.headers.get("set-cookie"), null);
   }
 });
+test("the login limit rejects a repeated request before writing records and keeps IPs independent", async () => {
+  const limited = await fixture({}, {
+    ratelimits: { GOOGLE_LOGIN_LIMITER: { namespace_id: "1652078101", simple: { limit: 1, period: 10 } } },
+  });
+  try {
+    const begin = (ip) => limited.call("/auth/google", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": ip },
+      body: { termsVersion: POLICY_VERSION, privacyVersion: POLICY_VERSION, ageConfirmed: true },
+    });
+    assert.equal((await begin("192.0.2.10")).status, 200);
+    const blocked = await begin("192.0.2.10");
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get("retry-after"), "10");
+    assert.equal(blocked.headers.get("set-cookie"), null);
+    for (const table of ["oauth_states", "oauth_agreements"])
+      assert.equal((await limited.db.prepare(`SELECT COUNT(*) n FROM ${table}`).first()).n, 1);
+    assert.equal((await begin("192.0.2.11")).status, 200);
+    assert.equal((await limited.call("/session")).status, 200);
+  } finally {
+    await limited.close();
+  }
+});
+
+test("OAuth expiry is enforced at callback and scheduled cleanup preserves fresh requests", async () => {
+  const expired = await start();
+  const expiredId = hash(expired.state);
+  for (const table of ["oauth_states", "oauth_agreements"])
+    await f.db.prepare(`UPDATE ${table} SET expires_at=? WHERE state_hash=?`).bind(timestamp() - 1, expiredId).run();
+
+  const fresh = await start();
+  assert.ok(await f.db.prepare("SELECT state_hash FROM oauth_states WHERE state_hash=?").bind(expiredId).first());
+  const response = await f.call("/auth/google/callback?state=" + expired.state + "&code=expired", {
+    cookie: expired.cookie, redirect: "manual",
+  });
+  assert.equal(response.headers.get("location"), origin + "/auth/error?reason=expired");
+
+  const worker = await f.mf.getWorker();
+  await worker.scheduled({ cron: "*/15 * * * *" });
+  for (const table of ["oauth_states", "oauth_agreements"]) {
+    const lookup = (id) => f.db.prepare(`SELECT state_hash FROM ${table} WHERE state_hash=?`).bind(id).first();
+    assert.equal(await lookup(expiredId), null);
+    assert.ok(await lookup(hash(fresh.state)));
+  }
+});
+
 test("cancelled OAuth returns a recoverable page and consumes the state without creating an account", async () => {
   const usersBefore = (await f.db.prepare("SELECT COUNT(*) n FROM users").first()).n;
   const initial = await start();

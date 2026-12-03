@@ -9,6 +9,7 @@
       "name": "bigbungi-saas-staging",
       "workers_dev": true,
       "preview_urls": false,
+      "ratelimits": [{ "name": "GOOGLE_LOGIN_LIMITER", "namespace_id": "1652078101", "simple": { "limit": 30, "period": 10 } }],
       "vars": { "ENVIRONMENT": "staging", "APP_ORIGIN": "http://localhost:8787", "AI_ENABLED": "false", "PAYMENTS_ENABLED": "false", "PAYMENTS_MODE": "disabled", "LIVE_PAYMENTS_ENABLED": "false", "GEMINI_MODEL": "gemini-2.5-flash" },
       "d1_databases": [{ "binding": "DB", "database_name": "bigbungi-saas-staging", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
       "r2_buckets": [{ "binding": "PYODIDE_R2", "bucket_name": "bigbungi-saas-staging-runtime" }],
@@ -18,6 +19,7 @@
       "name": "bigbungi-saas-production",
       "workers_dev": false,
       "preview_urls": false,
+      "ratelimits": [{ "name": "GOOGLE_LOGIN_LIMITER", "namespace_id": "1652078102", "simple": { "limit": 30, "period": 10 } }],
       "vars": { "ENVIRONMENT": "production", "APP_ORIGIN": "https://bigbungi.com", "AI_ENABLED": "false", "PAYMENTS_ENABLED": "false", "PAYMENTS_MODE": "disabled", "LIVE_PAYMENTS_ENABLED": "false", "GEMINI_MODEL": "gemini-2.5-flash" },
       "d1_databases": [{ "binding": "DB", "database_name": "bigbungi-saas-production", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
       "r2_buckets": [{ "binding": "PYODIDE_R2", "bucket_name": "bigbungi-saas-production-runtime" }]

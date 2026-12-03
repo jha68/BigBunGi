@@ -122,7 +122,10 @@ function Signup() {
         termsVersion: agreed ? POLICY_VERSION : "", privacyVersion: POLICY_VERSION, ageConfirmed: age,
       });
       location.assign(url);
-    } catch (error) { setError(error.message); setBusy(false); }
+    } catch (error) {
+      setError(error.status === 429 ? "로그인 요청이 많습니다. 잠시 후 다시 시도해 주세요." : error.message);
+      setBusy(false);
+    }
   }
   return <>
     <p className="service-eyebrow">무료 베타 · 계정 연결</p>
