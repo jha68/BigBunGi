@@ -67,7 +67,7 @@ test("large Pyodide assets retain public paths and hashes while leaving personal
     await rm(temp, { recursive: true, force: true });
   }
 });
-test("deployment keeps staging, production and personal resources separate and leaves domain/live payments for release", () => {
+test("deployment keeps resources separate and only connects the approved production domain", () => {
   const vars = {
     CLOUDFLARE_ACCOUNT_ID: "test-account",
     CLOUDFLARE_API_TOKEN: "test-token",
@@ -94,6 +94,20 @@ test("deployment keeps staging, production and personal resources separate and l
     /separate hostname/,
   );
   assert.throws(() => deploymentConfig("production", vars), /release step/);
+  const productionVars = {
+    ...vars, SAAS_RELEASE_APPROVED: "true", SAAS_APP_ORIGIN: "https://bigbungi.com",
+  };
+  const production = deploymentConfig("production", productionVars);
+  assert.deepEqual(production.routes, [{ pattern: "bigbungi.com", custom_domain: true }]);
+  assert.equal(production.workers_dev, false);
+  assert.equal(production.preview_urls, false);
+  assert.equal(production.vars.PAYMENTS_MODE, "disabled");
+  assert.equal(production.vars.LIVE_PAYMENTS_ENABLED, "false");
+  assert.equal(production.d1_databases[0].database_name, "bigbungi-saas-production");
+  assert.equal(production.r2_buckets[0].bucket_name, "bigbungi-saas-production-runtime");
+  assert.throws(() => deploymentConfig("production", {
+    ...productionVars, SAAS_APP_ORIGIN: vars.SAAS_APP_ORIGIN,
+  }), /Production must use/);
   assert.throws(
     () => deploymentConfig("staging", {}),
     /Missing CLOUDFLARE_ACCOUNT_ID/,

@@ -58,6 +58,8 @@ export function deploymentConfig(environment, vars) {
   const origin = new URL(vars.SAAS_APP_ORIGIN);
   if (origin.protocol !== "https:" || origin.origin !== vars.SAAS_APP_ORIGIN)
     throw new Error("SAAS_APP_ORIGIN must be an HTTPS origin without a path.");
+  if (environment === "production" && origin.origin !== "https://bigbungi.com")
+    throw new Error("Production must use https://bigbungi.com.");
   if (
     environment === "staging" &&
     ["bigbungi.com", "bigbungi.junununseo.com"].includes(origin.hostname)
@@ -71,6 +73,9 @@ export function deploymentConfig(environment, vars) {
     account_id: vars.CLOUDFLARE_ACCOUNT_ID,
     workers_dev: environment === "staging",
     preview_urls: false,
+    ...(environment === "production"
+      ? { routes: [{ pattern: "bigbungi.com", custom_domain: true }] }
+      : {}),
     assets: {
       directory: "dist/assets",
       binding: "ASSETS",
@@ -146,7 +151,10 @@ async function deploy(environment) {
     // Upload secrets before exposing this version. Wrangler creates a draft Worker if necessary.
     wrangler(["secret", "bulk", "--config", path], JSON.stringify(secrets));
     wrangler(["deploy", "--config", path]);
-    await verifyDeployment(config, manifest);
+    await verifyDeployment(config, manifest, {
+      // A newly attached domain also needs DNS and its managed certificate.
+      attempts: environment === "production" ? 36 : 12,
+    });
   } finally {
     await rm(path, { force: true });
   }

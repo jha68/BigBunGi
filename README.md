@@ -2,7 +2,7 @@
 
 브라우저에서 Python을 실행하며 빅데이터분석기사 실기를 준비하는 학습 서비스입니다. 현재 공개된 문제은행 50문제와 모의시험 11회차를 기반으로, 모든 문제를 무료로 제공하고 광고 제거와 AI 학습 기능을 판매하는 SaaS를 개발합니다.
 
-**SaaS 출시 예정 주소는 `https://bigbungi.com/`입니다.** Cloudflare에서 도메인을 구매했으며, 운영 Worker 연결과 HTTPS 개통은 출시 단계에 진행합니다. 현재 바로 이용할 수 있는 버전은 기존 개인용 연습실입니다. [현재 연습실](https://bigbungi.junununseo.com/) · [새 도메인 연결 및 출시 절차](docs/saas-deployment.md)
+**SaaS 무료 베타 운영 주소는 `https://bigbungi.com/`입니다.** 운영 전용 Worker·D1·R2와 Custom Domain을 연결하는 수동 배포 workflow를 제공합니다. 무료 베타는 Google 로그인과 무료 학습만 제공하며 AI·결제는 비활성화합니다. 기존 개인용 연습실과 스테이징은 별도로 유지합니다. [개인용 연습실](https://bigbungi.junununseo.com/) · [무료 베타 도메인 배포 및 출시 절차](docs/saas-deployment.md#무료-베타-도메인-배포)
 
 ## SaaS 상품 정책
 

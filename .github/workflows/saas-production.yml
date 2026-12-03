@@ -1,0 +1,73 @@
+name: Deploy BigBunGi free beta
+on:
+  workflow_dispatch:
+    inputs:
+      credentials_environment:
+        description: GitHub environment containing the SaaS Cloudflare and Google secrets
+        type: environment
+        default: saas-staging
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: saas-production
+  cancel-in-progress: false
+jobs:
+  production:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Reuse the existing secret store for the first release. Worker, D1 and R2
+    # remain dedicated production resources, regardless of the secret store.
+    environment: ${{ inputs.credentials_environment }}
+    env:
+      SAAS_RELEASE_APPROVED: 'true'
+      SAAS_APP_ORIGIN: https://bigbungi.com
+      SAAS_AI_ENABLED: 'false'
+      SAAS_PAYMENTS_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            saas/package-lock.json
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m bigbungi.prepare && python -m bigbungi.model_access --offline
+      - run: OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m unittest discover -s tests -p 'test_*.py'
+      - run: npm ci && npm test
+        working-directory: web
+      - run: npm ci && npm test
+        working-directory: saas
+      - uses: actions/cache@v4
+        with:
+          path: .runtime/pyodide
+          key: pyodide-${{ hashFiles('web/pyodide-manifest.json') }}
+      - run: npm run build
+        working-directory: web
+        env:
+          VITE_EDITION: saas
+      - run: npm run build
+        working-directory: saas
+      - name: Prepare dedicated production D1 and R2
+        id: resources
+        run: node prepare-production.mjs
+        working-directory: saas
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SAAS_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.SAAS_CLOUDFLARE_ACCOUNT_ID }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      - name: Deploy free beta to bigbungi.com and verify HTTPS/R2
+        run: npm run deploy:production
+        working-directory: saas
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SAAS_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.SAAS_CLOUDFLARE_ACCOUNT_ID }}
+          SAAS_D1_ID: ${{ steps.resources.outputs.database_id }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}

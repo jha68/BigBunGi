@@ -1,6 +1,6 @@
 # bigbungi.com SaaS 개발·스테이징·출시
 
-공개 예정 주소는 `https://bigbungi.com/`, API는 같은 원본의 `/api`다. 도메인은 Cloudflare에 구매되어 있지만 이 변경은 운영 Worker 연결, DNS 변경, 실제 결제를 활성화하지 않는다. 기존 개인용 사이트 `https://bigbungi.junununseo.com/`는 `.github/workflows/pages.yml`, `web/public/CNAME`, `sync/deploy.mjs`로 계속 운영한다.
+운영 주소는 `https://bigbungi.com/`, API는 같은 원본의 `/api`다. 무료 베타 배포는 Workers Custom Domain을 연결하지만 AI와 결제는 활성화하지 않는다. 기존 개인용 사이트 `https://bigbungi.junununseo.com/`는 `.github/workflows/pages.yml`, `web/public/CNAME`, `sync/deploy.mjs`로 계속 운영한다.
 
 ## 문서 목표와 기존 코드의 차이
 
@@ -153,13 +153,30 @@ AI·결제가 없는 첫 단계에서는 Google 가입/격리, 무료 학습, �
 - 토스 **테스트 환경**에서 일회 4,900원, 직접 구독 6,900원, 영구 제거 구매 후 첫 구독 4,900원, 다음 주기 6,900원, 재구독 6,900원 확인. 갱신 시간 이동은 스테이징 테스트 계정에만 적용한다.
 - 테스트 해지·전액 환불·토스 재전송 웹훅·승인 응답 유실을 재현하고 토스 대시보드와 D1의 결제/사용권을 대조한다. 테스트 기록의 paymentKey/orderId와 실행 시간을 보관하되 secrets는 기록하지 않는다.
 
-## 출시 단계 — 아직 실행하지 않음
+## 무료 베타 도메인 배포
+
+GitHub Actions의 **Deploy BigBunGi free beta** (`saas-production.yml`)를 `main`에서 수동 실행한다. `credentials_environment`는 배포용 Cloudflare/Google secrets를 읽을 GitHub environment다. 첫 배포는 이미 설정한 `saas-staging`을 사용할 수 있으며, 나중에 같은 이름의 secrets 네 개를 `saas-production`에 등록하고 선택할 수 있다. 선택한 secret 저장소와 관계없이 실제 배포 대상은 다음 운영 전용 자원으로 고정된다.
+
+- Worker: `bigbungi-saas-production`, Custom Domain: `bigbungi.com`.
+- D1: `bigbungi-saas-production`, R2: `bigbungi-saas-production-runtime`. 없으면 생성하고 이후 배포는 같은 자원을 재사용한다. 스테이징과 개인용 DB는 복사하거나 변경하지 않는다.
+- `APP_ORIGIN=https://bigbungi.com`, `AI_ENABLED=false`, `PAYMENTS_ENABLED=false`, `PAYMENTS_MODE=disabled`, `LIVE_PAYMENTS_ENABLED=false`. Gemini·토스 secrets는 읽지 않는다.
+- `workers_dev=false`, `preview_urls=false`. 운영 도메인만 사용하고 기존 스테이징 Worker는 계속 유지한다.
+
+Google OAuth의 **기존 웹 클라이언트 → 승인된 리디렉션 URI**에 `https://bigbungi.com/api/auth/google/callback`을 추가한다. 스테이징 callback은 유지한다. 별도 운영 OAuth 클라이언트를 준비했다면 위 네 secrets 중 Google 두 값을 운영 GitHub environment에 등록하면 된다. callback 미등록 시 Google이 `redirect_uri_mismatch`를 반환하며, 비회원 학습과 별개로 실제 계정 로그인이 막힌다.
+
+Cloudflare 토큰에는 운영 자원에 대한 Workers Scripts/D1/R2 권한과 `bigbungi.com` Custom Domain을 연결할 권한이 필요하다. 영역은 Active 상태여야 한다. 도메인 단계에서 권한 오류가 나면 해당 SaaS 토큰의 Zone Read/Workers Routes Edit 범위에 `bigbungi.com`을 포함하고 다시 실행한다. 토큰을 교체하면 선택한 GitHub environment의 `SAAS_CLOUDFLARE_API_TOKEN`도 갱신한다. 비밀값을 로그나 저장소에 넣지 않는다.
+
+이 workflow는 콘텐츠/서버 테스트, SaaS 빌드, 운영 자원 준비, 마이그레이션, R2 해시 검증과 업로드, secrets 등록, Custom Domain 배포를 순서대로 수행한다. 최초 DNS/인증서 준비를 고려해 운영 HTTPS 검증은 5초 간격 최대 36회 재시도한다. 검증 실패를 무시하지 않으며, 인증서 발급이 더 오래 걸리면 Cloudflare 상태를 확인한 뒤 같은 workflow를 재실행한다. 기존 자원과 계정 자료는 재사용한다.
+
+운영에서 실제 Google 두 계정의 로그인·저장·격리를 다시 확인한다. 다른 도메인의 브라우저 저장소와 스테이징 DB 자료는 자동 이전되지 않는다. 개인정보 안내·계정 삭제 창구·요청 빈도 및 저장량 제한·백업 복구/사용량 알림은 별도 공개 준비 항목이다.
+
+## AI·유료 서비스 출시 단계 — 아직 실행하지 않음
 
 스테이징을 통과한 뒤 운영 D1/R2/Google OAuth/서비스 키를 별도로 준비한다. 서비스 약관·개인정보/AI 전송 안내·사업자/연락처·환불 정책과 토스 자동결제 계약/심사를 완료한다. 현재 전액 환불 API의 서비스 정책을 확정한다. 실제 광고 네트워크를 연결할 경우 기존 한 자리·편집기 제외 규칙을 지킨다.
 
-운영 배포는 `SAAS_RELEASE_APPROVED=true`로 명시해야 하며, 현 전환 배포 스크립트는 운영에서도 결제를 켤 때 테스트 키만 허용하고 도메인을 연결하지 않는다. 실제 결제 전환은 출시 변경으로 `PAYMENTS_ENABLED=true`, `PAYMENTS_MODE=live`, `LIVE_PAYMENTS_ENABLED=true`, 운영 `live_ck_`/`live_sk_` 키를 함께 적용한다. 스테이징은 활성화된 결제 기능에 live 키를 거부한다.
+운영 배포는 `SAAS_RELEASE_APPROVED=true`로 명시해야 한다. 무료 베타 workflow는 사용자가 수동 실행할 때 이를 지정하고 두 유료 기능은 끈다. 현 전환 배포 스크립트는 운영에서도 결제를 켤 때 테스트 키만 허용한다. 실제 결제 전환은 별도 출시 변경으로 `PAYMENTS_ENABLED=true`, `PAYMENTS_MODE=live`, `LIVE_PAYMENTS_ENABLED=true`, 운영 `live_ck_`/`live_sk_` 키를 함께 적용한다. 스테이징은 활성화된 결제 기능에 live 키를 거부한다.
 
-Cloudflare 영역이 Active인지 확인하고 **Workers & Pages → 운영 Worker → Settings → Domains & Routes → Add → Custom Domain**에서 `bigbungi.com`을 연결한다. 별도 출시 설정에만 다음 route를 추가한다. 개인용 CNAME은 수정하지 않는다.
+무료 베타 배포기는 운영 설정에만 아래 route를 추가한다. Cloudflare의 **Workers & Pages → 운영 Worker → Settings → Domains & Routes**에서 연결 결과를 확인한다. 개인용 CNAME은 수정하지 않는다.
 
 ```json
 { "routes": [{ "pattern": "bigbungi.com", "custom_domain": true }] }
