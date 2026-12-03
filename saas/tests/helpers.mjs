@@ -1,6 +1,6 @@
 import { Miniflare, createFetchMock } from "miniflare";
 import { build } from "esbuild";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 export const origin = "https://staging.bigbungi.example";
 export const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -77,15 +77,13 @@ export async function fixture(overrides = {}, options = {}) {
   const db = await mf.getD1Database("DB"),
     legacy = await mf.getD1Database("LEGACY_DB");
   // D1 exec is line-oriented; prepare executes entire trigger statements.
-  const sql = await readFile(
-    new URL("../migrations/0001_saas.sql", import.meta.url),
-    "utf8",
-  );
   try {
-    for (const statement of sql.match(
-      /CREATE TRIGGER[\s\S]*?\nEND;|[^\s][^;]*;/g,
-    ))
-      await db.prepare(statement).run();
+    const directory = new URL("../migrations/", import.meta.url);
+    for (const file of (await readdir(directory)).filter((name) => name.endsWith(".sql")).sort()) {
+      const sql = (await readFile(new URL(file, directory), "utf8")).replace(/^\s*--.*$/gm, "");
+      for (const statement of sql.match(/CREATE TRIGGER[\s\S]*?\nEND;|[^\s][^;]*;/g))
+        await db.prepare(statement).run();
+    }
   } catch (error) {
     await mf.dispose();
     throw error;

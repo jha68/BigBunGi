@@ -7,9 +7,13 @@ import {
   cookie,
   cookieValue,
   redirect,
+  json,
 } from "./common.mjs";
+import { POLICY_VERSION } from "../shared/service-policy.mjs";
 const SESSION = "__Host-bigbungi-saas";
 const STATE = "__Host-bigbungi-oauth";
+export const sessionCookie = (value, age) => cookie(SESSION, value, age);
+export const clearOAuthCookie = () => cookie(STATE, "", 0);
 const b64url = (bytes) =>
   btoa(String.fromCharCode(...bytes))
     .replace(/=/g, "")
@@ -29,7 +33,9 @@ export async function session(request, env) {
     now(),
   ).first();
 }
-export async function login(env) {
+export async function login(env, agreement) {
+  if (agreement?.termsVersion !== POLICY_VERSION || agreement?.privacyVersion !== POLICY_VERSION || agreement?.ageConfirmed !== true)
+    fail(400, "가입 안내에서 최신 이용약관과 개인정보 안내를 확인해 주세요.");
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET)
     fail(
       503,
@@ -39,14 +45,13 @@ export async function login(env) {
     verifier = uuid() + uuid(),
     nonce = uuid();
   await stmt(env, "DELETE FROM oauth_states WHERE expires_at<?", now()).run();
-  await stmt(
-    env,
-    "INSERT INTO oauth_states VALUES (?,?,?,?)",
-    await sha256(state),
-    verifier,
-    nonce,
-    now() + 600,
-  ).run();
+  const stateHash = await sha256(state), acceptedAt = now();
+  await env.DB.batch([
+    stmt(env, "INSERT INTO oauth_states(state_hash,verifier,nonce,expires_at) VALUES (?,?,?,?)",
+      stateHash, verifier, nonce, acceptedAt + 600),
+    stmt(env, "INSERT INTO oauth_agreements VALUES (?,?,?,?,?)",
+      stateHash, POLICY_VERSION, POLICY_VERSION, acceptedAt, acceptedAt + 600),
+  ]);
   const challenge = b64url(
     new Uint8Array(
       await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
@@ -63,9 +68,9 @@ export async function login(env) {
     code_challenge_method: "S256",
     prompt: "select_account",
   });
-  return redirect("https://accounts.google.com/o/oauth2/v2/auth?" + params, [
-    cookie(STATE, state, 600),
-  ]);
+  return json({ url: "https://accounts.google.com/o/oauth2/v2/auth?" + params }, 200, {
+    "Set-Cookie": cookie(STATE, state, 600),
+  });
 }
 export async function verifyIdToken(token, env, nonce) {
   try {
@@ -134,7 +139,10 @@ export async function callback(request, env) {
     await sha256(state),
     now(),
   ).first();
-  if (!record || !url.searchParams.get("code"))
+  const agreement = record && await stmt(env,
+    "DELETE FROM oauth_agreements WHERE state_hash=? AND expires_at>? RETURNING *",
+    await sha256(state), now()).first();
+  if (!record || !agreement || agreement.terms_version !== POLICY_VERSION || agreement.privacy_version !== POLICY_VERSION || !agreement.accepted_at || !url.searchParams.get("code"))
     fail(401, "로그인 요청을 다시 시작해 주세요.");
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -154,23 +162,15 @@ export async function callback(request, env) {
     env,
     record.nonce,
   );
-  await stmt(
-    env,
-    "INSERT INTO users(id,google_sub,email,name,created_at) VALUES(?,?,?,?,?) ON CONFLICT(google_sub) DO UPDATE SET email=excluded.email,name=excluded.name",
-    uuid(),
-    claims.sub,
-    claims.email,
-    String(claims.name || "").slice(0, 120),
-    now(),
-  ).run();
-  const user = await stmt(
-    env,
-    "SELECT id FROM users WHERE google_sub=?",
-    claims.sub,
-  ).first();
   const token = uuid() + uuid();
   const previous = cookieValue(request, SESSION);
   await env.DB.batch([
+    stmt(env,
+      "INSERT INTO users(id,google_sub,email,name,created_at) VALUES(?,?,?,?,?) ON CONFLICT(google_sub) DO UPDATE SET email=excluded.email,name=excluded.name",
+      uuid(), claims.sub, claims.email, String(claims.name || "").slice(0, 120), now()),
+    stmt(env,
+      "INSERT OR IGNORE INTO account_agreements(user_id,terms_version,privacy_version,accepted_at) SELECT id,?,?,? FROM users WHERE google_sub=?",
+      agreement.terms_version, agreement.privacy_version, agreement.accepted_at, claims.sub),
     stmt(
       env,
       "DELETE FROM sessions WHERE expires_at<=? OR token_hash=?",
@@ -179,10 +179,10 @@ export async function callback(request, env) {
     ),
     stmt(
       env,
-      "INSERT INTO sessions VALUES(?,?,?)",
+      "INSERT INTO sessions SELECT ?,id,? FROM users WHERE google_sub=?",
       await sha256(token),
-      user.id,
       now() + 30 * 86400,
+      claims.sub,
     ),
   ]);
   return redirect(env.APP_ORIGIN + "/", [

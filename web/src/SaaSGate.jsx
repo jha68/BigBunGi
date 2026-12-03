@@ -13,7 +13,8 @@ import {
   readStored,
   createServerAI,
 } from "./saas-client.js";
-import { normalizeState, sameState, downloadState } from "./sync.js";
+import { normalizeState, sameState } from "./sync.js";
+import { ServiceLinks } from "./ServicePages.jsx";
 import "./saas.css";
 
 const Context = createContext(null);
@@ -24,6 +25,8 @@ export default function SaaSGate({ children }) {
     [status, setStatus] = useState("saved");
   const [plans, setPlans] = useState(false),
     [rights, setRights] = useState(null);
+  const [dialogKind, setDialogKind] = useState(null), [busy, setBusy] = useState(false);
+  const leaving = useRef(false);
   const current = useRef(null),
     timer = useRef(null),
     saving = useRef(null),
@@ -39,10 +42,11 @@ export default function SaaSGate({ children }) {
     });
     location.reload();
   }, []);
-  const registerBeforeLogout = useCallback((handler) => {
-    beforeLogout.current = handler;
+  const registerBeforeLogout = useCallback((handler, options = {}) => {
+    const registration = { flush: handler, ...options };
+    beforeLogout.current = registration;
     return () => {
-      if (beforeLogout.current === handler) beforeLogout.current = null;
+      if (beforeLogout.current === registration) beforeLogout.current = null;
     };
   }, []);
   useEffect(() => {
@@ -96,7 +100,7 @@ export default function SaaSGate({ children }) {
     document.addEventListener("visibilitychange", focused);
     const warning = (event) => {
       const c = current.current;
-      if (c?.user && !sameState(c.snapshot, c.baseline)) {
+      if (!leaving.current && c?.user && !sameState(c.snapshot, c.baseline)) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -130,6 +134,7 @@ export default function SaaSGate({ children }) {
   async function flush() {
     const c = current.current;
     if (!c?.user) return true;
+    if (leaving.current) return false;
     if (saving.current) return saving.current;
     if (c.blocked) return false;
     saving.current = (async () => {
@@ -168,28 +173,87 @@ export default function SaaSGate({ children }) {
       timer.current = setTimeout(flush, 500);
     }
   }, []);
-  async function logout() {
-    if (beforeLogout.current && !(await beforeLogout.current())) {
-      setError("AI 대화를 저장한 뒤 로그아웃할 수 있습니다.");
-      return;
-    }
-    if (!(await flush())) return;
+  function backup() {
     const c = current.current;
+    const url = URL.createObjectURL(new Blob([JSON.stringify({
+      format: "bigbungi.account-backup.v1", exportedAt: new Date().toISOString(),
+      practice: c.snapshot, mockExam: readStored(c.storage.mock),
+      conversations: beforeLogout.current?.snapshot?.() || {},
+    }, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url; link.download = "bigbungi-account-backup.json"; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function unsavedItems() {
+    const c = current.current;
+    if (!c) return [];
+    const items = [];
+    for (const [field, label] of Object.entries({ drafts: "코드", answers: "답안", notes: "노트", highlights: "강조", progress: "학습 결과" })) {
+      for (const id of new Set([...Object.keys(c.snapshot[field] || {}), ...Object.keys(c.baseline[field] || {})])) {
+        if (!sameState({ [field]: { [id]: c.snapshot[field]?.[id] } }, { [field]: { [id]: c.baseline[field]?.[id] } }))
+          items.push(`${id} · ${label}`);
+      }
+    }
+    if (!sameState({ mockExam: c.snapshot.mockExam }, { mockExam: c.baseline.mockExam })) items.push("모의시험 결과·재풀이 표시");
+    if (readStored(c.storage.mock).active) items.push("진행 중인 모의시험 · 이 브라우저에만 저장됨");
+    for (const [id, value] of Object.entries(beforeLogout.current?.snapshot?.() || {}))
+      if (value.unsaved) items.push(`${id} · AI 대화`);
+    return items;
+  }
+  function finishExit(destination = "/") {
+    const c = current.current;
+    leaving.current = true;
+    clearTimeout(timer.current);
+    beforeLogout.current?.discard?.();
     try {
-      await c.api("/logout", "POST", {});
-      clearTimeout(timer.current);
       localStorage.removeItem(c.storage.practice);
       localStorage.removeItem(c.storage.mock);
       for (const key of Object.keys(sessionStorage))
-        if (key.startsWith(`bigbungi.saas.${c.user.id}.`))
-          sessionStorage.removeItem(key);
+        if (key.startsWith(`bigbungi.saas.${c.user.id}.`)) sessionStorage.removeItem(key);
       localStorage.setItem("bigbungi.saas.session-event", crypto.randomUUID());
-      current.current = null;
-      setIdentity(null);
-      location.assign("/");
+    } catch { /* The server session has already ended, including with blocked storage. */ }
+    current.current = null;
+    flushSync(() => { setIdentity(null); setRights(null); });
+    location.assign(destination);
+  }
+  async function logout(discard = false) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (!discard) {
+        if (readStored(current.current.storage.mock).active) {
+          setDialogKind("unsaved");
+          return;
+        }
+        let deadline;
+        // A stalled save must not hide the explicit backup/discard exit path.
+        const saved = await Promise.race([
+          (async () => (!beforeLogout.current || await beforeLogout.current.flush()) && await flush())(),
+          new Promise(resolve => { deadline = setTimeout(() => resolve(false), 5000); }),
+        ]).finally(() => clearTimeout(deadline));
+        if (!saved) {
+          setDialogKind("unsaved");
+          return;
+        }
+      }
+      const c = current.current;
+      await c.api("/logout", "POST", {});
+      finishExit();
     } catch (err) {
-      setError(err.message);
+      setError("로그아웃 완료를 확인하지 못했습니다. " + err.message);
+      setDialogKind("unsaved");
+    } finally {
+      if (!leaving.current) setBusy(false);
     }
+  }
+  async function removeAccount(confirmation) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      await current.current.api("/account", "DELETE", { confirmation });
+      finishExit("/account/deleted");
+    } catch (err) { setError(err.message); }
+    finally { if (!leaving.current) setBusy(false); }
   }
   if (!identity)
     return (
@@ -203,6 +267,7 @@ export default function SaaSGate({ children }) {
         ) : (
           <p>계정과 학습 기록 확인 중…</p>
         )}
+        <ServiceLinks />
       </main>
     );
   const controls = {
@@ -213,9 +278,9 @@ export default function SaaSGate({ children }) {
     status,
     error,
     logout,
-    backup: () => downloadState(current.current.snapshot),
+    backup,
     retry: () => {
-      if (status === "conflict") return;
+      if (status === "conflict") { setDialogKind("conflict"); return; }
       current.current.blocked = false;
       flush();
     },
@@ -226,6 +291,8 @@ export default function SaaSGate({ children }) {
     refresh,
     openPlans: () => setPlans(true),
     logout,
+    busy,
+    openAccount: () => { setError(""); setDialogKind("account"); },
     status,
     error,
   };
@@ -233,9 +300,43 @@ export default function SaaSGate({ children }) {
     <Context.Provider value={value}>
       {children(identity.initialState, changed, controls, identity)}
       {plans && <Plans onClose={() => setPlans(false)} />}
+      {dialogKind && <AccountDialog key={dialogKind} kind={dialogKind} user={identity.user} busy={busy} error={error}
+        unsaved={unsavedItems()}
+        onClose={() => setDialogKind(null)} onBackup={backup} onReload={reset}
+        onLogout={() => logout(true)} onDelete={removeAccount} />}
       <PaymentReturn />
     </Context.Provider>
   );
+}
+
+function AccountDialog({ kind, user, busy, error, unsaved, onClose, onBackup, onReload, onLogout, onDelete }) {
+  const dialog = useRef(null), [email, setEmail] = useState("");
+  useEffect(() => { dialog.current.showModal(); }, []);
+  return <dialog className="account-dialog" ref={dialog} aria-labelledby="account-dialog-title" onCancel={event => { if (busy) event.preventDefault(); else onClose(); }}>
+    <h2 id="account-dialog-title">{kind === "account" ? "계정 관리·탈퇴" : kind === "conflict" ? "저장된 기록이 서로 다릅니다" : "저장하지 못한 기록이 있습니다"}</h2>
+    {kind === "account" ? <>
+      <p>현재 계정: <strong>{user.email}</strong></p>
+      <p>탈퇴하면 코드·답안·노트·학습 결과·AI 대화와 응답·가입 사용권이 삭제되고, 모든 기기의 로그인이 종료됩니다. 이 작업은 되돌릴 수 없습니다.</p>
+      <p>비회원 기록과 별도 개인용 사이트의 기록은 유지됩니다. 결제 요청·구독 기록이 있다면 <a href="/support">문의하기</a>를 통해 처리합니다.</p>
+      <p><a href="/privacy">삭제 범위와 복구용 사본 보관 안내</a></p>
+      <p>백업 범위: 현재 학습 기록·진행 중인 모의시험·이 화면에서 불러온 AI 대화.</p>
+      <button disabled={busy} onClick={onBackup}>현재 기록 백업</button>
+      <form className="service-form" onSubmit={event => { event.preventDefault(); onDelete(email); }}>
+        <label>탈퇴하려면 현재 계정의 이메일을 입력하세요<input type="email" autoComplete="off" value={email} onChange={e => setEmail(e.target.value)} required disabled={busy} /></label>
+        <button className="account-danger" disabled={busy || email !== user.email}>{busy ? "처리 중…" : "계정과 학습 기록 삭제"}</button>
+      </form>
+    </> : <>
+      <p>{kind === "conflict" ? "다른 탭이나 기기에서 서버 기록이 바뀌었습니다. 먼저 현재 내용을 백업할 수 있습니다. 서버 기록을 불러오면 이 화면에서 저장하지 못한 변경 내용은 교체됩니다." : "일부 변경 내용의 서버 저장을 확인하지 못했거나, 진행 중인 모의시험이 이 브라우저에 남아 있습니다. 로그아웃하면 이 브라우저의 계정 기록이 제거됩니다. 먼저 백업하거나 닫기를 눌러 학습을 계속할 수 있습니다."}</p>
+      {unsaved.length > 0 && <details open className="account-unsaved"><summary>서버에 저장되지 않은 항목 {unsaved.length}개</summary><ul>{unsaved.map(item => <li key={item}>{item}</li>)}</ul></details>}
+      <p>백업 파일에는 현재 학습 기록·진행 중인 모의시험과 이 화면에서 불러온 AI 대화가 포함됩니다. 연결 설정의 API 키는 포함하지 않습니다.</p>
+      <div className="service-actions"><button onClick={onBackup} disabled={busy}>현재 기록 백업</button>
+        {kind === "conflict" && <button onClick={onReload} disabled={busy}>미저장 변경을 버리고 서버 기록 불러오기</button>}
+        <button className="account-danger" onClick={onLogout} disabled={busy}>{busy ? "로그아웃 중…" : "미저장 변경을 버리고 로그아웃"}</button>
+      </div>
+    </>}
+    {error && <p className="service-error" role="alert">{error}</p>}
+    <div className="service-actions"><button onClick={onClose} disabled={busy}>닫기</button><a href="/support">문의하기</a></div>
+  </dialog>;
 }
 
 export function SaaSAccount() {
@@ -262,14 +363,15 @@ export function SaaSAccount() {
             {saas.user.name || saas.user.email} · AI {saas.rights?.total ?? 0}회
           </span>
           <button onClick={saas.openPlans}>이용권</button>
-          <button onClick={saas.logout} aria-label="로그아웃">
+          <button onClick={saas.openAccount}>계정 관리</button>
+          <button disabled={saas.busy} onClick={() => saas.logout()} aria-label="로그아웃">
             로그아웃
           </button>
         </>
       ) : (
         <>
           <span>비회원 무료 학습</span>
-          <a href="/api/auth/google">Google 로그인</a>
+          <a href="/start">Google 로그인</a>
           <button onClick={saas.openPlans}>이용권</button>
         </>
       )}
@@ -384,7 +486,7 @@ function Plans({ onClose }) {
         </p>
       ) : (
         <p>
-          <a href="/api/auth/google">Google로 가입하고 AI 10회 받기</a> · 계정당
+          <a href="/start">Google로 가입하고 AI 10회 받기</a> · 계정당
           한 번
         </p>
       )}

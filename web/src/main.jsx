@@ -51,6 +51,8 @@ import SyncGate, { SyncStatus } from "./SyncGate.jsx";
 import SaaSGate, { SaaSAccount, AdSlot } from "./SaaSGate.jsx";
 import { SAAS_ENABLED } from "./saas-client.js";
 import ThemeToggle from "./ThemeToggle.jsx";
+import ServicePage, { ServiceLinks } from "./ServicePages.jsx";
+import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
 import "./styles.css";
 
 const BASE = import.meta.env.BASE_URL;
@@ -934,7 +936,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
             </a>
           </div>
         </header>
-        {syncControls?.saas && syncControls.error && <div className="fetch-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>다시 저장</button></div>}
+        {syncControls?.saas && syncControls.error && <div className="fetch-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><a href="/support">문의하기</a></div>}
         <AdSlot eligible={selected === 'home' && homeMode === 'overview' && !mockExam.saved.active} />
         {inMockExam ? (
           <MockExam
@@ -1674,6 +1676,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
             <small>작은 연습이, 큰 실력이 되도록.</small>
           </span>
           <span>Python · pandas · scikit-learn · scipy · statsmodels</span>
+          {SAAS_ENABLED && <ServiceLinks />}
         </footer>
       </main>
       {retryProblem && (
@@ -1704,6 +1707,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
 
 const Gate = SAAS_ENABLED ? SaaSGate : SyncGate;
 createRoot(document.getElementById("root")).render(
+  SAAS_ENABLED && SERVICE_PATHS.has(location.pathname) ? <ServicePage path={location.pathname} /> :
   <Gate initialState={initial}>
     {(restored, onStateChange, syncControls, identity) => (
       <GeminiProvider

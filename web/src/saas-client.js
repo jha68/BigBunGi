@@ -12,7 +12,10 @@ export function readStored(key) {
 }
 export function accountApi(userId, fetcher = fetch) {
   return async (path, method = "GET", data, options = {}) => {
-    const response = await fetcher("/api" + path, {
+    let response;
+    const timeout = AbortSignal.timeout(path === "/ai" ? 100000 : 20000);
+    try {
+      response = await fetcher("/api" + path, {
       method,
       credentials: "same-origin",
       cache: "no-store",
@@ -22,8 +25,22 @@ export function accountApi(userId, fetcher = fetch) {
       },
       body: data === undefined ? undefined : JSON.stringify(data),
       ...options,
+      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
     });
-    const value = await response.json();
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      throw Object.assign(new Error(timeout.aborted
+        ? "서버 응답이 늦어지고 있습니다. 잠시 후 다시 시도해 주세요."
+        : "서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요."), { status: 0 });
+    }
+    let value;
+    try {
+      value = await response.json();
+    } catch {
+      throw Object.assign(new Error("서버 응답을 확인하지 못했습니다. 잠시 후 다시 시도하거나 문의해 주세요."), { status: response.status });
+    }
+    if (!value || typeof value !== "object")
+      throw Object.assign(new Error("서버 응답 형식이 올바르지 않습니다. 다시 연결해 주세요."), { status: response.status });
     if (!response.ok) {
       if (
         response.status === 401 ||

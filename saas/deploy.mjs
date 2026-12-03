@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { verifyDeployment } from "./verify-deployment.mjs";
+import { assertServiceContact } from "../shared/service-policy.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
 function enabled(vars, name) {
   const value = vars[name] || "false";
@@ -115,6 +116,7 @@ function wrangler(args, input) {
     throw new Error("Wrangler command failed: " + args.slice(0, 2).join(" "));
 }
 async function deploy(environment) {
+  if (environment === "production") assertServiceContact();
   const config = deploymentConfig(environment, process.env),
     path = resolve(root, ".deploy-" + environment + ".json");
   const secrets = deploymentSecrets(process.env);

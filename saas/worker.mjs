@@ -1,5 +1,6 @@
-import { now, stmt, fail, json, requireAccount } from "./common.mjs";
-import { session, login, callback, logout } from "./auth.mjs";
+import { now, stmt, fail, json, body, redirect, requireAccount } from "./common.mjs";
+import { session, login, callback, logout, clearOAuthCookie } from "./auth.mjs";
+import { deleteAccount } from "./account.mjs";
 import { entitlements, generate, cancelAI } from "./credits.mjs";
 import { recordRoute, importOwner } from "./records.mjs";
 import { billingRoute, webhook, renewSubscriptions } from "./billing.mjs";
@@ -28,7 +29,9 @@ export default {
             features: features(env),
           });
         if (path === "/api/auth/google" && request.method === "GET")
-          return await login(env);
+          return redirect(env.APP_ORIGIN + "/start");
+        if (path === "/api/auth/google" && request.method === "POST")
+          return await login(env, await body(request, 4096));
         if (path === "/api/auth/google/callback" && request.method === "GET")
           return await callback(request, env);
         if (path === "/api/billing/webhook" && request.method === "POST")
@@ -44,6 +47,8 @@ export default {
             features: features(env),
           });
         requireAccount(request, user);
+        if (path === "/api/account" && request.method === "DELETE")
+          return await deleteAccount(request, env, user);
         if (path === "/api/logout" && request.method === "POST")
           return json({ ok: true }, 200, {
             "Set-Cookie": await logout(request, env),
@@ -105,6 +110,11 @@ export default {
       }
       return await env.ASSETS.fetch(request);
     } catch (error) {
+      if (path === "/api/auth/google/callback") {
+        const reason = url.searchParams.get("error") === "access_denied"
+          ? "cancelled" : error.status === 401 ? "expired" : "failed";
+        return redirect(env.APP_ORIGIN + "/auth/error?reason=" + reason, [clearOAuthCookie()]);
+      }
       // Never return provider payloads, credentials, tokens, or SQL diagnostics.
       return json(
         {
@@ -122,6 +132,8 @@ export default {
         await env.DB.batch([
           stmt(env, "DELETE FROM sessions WHERE expires_at<=?", now()),
           stmt(env, "DELETE FROM oauth_states WHERE expires_at<=?", now()),
+          stmt(env, "DELETE FROM oauth_agreements WHERE expires_at<=?", now()),
+          stmt(env, "DELETE FROM deleted_accounts WHERE deleted_at<?", now() - 30 * 86400),
           stmt(
             env,
             "UPDATE ai_requests SET status='failed' WHERE status='pending' AND expires_at<=?",

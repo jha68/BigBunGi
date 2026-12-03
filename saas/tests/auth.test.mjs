@@ -2,6 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { fixture, origin, hash, timestamp } from "./helpers.mjs";
+import { POLICY_VERSION } from "../../shared/service-policy.mjs";
 let f;
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -34,9 +35,11 @@ after(async () => {
   await f?.close();
 });
 async function start() {
-  const response = await f.call("/auth/google", { redirect: "manual" });
-  assert.equal(response.status, 302);
-  const url = new URL(response.headers.get("location"));
+  const response = await f.call("/auth/google", { method: "POST", body: {
+    termsVersion: POLICY_VERSION, privacyVersion: POLICY_VERSION, ageConfirmed: true,
+  }});
+  assert.equal(response.status, 200);
+  const url = new URL((await response.json()).url);
   assert.equal(url.origin, "https://accounts.google.com");
   assert.equal(url.searchParams.get("code_challenge_method"), "S256");
   assert.equal(
@@ -107,10 +110,14 @@ test("signed Google identity, PKCE and one-time state create secure sessions and
         "/auth/google/callback?state=" + started.state + "&code=replay",
         { cookie: started.cookie, redirect: "manual" },
       )
-    ).status,
-    401,
+    ).headers.get("location"),
+    origin + "/auth/error?reason=expired",
   );
   assert.equal((await finish(await start())).status, 302);
+  const agreement = await f.db.prepare("SELECT * FROM account_agreements WHERE user_id=?").bind(result.user.id).first();
+  assert.equal(agreement.terms_version, POLICY_VERSION);
+  assert.equal(agreement.privacy_version, POLICY_VERSION);
+  assert.ok(agreement.accepted_at > 0);
   assert.equal(
     (
       await f.db
@@ -129,7 +136,7 @@ test("wrong nonce, issuer, audience, unverified email and expired identity token
     { email_verified: false },
     { exp: timestamp() - 1 },
   ])
-    assert.equal((await finish(await start(), override)).status, 401);
+    assert.equal((await finish(await start(), override)).headers.get("location"), origin + "/auth/error?reason=expired");
 });
 test("state without browser cookie and expired sessions do not authenticate", async () => {
   const started = await start();
@@ -139,8 +146,8 @@ test("state without browser cookie and expired sessions do not authenticate", as
         "/auth/google/callback?state=" + started.state + "&code=bad",
         { redirect: "manual" },
       )
-    ).status,
-    401,
+    ).headers.get("location"),
+    origin + "/auth/error?reason=expired",
   );
   const user = await f.user();
   await f.db
@@ -148,4 +155,25 @@ test("state without browser cookie and expired sessions do not authenticate", as
     .bind(user.id)
     .run();
   assert.equal((await (await f.call("/session", { user })).json()).user, null);
+});
+test("OAuth cannot start without current terms and age confirmation; GET only opens signup", async () => {
+  const direct = await f.call("/auth/google", { redirect: "manual" });
+  assert.equal(direct.headers.get("location"), origin + "/start");
+  for (const body of [{}, { termsVersion: "old", privacyVersion: POLICY_VERSION, ageConfirmed: true },
+    { termsVersion: POLICY_VERSION, privacyVersion: POLICY_VERSION, ageConfirmed: false }]) {
+    const response = await f.call("/auth/google", { method: "POST", body });
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get("set-cookie"), null);
+  }
+});
+test("cancelled OAuth returns a recoverable page and consumes the state without creating an account", async () => {
+  const usersBefore = (await f.db.prepare("SELECT COUNT(*) n FROM users").first()).n;
+  const initial = await start();
+  const response = await f.call("/auth/google/callback?state=" + initial.state + "&error=access_denied", { cookie: initial.cookie, redirect: "manual" });
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), origin + "/auth/error?reason=cancelled");
+  assert.match(response.headers.get("set-cookie"), /Max-Age=0/);
+  assert.equal(await f.db.prepare("SELECT state_hash FROM oauth_states WHERE state_hash=?").bind(hash(initial.state)).first(), null);
+  assert.equal(await f.db.prepare("SELECT state_hash FROM oauth_agreements WHERE state_hash=?").bind(hash(initial.state)).first(), null);
+  assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM users").first()).n, usersBefore);
 });

@@ -5,6 +5,11 @@ import {
   accountApi,
   createServerAI,
 } from "../src/saas-client.js";
+test("network failures and non-JSON server pages get usable Korean errors", async () => {
+  await assert.rejects(accountApi(null, async () => { throw new TypeError("Failed to fetch"); })("/session"), /인터넷 연결/);
+  await assert.rejects(accountApi(null, async () => new Response("<html>Bad Gateway</html>",{status:502}))("/session"), /서버 응답을 확인하지 못했습니다/);
+  await assert.rejects(accountApi(null, async () => Response.json(null))("/session"), /서버 응답 형식/);
+});
 test("browser keys isolate guests/accounts and every account request carries its original identity", async () => {
   const keys = ["guest", "A", "B"].flatMap((id) =>
     Object.values(accountStorage(id)),

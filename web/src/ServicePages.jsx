@@ -1,0 +1,134 @@
+import { useState } from "react";
+import ThemeToggle from "./ThemeToggle.jsx";
+import { accountApi } from "./saas-client.js";
+import { POLICY_VERSION, SERVICE_CONTACT } from "../../shared/service-policy.mjs";
+import "./service.css";
+const operator = SERVICE_CONTACT.operator || "빅분기 운영자";
+
+export function ServiceLinks() {
+  return <nav className="service-links" aria-label="서비스 안내">
+    <a href="/terms">이용약관</a><a href="/privacy">개인정보 처리방침</a><a href="/support">문의·오류 신고</a>
+  </nav>;
+}
+
+function Signup() {
+  const [agreed, setAgreed] = useState(false), [age, setAge] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function start(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      const { url } = await accountApi()("/auth/google", "POST", {
+        termsVersion: agreed ? POLICY_VERSION : "", privacyVersion: POLICY_VERSION, ageConfirmed: age,
+      });
+      location.assign(url);
+    } catch (error) { setError(error.message); setBusy(false); }
+  }
+  return <>
+    <p className="service-eyebrow">무료 베타 · 계정 연결</p>
+    <h1>학습 기록을 계정에 보관하세요</h1>
+    <p>Google 계정으로 처음 로그인하면 빅분기 계정이 만들어집니다. 계정 없이도 문제 풀이와 채점을 이용할 수 있습니다.</p>
+    <div className="service-notice">
+      <strong>로그인 전에 확인해 주세요</strong>
+      <ul>
+        <li>Google에서 계정 식별자, 이메일 주소, 이름을 받아 로그인과 계정 구분에 사용합니다.</li>
+        <li>로그인 후 코드·답안·노트·학습 결과는 계정별로 서버에 저장됩니다. 응시 중인 모의시험은 이 브라우저에 저장됩니다.</li>
+        <li>비회원 기록은 별도로 남아 있으며, 현재는 로그인한 계정으로 자동 이전되지 않습니다.</li>
+        <li>계정 메뉴에서 탈퇴할 수 있습니다. 개인정보 열람·정정·삭제 요청은 <a href="/support">문의하기</a>로도 접수할 수 있습니다.</li>
+      </ul>
+    </div>
+    <p>계정 제공에 필요한 개인정보는 계약 체결·이행을 위해 처리합니다. 자세한 항목·보관 기간·위탁 사항은 <a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리방침</a>에서 확인하세요. 마케팅 수신 동의는 받지 않습니다.</p>
+    <form onSubmit={start} className="service-form">
+      <label className="service-check"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} required />
+        <span>[필수] <a href="/terms" target="_blank" rel="noreferrer">이용약관</a>에 동의합니다.</span></label>
+      <label className="service-check"><input type="checkbox" checked={age} onChange={e => setAge(e.target.checked)} required />
+        <span>만 14세 이상입니다. 현재 베타의 계정 기능은 만 14세 이상에게 제공합니다.</span></label>
+      {error && <p role="alert" className="service-error">{error} <a href="/support">문의하기</a></p>}
+      <button className="service-primary" disabled={!agreed || !age || busy}>{busy ? "Google 연결 중…" : "동의하고 Google로 계속"}</button>
+      <a href="/">비회원으로 학습하기</a>
+    </form>
+  </>;
+}
+
+function Terms() {
+  return <><h1>이용약관</h1><p>시행일·버전: {POLICY_VERSION}</p>
+    <h2>서비스와 운영자</h2><p>{operator}는 빅데이터분석기사 실기 학습을 위한 BigBunGi(빅분기)를 운영합니다. 문의는 <a href="/support">문의·오류 신고</a>에서 할 수 있습니다.</p>
+    <h2>무료 베타 이용</h2><p>문제·모의시험·브라우저 Python 실행·채점·수동 노트를 무료로 제공합니다. AI 생성과 결제는 준비 중이며, 별도 안내와 이용자의 선택 없이 결제하지 않습니다. 가입 시 표시되는 AI 횟수는 기능이 제공될 때 사용할 수 있습니다.</p>
+    <h2>계정과 기록</h2><p>계정 기능은 만 14세 이상에게 제공합니다. Google 계정 접근 권한은 이용자가 관리합니다. 비회원 기록은 사용하는 브라우저에, 로그인한 학습 기록은 계정별로 보관됩니다. 브라우저 데이터 삭제 시 비회원 기록은 사라질 수 있습니다.</p>
+    <h2>학습 자료의 범위</h2><p>이 서비스는 공식 시험 주관기관의 서비스가 아닙니다. 문제·데이터·연습 채점은 학습용이며 실제 시험 문제·채점 결과·합격을 보장하지 않습니다. 문제 오류는 문제 번호와 함께 신고해 주세요.</p>
+    <h2>이용자의 권리와 이용 제한</h2><p>타인의 계정 이용, 다른 이용자의 정보 침해, 서비스 방해나 취약점 악용은 금지합니다. 제한이 필요한 경우 사유와 문의 방법을 안내하며, 긴급한 보호 조치가 필요하면 먼저 제한한 뒤 설명할 수 있습니다. 운영자의 책임은 관계 법령에 따릅니다.</p>
+    <h2>탈퇴·변경·장애</h2><p>계정 메뉴에서 탈퇴할 수 있으며 삭제 범위는 확인 화면과 개인정보 처리방침에 안내합니다. 결제 요청·구독 기록이 있는 계정은 문의를 통해 보관할 거래 기록을 확인한 후 처리합니다. 중요한 서비스·약관 변경과 예정된 중단은 서비스 내 안내로 알립니다. 장애나 기록 문제는 문의하기로 알려주세요.</p>
+  </>;
+}
+
+function Privacy() {
+  return <><h1>개인정보 처리방침</h1><p>시행일·버전: {POLICY_VERSION} · 대상: bigbungi.com 무료 베타</p>
+    <p>{operator}는 아래와 같이 개인정보를 처리합니다. 개인정보 관련 문의·권리 행사는 <a href="/support">문의하기</a>를 이용해 주세요.</p>
+    <h2>처리 항목·목적·보유 기간</h2>
+    <div className="service-table"><table><thead><tr><th>항목</th><th>목적</th><th>보유 기간</th></tr></thead><tbody>
+      <tr><td>Google 계정 식별자, 이메일, 이름</td><td>계정 생성·인증·계정 구분</td><td>회원 탈퇴 시까지</td></tr>
+      <tr><td>코드, 답안, 노트·강조, 채점·모의시험 결과, 저장된 AI 대화·응답</td><td>계정별 학습 기록 보관·복원</td><td>회원 탈퇴 시까지. 개별 기록을 수정·삭제할 수 있습니다.</td></tr>
+      <tr><td>약관 버전, 개인정보 안내 버전, 동의 시각</td><td>가입 의사와 적용 문서 확인</td><td>회원 탈퇴 시까지</td></tr>
+      <tr><td>로그인 세션, 임시 로그인 요청</td><td>로그인 유지·요청 검증</td><td>세션 최대 30일, 임시 요청 최대 10분. 로그아웃·탈퇴 시 세션 종료</td></tr>
+      <tr><td>탈퇴한 계정의 내부 식별자와 삭제 시각</td><td>백업 복구 시 삭제 내역 재적용</td><td>30일</td></tr>
+      <tr><td>문의 발신 이메일, 문의 내용과 이용자가 보낸 첨부 자료</td><td>문의 답변·오류 확인·권리 요청 처리</td><td>문의 처리 완료 후 지체 없이 삭제. 법령상 별도 보관이 필요하면 사유·기간 안내</td></tr>
+    </tbody></table></div>
+    <p>계정과 학습 기록은 서비스 계약의 체결·이행을 위해 처리합니다. 선택적 마케팅 정보를 수집하지 않습니다. 문의 이메일에는 답변받을 주소와 해결에 필요한 최소한의 내용만 적어주세요. 비밀번호·API 키·주민등록번호·결제정보는 보내지 마세요.</p>
+    <h2>브라우저 저장과 쿠키</h2><p>코드·답안·노트·모의시험 기록을 브라우저 저장소에도 보관합니다. 로그인 상태 유지와 Google 로그인 요청 검증에 필요한 쿠키를 사용합니다. 현재 무료 베타에는 외부 광고·분석 추적 스크립트를 연결하지 않습니다. 쿠키를 차단하면 계정 기능을 사용하기 어려울 수 있습니다.</p>
+    <h2>서비스 제공업체와 국외 처리</h2>
+    <p>Cloudflare, Inc.(미국)에 웹 서비스 제공과 계정별 기록의 보관을 위탁합니다. 접속·로그인·저장 시 계정·학습 정보와 IP 주소·요청 정보가 암호화된 통신으로 전달됩니다. 국내 전용 저장을 보장하지 않으며, 처리 위치는 Cloudflare의 글로벌 네트워크와 데이터 배치에 따릅니다. 계정·학습 정보는 위 보유 기간과 아래 복구용 사본 기간을 적용합니다. <a href="https://www.cloudflare.com/network/" target="_blank" rel="noreferrer">네트워크 국가 목록</a> · <a href="https://developers.cloudflare.com/d1/configuration/data-location/" target="_blank" rel="noreferrer">데이터 배치 안내</a> · <a href="https://www.cloudflare.com/ko-kr/privacypolicy/" target="_blank" rel="noreferrer">Cloudflare 처리방침</a> · 개인정보 문의: privacyquestions@cloudflare.com</p>
+    <p>Google LLC(미국)의 로그인 서비스와 Gmail 문의 메일을 이용합니다. 로그인할 때 인증 요청 정보가, 문의 이메일을 보낼 때 발신 주소·본문·첨부 자료가 Google을 통해 처리됩니다. Google 계정 비밀번호는 빅분기가 받지 않습니다. Google 자체 서비스의 처리 국가·보유 기간과 권리 행사는 <a href="https://policies.google.com/privacy?hl=ko" target="_blank" rel="noreferrer">Google 개인정보처리방침</a>을 확인해 주세요. 운영자가 수신한 문의 메일은 위 문의 보유 기간에 따라 직접 삭제합니다.</p>
+    <p>계정 제공에 필요한 위탁·보관은 계약 체결·이행을 위해 처리합니다. 계정 정보의 국외 보관을 원하지 않으면 계정을 만들지 않고 학습하거나 탈퇴·처리정지를 요청할 수 있습니다. 비회원도 웹페이지 제공에 필요한 Cloudflare 전송은 발생합니다. AI 생성 기능을 제공하기 전에는 실제 제공자와 전송·보관 사항을 별도로 안내합니다.</p>
+    <h2>삭제와 복구용 사본</h2><p>무료 베타 계정을 탈퇴하면 계정 정보, 학습 기록, 저장된 AI 대화·응답, 가입 사용권과 모든 로그인 세션을 운영 데이터베이스에서 삭제합니다. 현재 브라우저의 해당 계정 저장소도 정리합니다. 다른 기기의 브라우저 사본은 해당 기기에서 직접 삭제할 수 있습니다. 비회원 기록과 별도 개인용 사이트의 기록은 계정 탈퇴 대상에 포함되지 않습니다.</p>
+    <p>Cloudflare D1의 복구용 사본은 요금제에 따라 7일 또는 최대 30일까지 남을 수 있습니다. 복구 작업 시 삭제 내역을 먼저 보존하고 다시 적용합니다. <a href="https://developers.cloudflare.com/d1/reference/time-travel/" target="_blank" rel="noreferrer">복구용 사본 안내</a></p>
+    <p>AI 대화의 ‘지우기’는 대화 목록을 정리합니다. 중복 요청 복구용 응답 기록까지 삭제하려면 계정 탈퇴 또는 문의를 통해 요청해 주세요.</p>
+    <h2>열람·정정·삭제·처리정지와 연락처</h2><p>로그인한 계정 메뉴에서 탈퇴할 수 있습니다. 계정에 접근하지 못하는 경우에도 <a href="/support">문의하기</a>로 요청할 수 있습니다. 본인 확인에 필요한 최소한의 정보를 확인한 뒤 처리 결과를 안내합니다. 다른 법령에 따라 보관이 필요한 자료가 있다면 보관 사유와 기간을 설명합니다.</p>
+    <p>운영자·개인정보 문의 담당: {operator}{SERVICE_CONTACT.email && <> · <a href={`mailto:${SERVICE_CONTACT.email}`}>{SERVICE_CONTACT.email}</a></>}</p>
+  </>;
+}
+
+function Support() {
+  const [category, setCategory] = useState("접속·저장 오류"), [problem, setProblem] = useState("");
+  const [description, setDescription] = useState(""), [draft, setDraft] = useState(null), [copied, setCopied] = useState(false);
+  const subject = `[빅분기 문의] ${category}${problem.trim() ? " · " + problem.trim() : ""}`;
+  return <><h1>문의·오류 신고</h1><p>로그인하지 않아도 문의할 수 있습니다. {operator}에게 필요한 내용을 이메일로 보내주세요.</p>
+    {SERVICE_CONTACT.email ? <p>문의 주소: <a href={`mailto:${SERVICE_CONTACT.email}`}>{SERVICE_CONTACT.email}</a></p> : <p role="status">문의 이메일을 연결하는 중입니다.</p>}
+    <p>비밀번호·인증번호·API 키·개인정보가 보이는 화면은 보내지 마세요. 계정·삭제 문의는 가능하면 가입에 사용한 이메일로 보내주세요.</p>
+    <form className="service-form" onSubmit={event => {
+      event.preventDefault(); setCopied(false);
+      setDraft({ subject, body: `문의 유형: ${category}\n문제 번호: ${problem.trim() || "해당 없음"}\n\n${description.trim()}\n\n발생 시각·기기·브라우저(선택):\n` });
+    }}>
+      <label><span id="support-category-label">문의 유형</span><select aria-labelledby="support-category-label" value={category} onChange={e => setCategory(e.target.value)}><option>접속·저장 오류</option><option>문제·정답 오류</option><option>계정·개인정보·탈퇴</option><option>기타 의견</option></select></label>
+      <label>문제 번호 또는 회차 (선택)<input value={problem} onChange={e => setProblem(e.target.value)} maxLength={100} placeholder="예: 작업형 1유형 3번" /></label>
+      <label>문의 내용<textarea value={description} onChange={e => setDescription(e.target.value)} required maxLength={5000} rows={6} placeholder="어떤 작업에서 무엇이 발생했는지 적어주세요." /></label>
+      <button className="service-primary" type="submit">이메일 초안 만들기</button>
+    </form>
+    {draft && <section className="service-notice" aria-label="문의 이메일 초안">
+      <h2>메일 앱에서 전송을 완료해 주세요</h2><p role="status">초안이 준비되었습니다. 아직 운영자에게 전송되지는 않았습니다.</p>
+      <textarea aria-label="복사할 문의 내용" value={draft.body} readOnly rows={8} />
+      <div className="service-actions">{SERVICE_CONTACT.email && <a className="service-primary" href={`mailto:${SERVICE_CONTACT.email}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`}>메일 앱에서 보내기</a>}
+        <button onClick={async () => { try { await navigator.clipboard.writeText(draft.subject + "\n\n" + draft.body); setCopied(true); } catch { setCopied(false); } }}>{copied ? "복사됨" : "문의 내용 복사"}</button></div>
+      <p>메일 앱이 열리지 않으면 표시된 주소와 내용을 복사해 사용 중인 이메일에서 보내주세요. 답변은 보내신 이메일로 안내합니다.</p>
+    </section>}
+  </>;
+}
+
+function AuthError() {
+  const reason = new URLSearchParams(location.search).get("reason");
+  return <><h1>{reason === "cancelled" ? "Google 로그인을 취소했습니다" : "로그인을 완료하지 못했습니다"}</h1>
+    <p>{reason === "cancelled" ? "지금 계정을 연결하지 않아도 무료 학습을 이용할 수 있습니다." : reason === "expired" ? "로그인 요청이 만료되었거나 계정을 확인하지 못했습니다. 가입 안내에서 다시 시작해 주세요." : "일시적인 연결 문제일 수 있습니다. 잠시 후 다시 시도해 주세요."}</p>
+    <div className="service-actions"><a className="service-primary" href="/start">다시 로그인</a><a href="/">학습 홈으로</a><a href="/support">문의하기</a></div>
+  </>;
+}
+
+function AccountDeleted() {
+  return <><h1>계정이 삭제되었습니다</h1><p>계정 정보와 서버의 학습 기록·AI 대화 및 응답을 삭제하고 모든 기기의 로그인을 종료했습니다.</p>
+    <p>다른 기기의 브라우저 사본은 해당 기기에서 직접 지워주세요. 비회원 기록은 유지되며 계속 무료로 학습할 수 있습니다. 복구용 사본의 보관 기간은 <a href="/privacy">개인정보 처리방침</a>에서 확인할 수 있습니다.</p>
+    <div className="service-actions"><a className="service-primary" href="/">비회원으로 학습하기</a><a href="/support">문의하기</a></div></>;
+}
+
+export default function ServicePage({ path }) {
+  const Content = { "/start": Signup, "/terms": Terms, "/privacy": Privacy, "/support": Support, "/auth/error": AuthError, "/account/deleted": AccountDeleted }[path];
+  return <main className="service-page"><header><a href="/" className="service-brand">빅분기.</a><ThemeToggle /></header>
+    <article><Content /></article><footer><ServiceLinks /><a href="/">학습 홈으로</a></footer>
+  </main>;
+}

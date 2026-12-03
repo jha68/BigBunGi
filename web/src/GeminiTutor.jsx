@@ -181,6 +181,9 @@ export function GeminiProvider({
         request.current?.abort();
         if (requestDone.current) await requestDone.current.catch(() => {});
         return historyStore.flushAll();
+      }, {
+        snapshot: () => historyStore.snapshots(),
+        discard: () => { request.current?.abort(); historyStore.stop(); },
       }),
     [historyStore, registerBeforeLogout],
   );
