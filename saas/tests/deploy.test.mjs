@@ -54,6 +54,8 @@ test("large Pyodide assets retain public paths and hashes while leaving personal
     );
     await assert.rejects(stat(join(target, "assets/pyodide/0.27.7/large.whl")));
     await assert.rejects(stat(join(target, "assets/CNAME")));
+    assert.match(await readFile(join(target, "assets/_headers"), "utf8"), /Cache-Control: public, max-age=0, must-revalidate, no-transform/);
+    await assert.rejects(stat(join(source, "_headers")));
     assert.equal(
       await readFile(join(source, "CNAME"), "utf8"),
       "bigbungi.junununseo.com",

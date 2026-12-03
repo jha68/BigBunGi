@@ -20,6 +20,13 @@ export async function splitAssets(source, target, generated) {
   await mkdir(generated, { recursive: true });
   await cp(source, resolve(target, "assets"), { recursive: true });
   await rm(resolve(target, "assets/CNAME"), { force: true });
+  // Custom Domains may inject Cloudflare Web Analytics into browser responses.
+  // Keep the learning app self-contained and preserve the built asset bytes.
+  // https://developers.cloudflare.com/web-analytics/faq/
+  await writeFile(
+    resolve(target, "assets/_headers"),
+    "/*\n  Cache-Control: public, max-age=0, must-revalidate, no-transform\n",
+  );
   const manifest = JSON.parse(
     await readFile(resolve(source, "pyodide/0.27.7/manifest.json")),
   );
