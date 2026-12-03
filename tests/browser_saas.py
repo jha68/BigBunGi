@@ -22,6 +22,19 @@ async def main():
         await home.get_by_role('button', name='데이터 전처리').click()
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_be_visible()
         assert await page.locator('[data-ad-slot]').count() == 0, 'Editor must have no ad'
+        await expect(page.locator('.topbar a[href*="github.com"]')).to_have_count(0)
+        problem_url = page.url
+        service_links = page.get_by_role('navigation', name='서비스 안내')
+        for title in ('이용약관', '개인정보 처리방침', '문의·오류 신고'):
+            link = service_links.get_by_role('link', name=title, exact=True)
+            await link.click()
+            dialog = page.get_by_role('dialog', name=title, exact=True)
+            await expect(dialog).to_be_visible()
+            await page.keyboard.press('Escape')
+            await expect(dialog).to_have_count(0)
+            await expect(link).to_be_focused()
+            assert page.url == problem_url
+        await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_be_visible()
         returning = await context.new_page()
         await returning.goto(BASE)
         await expect(returning.get_by_role('textbox', name='Python 코드 편집기')).to_be_visible()

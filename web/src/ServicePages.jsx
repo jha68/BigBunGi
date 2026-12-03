@@ -1,14 +1,102 @@
-import { useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import ThemeToggle from "./ThemeToggle.jsx";
 import { accountApi } from "./saas-client.js";
 import { POLICY_VERSION, SERVICE_CONTACT } from "../../shared/service-policy.mjs";
 import "./service.css";
 const operator = SERVICE_CONTACT.operator || "빅분기 운영자";
+const ServiceDialogContext = createContext(null);
+const documents = {
+  "/terms": { title: "이용약관", Content: Terms },
+  "/privacy": { title: "개인정보 처리방침", Content: Privacy },
+  "/support": { title: "문의·오류 신고", Content: Support },
+};
+
+export function ServiceLink({ href, children }) {
+  const open = useContext(ServiceDialogContext);
+  return (
+    <a
+      href={href}
+      aria-haspopup={open ? "dialog" : undefined}
+      onClick={(event) => {
+        if (
+          !open || event.defaultPrevented || event.metaKey || event.ctrlKey ||
+          event.shiftKey || event.altKey || event.button !== 0
+        ) return;
+        event.preventDefault();
+        open(href);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
 
 export function ServiceLinks() {
-  return <nav className="service-links" aria-label="서비스 안내">
-    <a href="/terms">이용약관</a><a href="/privacy">개인정보 처리방침</a><a href="/support">문의·오류 신고</a>
-  </nav>;
+  return (
+    <nav className="service-links" aria-label="서비스 안내">
+      {Object.entries(documents).map(([href, { title }]) => (
+        <ServiceLink key={href} href={href}>{title}</ServiceLink>
+      ))}
+    </nav>
+  );
+}
+
+export function ServiceDialogs({ children }) {
+  const directPath = documents[location.pathname] ? location.pathname : null;
+  const [path, setPath] = useState(directPath);
+
+  function close() {
+    setPath(null);
+    if (directPath) location.replace("/");
+  }
+
+  return (
+    <ServiceDialogContext.Provider value={setPath}>
+      {children}
+      {path && <ServiceDialog path={path} onClose={close} />}
+    </ServiceDialogContext.Provider>
+  );
+}
+
+function ServiceDialog({ path, onClose }) {
+  const dialog = useRef(null), title = useRef(null), body = useRef(null);
+  const { title: heading, Content } = documents[path];
+
+  useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
+  useEffect(() => {
+    body.current.scrollTop = 0;
+    title.current.focus();
+  }, [path]);
+
+  function close() {
+    dialog.current.close();
+    onClose();
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="service-dialog"
+      aria-labelledby="service-dialog-title"
+      onCancel={(event) => { event.preventDefault(); close(); }}
+    >
+      <header>
+        <h1 id="service-dialog-title" ref={title} tabIndex={-1}>{heading}</h1>
+        <button className="service-dialog-close" type="button" aria-label="닫기" onClick={close}>
+          <X size={20} aria-hidden="true" />
+        </button>
+      </header>
+      <div className="service-dialog-body" ref={body}>
+        <Content />
+      </div>
+    </dialog>
+  );
 }
 
 function Signup() {
@@ -33,16 +121,16 @@ function Signup() {
         <li>Google에서 계정 식별자, 이메일 주소, 이름을 받아 로그인과 계정 구분에 사용합니다.</li>
         <li>로그인 후 코드·답안·노트·학습 결과는 계정별로 서버에 저장됩니다. 응시 중인 모의시험은 이 브라우저에 저장됩니다.</li>
         <li>비회원 기록은 별도로 남아 있으며, 현재는 로그인한 계정으로 자동 이전되지 않습니다.</li>
-        <li>계정 메뉴에서 탈퇴할 수 있습니다. 개인정보 열람·정정·삭제 요청은 <a href="/support">문의하기</a>로도 접수할 수 있습니다.</li>
+        <li>계정 메뉴에서 탈퇴할 수 있습니다. 개인정보 열람·정정·삭제 요청은 <ServiceLink href="/support">문의하기</ServiceLink>로도 접수할 수 있습니다.</li>
       </ul>
     </div>
-    <p>계정 제공에 필요한 개인정보는 계약 체결·이행을 위해 처리합니다. 자세한 항목·보관 기간·위탁 사항은 <a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리방침</a>에서 확인하세요. 마케팅 수신 동의는 받지 않습니다.</p>
+    <p>계정 제공에 필요한 개인정보는 계약 체결·이행을 위해 처리합니다. 자세한 항목·보관 기간·위탁 사항은 <ServiceLink href="/privacy">개인정보 처리방침</ServiceLink>에서 확인하세요. 마케팅 수신 동의는 받지 않습니다.</p>
     <form onSubmit={start} className="service-form">
       <label className="service-check"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} required />
-        <span>[필수] <a href="/terms" target="_blank" rel="noreferrer">이용약관</a>에 동의합니다.</span></label>
+        <span>[필수] <ServiceLink href="/terms">이용약관</ServiceLink>에 동의합니다.</span></label>
       <label className="service-check"><input type="checkbox" checked={age} onChange={e => setAge(e.target.checked)} required />
         <span>만 14세 이상입니다. 현재 베타의 계정 기능은 만 14세 이상에게 제공합니다.</span></label>
-      {error && <p role="alert" className="service-error">{error} <a href="/support">문의하기</a></p>}
+      {error && <p role="alert" className="service-error">{error} <ServiceLink href="/support">문의하기</ServiceLink></p>}
       <button className="service-primary" disabled={!agreed || !age || busy}>{busy ? "Google 연결 중…" : "동의하고 Google로 계속"}</button>
       <a href="/">비회원으로 학습하기</a>
     </form>
@@ -50,8 +138,8 @@ function Signup() {
 }
 
 function Terms() {
-  return <><h1>이용약관</h1><p>시행일·버전: {POLICY_VERSION}</p>
-    <h2>서비스와 운영자</h2><p>{operator}는 빅데이터분석기사 실기 학습을 위한 BigBunGi(빅분기)를 운영합니다. 문의는 <a href="/support">문의·오류 신고</a>에서 할 수 있습니다.</p>
+  return <><p>시행일·버전: {POLICY_VERSION}</p>
+    <h2>서비스와 운영자</h2><p>{operator}는 빅데이터분석기사 실기 학습을 위한 BigBunGi(빅분기)를 운영합니다. 문의는 <ServiceLink href="/support">문의·오류 신고</ServiceLink>에서 할 수 있습니다.</p>
     <h2>무료 베타 이용</h2><p>문제·모의시험·브라우저 Python 실행·채점·수동 노트를 무료로 제공합니다. AI 생성과 결제는 준비 중이며, 별도 안내와 이용자의 선택 없이 결제하지 않습니다. 가입 시 표시되는 AI 횟수는 기능이 제공될 때 사용할 수 있습니다.</p>
     <h2>계정과 기록</h2><p>계정 기능은 만 14세 이상에게 제공합니다. Google 계정 접근 권한은 이용자가 관리합니다. 비회원 기록은 사용하는 브라우저에, 로그인한 학습 기록은 계정별로 보관됩니다. 브라우저 데이터 삭제 시 비회원 기록은 사라질 수 있습니다.</p>
     <h2>학습 자료의 범위</h2><p>이 서비스는 공식 시험 주관기관의 서비스가 아닙니다. 문제·데이터·연습 채점은 학습용이며 실제 시험 문제·채점 결과·합격을 보장하지 않습니다. 문제 오류는 문제 번호와 함께 신고해 주세요.</p>
@@ -61,8 +149,8 @@ function Terms() {
 }
 
 function Privacy() {
-  return <><h1>개인정보 처리방침</h1><p>시행일·버전: {POLICY_VERSION} · 대상: bigbungi.com 무료 베타</p>
-    <p>{operator}는 아래와 같이 개인정보를 처리합니다. 개인정보 관련 문의·권리 행사는 <a href="/support">문의하기</a>를 이용해 주세요.</p>
+  return <><p>시행일·버전: {POLICY_VERSION} · 대상: bigbungi.com 무료 베타</p>
+    <p>{operator}는 아래와 같이 개인정보를 처리합니다. 개인정보 관련 문의·권리 행사는 <ServiceLink href="/support">문의하기</ServiceLink>를 이용해 주세요.</p>
     <h2>처리 항목·목적·보유 기간</h2>
     <div className="service-table"><table><thead><tr><th>항목</th><th>목적</th><th>보유 기간</th></tr></thead><tbody>
       <tr><td>Google 계정 식별자, 이메일, 이름</td><td>계정 생성·인증·계정 구분</td><td>회원 탈퇴 시까지</td></tr>
@@ -81,7 +169,7 @@ function Privacy() {
     <h2>삭제와 복구용 사본</h2><p>무료 베타 계정을 탈퇴하면 계정 정보, 학습 기록, 저장된 AI 대화·응답, 가입 사용권과 모든 로그인 세션을 운영 데이터베이스에서 삭제합니다. 현재 브라우저의 해당 계정 저장소도 정리합니다. 다른 기기의 브라우저 사본은 해당 기기에서 직접 삭제할 수 있습니다. 비회원 기록과 별도 개인용 사이트의 기록은 계정 탈퇴 대상에 포함되지 않습니다.</p>
     <p>Cloudflare D1의 복구용 사본은 요금제에 따라 7일 또는 최대 30일까지 남을 수 있습니다. 복구 작업 시 삭제 내역을 먼저 보존하고 다시 적용합니다. <a href="https://developers.cloudflare.com/d1/reference/time-travel/" target="_blank" rel="noreferrer">복구용 사본 안내</a></p>
     <p>AI 대화의 ‘지우기’는 대화 목록을 정리합니다. 중복 요청 복구용 응답 기록까지 삭제하려면 계정 탈퇴 또는 문의를 통해 요청해 주세요.</p>
-    <h2>열람·정정·삭제·처리정지와 연락처</h2><p>로그인한 계정 메뉴에서 탈퇴할 수 있습니다. 계정에 접근하지 못하는 경우에도 <a href="/support">문의하기</a>로 요청할 수 있습니다. 본인 확인에 필요한 최소한의 정보를 확인한 뒤 처리 결과를 안내합니다. 다른 법령에 따라 보관이 필요한 자료가 있다면 보관 사유와 기간을 설명합니다.</p>
+    <h2>열람·정정·삭제·처리정지와 연락처</h2><p>로그인한 계정 메뉴에서 탈퇴할 수 있습니다. 계정에 접근하지 못하는 경우에도 <ServiceLink href="/support">문의하기</ServiceLink>로 요청할 수 있습니다. 본인 확인에 필요한 최소한의 정보를 확인한 뒤 처리 결과를 안내합니다. 다른 법령에 따라 보관이 필요한 자료가 있다면 보관 사유와 기간을 설명합니다.</p>
     <p>운영자·개인정보 문의 담당: {operator}{SERVICE_CONTACT.email && <> · <a href={`mailto:${SERVICE_CONTACT.email}`}>{SERVICE_CONTACT.email}</a></>}</p>
   </>;
 }
@@ -90,7 +178,7 @@ function Support() {
   const [category, setCategory] = useState("접속·저장 오류"), [problem, setProblem] = useState("");
   const [description, setDescription] = useState(""), [draft, setDraft] = useState(null), [copied, setCopied] = useState(false);
   const subject = `[빅분기 문의] ${category}${problem.trim() ? " · " + problem.trim() : ""}`;
-  return <><h1>문의·오류 신고</h1><p>로그인하지 않아도 문의할 수 있습니다. {operator}에게 필요한 내용을 이메일로 보내주세요.</p>
+  return <><p>로그인하지 않아도 문의할 수 있습니다. {operator}에게 필요한 내용을 이메일로 보내주세요.</p>
     {SERVICE_CONTACT.email ? <p>문의 주소: <a href={`mailto:${SERVICE_CONTACT.email}`}>{SERVICE_CONTACT.email}</a></p> : <p role="status">문의 이메일을 연결하는 중입니다.</p>}
     <p>비밀번호·인증번호·API 키·개인정보가 보이는 화면은 보내지 마세요. 계정·삭제 문의는 가능하면 가입에 사용한 이메일로 보내주세요.</p>
     <form className="service-form" onSubmit={event => {
@@ -116,19 +204,19 @@ function AuthError() {
   const reason = new URLSearchParams(location.search).get("reason");
   return <><h1>{reason === "cancelled" ? "Google 로그인을 취소했습니다" : "로그인을 완료하지 못했습니다"}</h1>
     <p>{reason === "cancelled" ? "지금 계정을 연결하지 않아도 무료 학습을 이용할 수 있습니다." : reason === "expired" ? "로그인 요청이 만료되었거나 계정을 확인하지 못했습니다. 가입 안내에서 다시 시작해 주세요." : "일시적인 연결 문제일 수 있습니다. 잠시 후 다시 시도해 주세요."}</p>
-    <div className="service-actions"><a className="service-primary" href="/start">다시 로그인</a><a href="/">학습 홈으로</a><a href="/support">문의하기</a></div>
+    <div className="service-actions"><a className="service-primary" href="/start">다시 로그인</a><a href="/">학습 홈으로</a><ServiceLink href="/support">문의하기</ServiceLink></div>
   </>;
 }
 
 function AccountDeleted() {
   return <><h1>계정이 삭제되었습니다</h1><p>계정 정보와 서버의 학습 기록·AI 대화 및 응답을 삭제하고 모든 기기의 로그인을 종료했습니다.</p>
-    <p>다른 기기의 브라우저 사본은 해당 기기에서 직접 지워주세요. 비회원 기록은 유지되며 계속 무료로 학습할 수 있습니다. 복구용 사본의 보관 기간은 <a href="/privacy">개인정보 처리방침</a>에서 확인할 수 있습니다.</p>
-    <div className="service-actions"><a className="service-primary" href="/">비회원으로 학습하기</a><a href="/support">문의하기</a></div></>;
+    <p>다른 기기의 브라우저 사본은 해당 기기에서 직접 지워주세요. 비회원 기록은 유지되며 계속 무료로 학습할 수 있습니다. 복구용 사본의 보관 기간은 <ServiceLink href="/privacy">개인정보 처리방침</ServiceLink>에서 확인할 수 있습니다.</p>
+    <div className="service-actions"><a className="service-primary" href="/">비회원으로 학습하기</a><ServiceLink href="/support">문의하기</ServiceLink></div></>;
 }
 
 export default function ServicePage({ path }) {
-  const Content = { "/start": Signup, "/terms": Terms, "/privacy": Privacy, "/support": Support, "/auth/error": AuthError, "/account/deleted": AccountDeleted }[path];
+  const Content = { "/start": Signup, "/auth/error": AuthError, "/account/deleted": AccountDeleted }[path];
   return <main className="service-page"><header><a href="/" className="service-brand">빅분기.</a><ThemeToggle /></header>
-    <article><Content /></article><footer><ServiceLinks /><a href="/">학습 홈으로</a></footer>
+    {Content && <article><Content /></article>}<footer><ServiceLinks /><a href="/">학습 홈으로</a></footer>
   </main>;
 }

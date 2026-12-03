@@ -51,7 +51,7 @@ import SyncGate, { SyncStatus } from "./SyncGate.jsx";
 import SaaSGate, { SaaSAccount, AdSlot } from "./SaaSGate.jsx";
 import { SAAS_ENABLED } from "./saas-client.js";
 import ThemeToggle from "./ThemeToggle.jsx";
-import ServicePage, { ServiceLinks } from "./ServicePages.jsx";
+import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
 import "./styles.css";
 
@@ -926,17 +926,9 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
               </span>
             )}
             <ThemeToggle />
-            <a
-              href="https://github.com/jha68/BigBunGi"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="GitHub 저장소 열기"
-            >
-              <Code2 size={17} />
-            </a>
           </div>
         </header>
-        {syncControls?.saas && syncControls.error && <div className="fetch-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><a href="/support">문의하기</a></div>}
+        {syncControls?.saas && syncControls.error && <div className="fetch-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
         <AdSlot eligible={selected === 'home' && homeMode === 'overview' && !mockExam.saved.active} />
         {inMockExam ? (
           <MockExam
@@ -1706,8 +1698,9 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
 }
 
 const Gate = SAAS_ENABLED ? SaaSGate : SyncGate;
-createRoot(document.getElementById("root")).render(
-  SAAS_ENABLED && SERVICE_PATHS.has(location.pathname) ? <ServicePage path={location.pathname} /> :
+const application = SAAS_ENABLED && SERVICE_PATHS.has(location.pathname) ? (
+  <ServicePage path={location.pathname} />
+) : (
   <Gate initialState={initial}>
     {(restored, onStateChange, syncControls, identity) => (
       <GeminiProvider
@@ -1725,5 +1718,8 @@ createRoot(document.getElementById("root")).render(
         />
       </GeminiProvider>
     )}
-  </Gate>,
+  </Gate>
+);
+createRoot(document.getElementById("root")).render(
+  SAAS_ENABLED ? <ServiceDialogs>{application}</ServiceDialogs> : application,
 );
