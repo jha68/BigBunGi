@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import urllib.request
 import hashlib
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import async_playwright
 
@@ -43,7 +43,7 @@ async def main():
         page=await context.new_page()
         page_errors=[]
         page.on('pageerror',lambda e:page_errors.append(str(e)))
-        await page.goto(base,wait_until='networkidle')
+        await page.goto(urljoin(base, '#t1-01'),wait_until='networkidle')
         await page.wait_for_function("!document.querySelector('[data-testid=run-code]').disabled",timeout=120000)
         print('REAL RUNTIME READY:',await page.get_by_test_id('runtime-status').inner_text(),flush=True)
         await page.screenshot(path='/tmp/bigbungi-desktop.png',full_page=True)

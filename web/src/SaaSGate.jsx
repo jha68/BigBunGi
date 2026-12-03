@@ -64,7 +64,11 @@ export default function SaaSGate({ children }) {
         user,
         storage,
         api,
-        initialState: normalizeState(remote.state || {}),
+        initialState: normalizeState(
+          user
+            ? remote.state
+            : { ...remote.state, selected: remote.state?.selected || "home" },
+        ),
         testMode: session.testMode,
         features: session.features || { ai: false, payments: false },
       };
