@@ -20,6 +20,7 @@ test("large Pyodide assets retain public paths and hashes while leaving personal
       target = join(temp, "target"),
       generated = join(temp, "generated");
     await mkdir(join(source, "pyodide/0.27.7"), { recursive: true });
+    await writeFile(join(source, "pyodide/0.27.7/pyodide.js"), "static loader");
     await writeFile(
       join(source, "edition.json"),
       JSON.stringify({ edition: "personal" }),
@@ -44,6 +45,10 @@ test("large Pyodide assets retain public paths and hashes while leaving personal
       asset = manifest["/pyodide/0.27.7/large.whl"];
     assert.equal(asset.sha256, sha256);
     assert.equal(asset.size, bytes.length);
+    assert.equal(
+      await readFile(join(target, "assets/pyodide/0.27.7/pyodide.js"), "utf8"),
+      "static loader",
+    );
     assert.equal(
       (await stat(join(source, "pyodide/0.27.7/large.whl"))).size,
       bytes.length,
@@ -99,7 +104,10 @@ test("deployment keeps resources separate and only connects the approved product
   const productionVars = {
     ...vars, SAAS_RELEASE_APPROVED: "true", SAAS_APP_ORIGIN: "https://bigbungi.com",
   };
-  const production = deploymentConfig("production", productionVars);
+  const largePath = "/pyodide/0.27.7/large.whl";
+  const production = deploymentConfig("production", productionVars, { [largePath]: {} });
+  assert.deepEqual(config.assets.run_worker_first, ["/api", "/api/*"]);
+  assert.deepEqual(production.assets.run_worker_first, ["/api", "/api/*", largePath]);
   assert.deepEqual(production.routes, [{ pattern: "bigbungi.com", custom_domain: true }]);
   assert.equal(production.workers_dev, false);
   assert.equal(production.preview_urls, false);

@@ -39,7 +39,7 @@ export function deploymentSecrets(vars) {
   return secrets;
 }
 
-export function deploymentConfig(environment, vars) {
+export function deploymentConfig(environment, vars, r2Manifest = {}) {
   if (!["staging", "production"].includes(environment))
     throw new Error("Choose staging or production.");
   if (environment === "production" && vars.SAAS_RELEASE_APPROVED !== "true")
@@ -88,7 +88,7 @@ export function deploymentConfig(environment, vars) {
       directory: "dist/assets",
       binding: "ASSETS",
       not_found_handling: "single-page-application",
-      run_worker_first: ["/api", "/api/*", "/pyodide/*"],
+      run_worker_first: ["/api", "/api/*", ...Object.keys(r2Manifest)],
     },
     vars: {
       ENVIRONMENT: environment,
@@ -124,15 +124,15 @@ function wrangler(args, input) {
 }
 async function deploy(environment) {
   if (environment === "production") assertServiceContact();
-  const config = deploymentConfig(environment, process.env),
+  const manifest = JSON.parse(
+    await readFile(resolve(root, "generated/r2-manifest.json")),
+  );
+  const config = deploymentConfig(environment, process.env, manifest),
     path = resolve(root, ".deploy-" + environment + ".json");
   const secrets = deploymentSecrets(process.env);
   await writeFile(path, JSON.stringify(config, null, 2));
   try {
     wrangler(["d1", "migrations", "apply", "DB", "--remote", "--config", path]);
-    const manifest = JSON.parse(
-      await readFile(resolve(root, "generated/r2-manifest.json")),
-    );
     for (const asset of Object.values(manifest)) {
       const file = resolve(root, "dist/r2", asset.key),
         bytes = await readFile(file);

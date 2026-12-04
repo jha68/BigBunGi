@@ -3,7 +3,7 @@
   "name": "bigbungi-saas",
   "main": "worker.mjs",
   "compatibility_date": "2026-07-01",
-  "assets": { "directory": "dist/assets", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api", "/api/*", "/pyodide/*"] },
+  "assets": { "directory": "dist/assets", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api", "/api/*"] },
   "env": {
     "staging": {
       "name": "bigbungi-saas-staging",

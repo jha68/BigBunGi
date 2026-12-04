@@ -96,6 +96,7 @@ node saas/test-server.mjs
 
 ```sh
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas.py
+APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas_availability.py
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_smoke.py
 ```
 
@@ -112,6 +113,7 @@ AI·결제가 없는 기본 배포를 로컬에서 확인하려면 서버를 `SA
 - `__Host-bigbungi-saas` 쿠키는 Secure/HttpOnly/SameSite=Lax이며 토큰 해시만 D1에 보관한다. 로그아웃은 서버 세션을 삭제한다.
 - `/api/session` 이외 계정 API는 쿠키와 `X-BigBunGi-Account`가 모두 일치해야 한다. A 탭이 B 세션으로 바뀐 뒤 요청하면 409로 거부한다. 변경 요청은 정확한 Origin도 검사한다.
 - 첫 화면은 세션 확인이 끝날 때까지 계정 데이터를 렌더링하지 않는다. `bigbungi.saas.<account>.practice`, `.mock` 키를 사용하고 비회원은 별도의 `guest` 키를 쓴다. 로그아웃 때 해당 계정의 로컬 캐시를 지우며 다른 탭에도 계정 변경을 알린다. 개인용 키·비회원 기록을 새 계정에 자동 병합하지 않는다.
+- 세션 또는 서버 기록 조회에 실패하거나 확인이 4초 넘게 걸리면 **비회원으로 계속하기**를 제공한다. 이 모드의 코드·답안·노트는 브라우저의 비회원 기록에 저장된다. **다시 연결**이 성공하면 확인된 계정 기록을 불러오고, 가져올 비회원 변경은 기존 가져오기 화면에서 사용자가 선택한다.
 - 코드·답안·노트·진행률은 `records(user_id, kind)`에 저장한다. AI 대화도 같은 계정으로 분리한다. 수정은 revision 비교로 충돌을 감지한다. 충돌 시 자동 덮어쓰지 않고 백업/새로고침을 안내한다.
 - 시험 진행 중 자료는 해당 계정의 브라우저에, 제출 결과는 D1에 저장한다. 다른 기기 간 시험 실시간 공동 편집은 지원하지 않는다.
 
@@ -228,6 +230,8 @@ Google 로그인 시작은 Cloudflare 위치별로 IP당 10초에 30회를 허�
 이 workflow는 콘텐츠/서버 테스트, SaaS 빌드, 운영 자원 준비, 마이그레이션, R2 해시 검증과 업로드, secrets 등록, Custom Domain 배포를 순서대로 수행한다. 최초 DNS/인증서 준비를 고려해 운영 HTTPS 검증은 5초 간격 최대 36회 재시도한다. 검증 실패를 무시하지 않으며, 인증서 발급이 더 오래 걸리면 Cloudflare 상태를 확인한 뒤 같은 workflow를 재실행한다. 기존 자원과 계정 자료는 재사용한다.
 
 SaaS 정적 자산에는 `Cache-Control: public, max-age=0, must-revalidate, no-transform`을 적용한다. Custom Domain의 Cloudflare Web Analytics가 외부 beacon 스크립트를 자동 삽입하는 것을 막고, 기존 브라우저 학습의 외부 HTTP 요청 0개 조건을 유지한다. 개인용 빌드와 Worker가 직접 제공하는 R2 파일의 immutable 캐시는 변경하지 않는다. [Cloudflare 자동 삽입과 no-transform 안내](https://developers.cloudflare.com/web-analytics/faq/)
+
+Worker를 먼저 실행하는 경로는 API와 빌드에서 생성한 R2 매니페스트의 개별 파일 경로다. 기본 Pyodide 실행 환경과 NumPy·pandas는 정적 자산에서 제공되므로 Worker 요청 한도가 차도 내려받을 수 있다. R2에 들어가는 대형 패키지는 Worker 한도의 영향을 받는다. [Cloudflare 정적 자산과 요청 한도](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/#billing)
 
 운영에서 실제 Google 두 계정의 로그인·저장·격리를 다시 확인한다. 다른 도메인의 브라우저 저장소와 스테이징 DB 자료는 자동 이전되지 않는다. 개인정보 안내·계정 삭제 창구·요청 빈도 및 저장량 제한·백업 복구/사용량 알림은 별도 공개 준비 항목이다.
 

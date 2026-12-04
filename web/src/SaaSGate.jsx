@@ -21,9 +21,11 @@ import { learningDiff } from "../../shared/learning-patch.mjs";
 import GuestImport from "./GuestImport.jsx";
 
 const Context = createContext(null);
+const unavailableFeatures = { ai: false, payments: false };
 export const useSaaS = () => useContext(Context);
 export default function SaaSGate({ children }) {
   const [identity, setIdentity] = useState(null),
+    [connection, setConnection] = useState({ status: "checking" }),
     [error, setError] = useState(""),
     [status, setStatus] = useState("saved");
   const [plans, setPlans] = useState(false),
@@ -32,10 +34,12 @@ export default function SaaSGate({ children }) {
   const [importReview, setImportReview] = useState(null);
   const leaving = useRef(false);
   const current = useRef(null),
+    pendingConnection = useRef(null),
     timer = useRef(null),
     saving = useRef(null),
     beforeLogout = useRef(null);
   const reset = useCallback(() => {
+    pendingConnection.current?.abort();
     clearTimeout(timer.current);
     current.current = null;
     // Remove account data and unload guards before navigation, even in a dirty old tab.
@@ -53,41 +57,70 @@ export default function SaaSGate({ children }) {
       if (beforeLogout.current === registration) beforeLogout.current = null;
     };
   }, []);
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      const session = await accountApi()("/session");
-      const user = session.user,
-        storage = accountStorage(user?.id),
-        api = accountApi(user?.id);
-      const remote = user
-        ? await api("/state")
-        : { state: guestSnapshot(), revision: 0 };
-      let journal;
-      try { journal = await guestJournal.read(); }
-      catch { if (live) setError("비회원 변경 내역을 보관하지 못했습니다. 브라우저 저장 설정을 확인해 주세요."); }
-      if (!live) return;
-      const identity = {
-        user,
-        storage,
-        api,
-        initialState: normalizeState(
-          user
-            ? remote.state
-            : { ...remote.state, selected: remote.state?.selected || "home" },
-        ),
-        testMode: session.testMode,
-        features: session.features || { ai: false, payments: false },
-      };
-      current.current = {
-        ...identity,
-        snapshot: identity.initialState,
-        baseline: identity.initialState,
-        revision: remote.revision,
-        blocked: false,
-        defaults: {},
-      };
-      identity.serverAI = createServerAI(api, () => refresh());
+  const refresh = useCallback(async () => {
+    const c = current.current;
+    if (!c?.api) return;
+    try {
+      const session = await c.api("/session");
+      if (current.current !== c) return;
+      if (session.user?.id !== c.user?.id) {
+        reset();
+        return;
+      }
+      setRights(session.entitlements);
+      const features = session.features || unavailableFeatures;
+      setIdentity((previous) => previous && ({ ...previous, features, testMode: session.testMode }));
+    } catch {
+      /* Keep the last known balance until the next successful refresh. */
+    }
+  }, [reset]);
+
+  const activate = useCallback((session, remote, offline = false) => {
+    const user = session?.user || null;
+    const api = offline ? null : accountApi(user?.id);
+    const previousGuest = !user && current.current?.offline ? current.current : null;
+    const snapshot = user ? remote.state : guestSnapshot();
+    const initialState = previousGuest?.snapshot ?? normalizeState(
+      user ? snapshot : { ...snapshot, selected: snapshot.selected || "home" },
+    );
+    const next = {
+      user, api, initialState, offline,
+      storage: accountStorage(user?.id),
+      testMode: session?.testMode,
+      features: session?.features || unavailableFeatures,
+      serverAI: api ? createServerAI(api, refresh) : null,
+    };
+    current.current = {
+      ...next,
+      snapshot: initialState,
+      baseline: initialState,
+      revision: remote?.revision ?? 0,
+      blocked: false,
+      defaults: previousGuest?.defaults || {},
+    };
+    setRights(session?.entitlements ?? null);
+    setIdentity(next);
+    setConnection({ status: "ready" });
+  }, [refresh]);
+
+  const connect = useCallback(async () => {
+    pendingConnection.current?.abort();
+    const controller = new AbortController();
+    pendingConnection.current = controller;
+    const { signal } = controller;
+    setConnection({ status: "checking" });
+    const slowTimer = setTimeout(() => {
+      if (!signal.aborted) setConnection({ status: "slow" });
+    }, 4000);
+    try {
+      const session = await accountApi()("/session", "GET", undefined, { signal });
+      const user = session.user;
+      const remote = user ? await accountApi(user.id)("/state", "GET", undefined, { signal }) : null;
+      if (signal.aborted) return;
+      const journal = await guestJournal.read().catch(() => {
+        if (!signal.aborted) setError("비회원 변경 내역을 보관하지 못했습니다. 브라우저 저장 설정을 확인해 주세요.");
+      });
+      if (signal.aborted) return;
       const previousAccount = localStorage.getItem("bigbungi.saas.account");
       const account = user?.id || "guest";
       localStorage.setItem("bigbungi.saas.account", account);
@@ -96,20 +129,35 @@ export default function SaaSGate({ children }) {
           "bigbungi.saas.session-event",
           crypto.randomUUID(),
         );
-      setRights(session.entitlements);
       if (!user) localStorage.removeItem(GUEST_REVIEW_STORAGE);
       if (user && journal && (guestCandidates(journal).length || journal.pending) &&
           localStorage.getItem(GUEST_REVIEW_STORAGE) !== guestReviewKey(journal, user.id))
         setImportReview({ journal, remote });
-      setIdentity(identity);
-    })().catch((err) => {
-      if (live) setError(err.message);
-    });
+      activate(session, remote);
+    } catch (err) {
+      if (!signal.aborted) setConnection({ status: "failed", error: err.message });
+    } finally {
+      clearTimeout(slowTimer);
+      if (pendingConnection.current === controller) pendingConnection.current = null;
+    }
+  }, [activate]);
+
+  function continueAsGuest() {
+    pendingConnection.current?.abort();
+    guestJournal.read().catch(() => setError("비회원 변경 내역을 보관하지 못했습니다. 브라우저 저장 설정을 확인해 주세요."));
+    activate(null, null, true);
+  }
+
+  useEffect(() => {
+    connect();
     const storageChanged = (event) => {
-      if (event.key === "bigbungi.saas.session-event") reset();
+      if (event.key === "bigbungi.saas.session-event" && !current.current?.offline) reset();
+    };
+    const accountChanged = () => {
+      if (current.current?.api) reset();
     };
     window.addEventListener("storage", storageChanged);
-    window.addEventListener("bigbungi-account-changed", reset);
+    window.addEventListener("bigbungi-account-changed", accountChanged);
     const focused = () => {
       if (document.visibilityState === "visible") refresh();
     };
@@ -123,30 +171,14 @@ export default function SaaSGate({ children }) {
     };
     window.addEventListener("beforeunload", warning);
     return () => {
-      live = false;
+      pendingConnection.current?.abort();
       clearTimeout(timer.current);
       window.removeEventListener("storage", storageChanged);
-      window.removeEventListener("bigbungi-account-changed", reset);
+      window.removeEventListener("bigbungi-account-changed", accountChanged);
       window.removeEventListener("beforeunload", warning);
       document.removeEventListener("visibilitychange", focused);
     };
-  }, [reset]);
-  async function refresh() {
-    const c = current.current;
-    if (!c) return;
-    try {
-      const session = await c.api("/session");
-      if (session.user?.id !== c.user?.id) {
-        reset();
-        return;
-      }
-      setRights(session.entitlements);
-      const features = session.features || { ai: false, payments: false };
-      setIdentity((previous) => previous && ({ ...previous, features, testMode: session.testMode }));
-    } catch {
-      /* Keep the last known balance until the next successful refresh. */
-    }
-  }
+  }, [connect, refresh, reset]);
   async function flush() {
     const c = current.current;
     if (!c?.user) return true;
@@ -179,10 +211,12 @@ export default function SaaSGate({ children }) {
     });
     return saving.current;
   }
+  const practiceKey = identity?.storage.practice;
   const changed = useCallback((state, defaults = {}) => {
     const c = current.current;
-    if (c) Object.assign(c.defaults, defaults);
-    if (!c || sameState(c.snapshot, state)) return;
+    if (!c || c.storage.practice !== practiceKey) return;
+    Object.assign(c.defaults, defaults);
+    if (sameState(c.snapshot, state)) return;
     if (!c.user) {
       const edits = learningDiff(c.snapshot, state, c.defaults);
       if (edits.length) guestJournal.record(edits).catch(() => setError("비회원 변경 내역을 보관하지 못했습니다. 브라우저 저장 공간을 확인해 주세요."));
@@ -193,7 +227,7 @@ export default function SaaSGate({ children }) {
       clearTimeout(timer.current);
       timer.current = setTimeout(flush, 500);
     }
-  }, []);
+  }, [practiceKey]);
   function backup() {
     const c = current.current;
     const url = URL.createObjectURL(new Blob([JSON.stringify({
@@ -311,13 +345,17 @@ export default function SaaSGate({ children }) {
     return (
       <main className="saas-loading">
         <h1>빅분기 연습실</h1>
-        {error ? (
-          <>
-            <p role="alert">{error}</p>
-            <button onClick={reset}>다시 연결</button>
-          </>
+        {connection.status === "failed" ? (
+          <p role="alert">{connection.error}</p>
         ) : (
-          <p>계정과 학습 기록 확인 중…</p>
+          <p role="status">{connection.status === "slow"
+            ? "계정 서버 응답이 늦어지고 있습니다." : "계정과 학습 기록 확인 중…"}</p>
+        )}
+        {(connection.status === "failed" || connection.status === "slow") && (
+          <div className="service-actions">
+            <button onClick={connect}>다시 연결</button>
+            <button className="service-primary" onClick={continueAsGuest}>비회원으로 계속하기</button>
+          </div>
         )}
         <ServiceLinks />
       </main>
@@ -341,6 +379,8 @@ export default function SaaSGate({ children }) {
     ...identity,
     rights,
     refresh,
+    connection,
+    connect,
     openPlans: () => setPlans(true),
     logout,
     busy,
@@ -358,7 +398,7 @@ export default function SaaSGate({ children }) {
         unsaved={unsavedItems()}
         onClose={() => setDialogKind(null)} onBackup={backup} onReload={reset}
         onLogout={() => logout(true)} onDelete={removeAccount} />}
-      <PaymentReturn />
+      {!identity.offline && <PaymentReturn />}
     </Context.Provider>
   );
 }
@@ -396,6 +436,18 @@ function AccountDialog({ kind, user, busy, error, unsaved, onClose, onBackup, on
 export function SaaSAccount() {
   const saas = useSaaS();
   if (!saas) return null;
+  if (saas.offline) {
+    const connecting = saas.connection.status === "checking" || saas.connection.status === "slow";
+    return (
+      <div className="saas-account">
+        <span role="status">비회원 학습 중 · 이 브라우저에 저장</span>
+        <button onClick={saas.connect} disabled={connecting}>
+          {connecting ? "계정 연결 중…" : "다시 연결"}
+        </button>
+        {(saas.connection.error || saas.error) && <small role="alert">{saas.connection.error || saas.error}</small>}
+      </div>
+    );
+  }
   return (
     <div className="saas-account">
       {saas.user && (
@@ -439,7 +491,7 @@ export function AdSlot({ eligible }) {
     <aside className="saas-ad" aria-label="광고" data-ad-slot="learning">
       <small>광고</small>
       <span>빅분기 · 모든 문제와 모의시험을 무료로 연습하세요</span>
-      <button onClick={saas.openPlans}>광고 제거</button>
+      {!saas.offline && <button onClick={saas.openPlans}>광고 제거</button>}
     </aside>
   );
 }
