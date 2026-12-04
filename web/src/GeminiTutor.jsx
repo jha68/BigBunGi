@@ -74,7 +74,8 @@ export function GeminiProvider({
     [settingsApi],
   );
   const preferred = useRef(""),
-    providerLive = useRef(true);
+    providerLive = useRef(true),
+    settingsSession = useRef(null);
   const [keyDraft, setKeyDraft] = useState("");
   const [backupKeyDraft, setBackupKeyDraft] = useState("");
   const [activeKeyIndex, setActiveKeyIndex] = useState(0);
@@ -118,47 +119,28 @@ export function GeminiProvider({
     connecting = useRef(null);
 
   async function restoreSettings() {
-    if (!store) return;
+    const session = settingsSession.current;
+    if (!session || !store) return;
     try {
-      const saved = await store.load();
-      if (providerLive.current && saved.settings) {
-        preferred.current = saved.settings.model;
-        setKeyDraft(saved.settings.apiKey);
-        setBackupKeyDraft(saved.settings.backupApiKey || "");
-        await connect({
-          key: saved.settings.apiKey,
-          backupKey: saved.settings.backupApiKey || "",
-          activeKeyIndex: saved.settings.activeKeyIndex || 0,
-          rememberedModel: saved.settings.model,
-          persist: false,
-        });
-      }
+      const { settings } = await store.load();
+      if (settingsSession.current !== session || !settings) return;
+      const { apiKey, activeKeyIndex = 0, model } = settings;
+      const backupApiKey = settings.backupApiKey || "";
+      preferred.current = model;
+      setKeyDraft(apiKey);
+      setBackupKeyDraft(backupApiKey);
+      await connect({ key: apiKey, backupKey: backupApiKey, activeKeyIndex, rememberedModel: model, persist: false });
     } catch {
       /* The persistence status exposes a retry without erasing saved data. */
     }
   }
   useEffect(() => {
     if (!store) return;
-    let live = true;
+    settingsSession.current = {};
     store.start();
-    store
-      .load()
-      .then((saved) => {
-        if (!live || !saved.settings) return;
-        preferred.current = saved.settings.model;
-        setKeyDraft(saved.settings.apiKey);
-        setBackupKeyDraft(saved.settings.backupApiKey || "");
-        connect({
-          key: saved.settings.apiKey,
-          backupKey: saved.settings.backupApiKey || "",
-          activeKeyIndex: saved.settings.activeKeyIndex || 0,
-          rememberedModel: saved.settings.model,
-          persist: false,
-        });
-      })
-      .catch(() => {});
+    restoreSettings();
     return () => {
-      live = false;
+      settingsSession.current = null;
       store.stop();
     };
   }, [store]);

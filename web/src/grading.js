@@ -78,53 +78,33 @@ export function macroF1(truth, predictions, labels = [0, 1, 2]) {
   );
 }
 
-export function gradePrediction(spec, submission) {
+function submissionPredictions(spec, submission) {
   if (!submission)
     throw new Error(
       `${spec.filename || "submission.csv"}가 없습니다. 코드를 실행해 파일을 먼저 저장하세요.`,
     );
-  let { columns, rows } = submission;
-  if (spec.ordered) {
-    if (!Array.isArray(columns) || columns.length !== 1 || columns[0] !== spec.prediction)
-      throw new Error(`CSV에는 ${spec.prediction} 열만 있어야 합니다. index=False로 저장했는지 확인하세요.`);
-    if (rows.length !== spec.ids.length)
-      throw new Error(`제출 행 수가 다릅니다. 필요: ${spec.ids.length}행, 제출: ${rows.length}행`);
-    if (rows.some((row) => Object.keys(row).length !== 1 || !Object.hasOwn(row, spec.prediction)))
-      throw new Error("CSV 행의 열 수가 헤더와 다릅니다. 구분자와 쉼표를 확인하세요.");
-    columns = ["id", spec.prediction];
-    rows = rows.map((row, i) => ({ ...row, id: spec.ids[i] }));
-  }
-  if (
-    !Array.isArray(columns) ||
-    columns.length !== 2 ||
-    !columns.includes("id") ||
-    !columns.includes(spec.prediction)
-  ) {
-    throw new Error(
-      `CSV에는 id, ${spec.prediction} 두 열만 있어야 합니다. index=False로 저장했는지 확인하세요.`,
-    );
+  const { columns, rows } = submission;
+  const expected = spec.ordered ? [spec.prediction] : ["id", spec.prediction];
+  if (!Array.isArray(columns) || columns.length !== expected.length || !expected.every(name => columns.includes(name))) {
+    const requirement = spec.ordered ? `${spec.prediction} 열만` : `id, ${spec.prediction} 두 열만`;
+    throw new Error(`CSV에는 ${requirement} 있어야 합니다. index=False로 저장했는지 확인하세요.`);
   }
   if (rows.length !== spec.ids.length)
-    throw new Error(
-      `제출 행 수가 다릅니다. 필요: ${spec.ids.length}행, 제출: ${rows.length}행`,
-    );
+    throw new Error(`제출 행 수가 다릅니다. 필요: ${spec.ids.length}행, 제출: ${rows.length}행`);
+  const validRow = row => Object.keys(row).length === expected.length && expected.every(name => Object.hasOwn(row, name));
+  const rowError = "CSV 행의 열 수가 헤더와 다릅니다. 구분자와 쉼표를 확인하세요.";
+  if (spec.ordered && !rows.every(validRow)) throw new Error(rowError);
   const byId = new Map();
   const labels = spec.labels || [0, 1, 2];
-  for (const row of rows) {
-    if (
-      Object.keys(row).length !== 2 ||
-      !Object.hasOwn(row, "id") ||
-      !Object.hasOwn(row, spec.prediction)
-    )
-      throw new Error(
-        "CSV 행의 열 수가 헤더와 다릅니다. 구분자와 쉼표를 확인하세요.",
-      );
-    const id = Number(row.id);
+  for (const [index, row] of rows.entries()) {
+    if (!spec.ordered && !validRow(row)) throw new Error(rowError);
+    const rawId = spec.ordered ? spec.ids[index] : row.id;
+    const id = Number(rawId);
     const value =
       row[spec.prediction] === "" || row[spec.prediction] == null
         ? NaN
         : Number(row[spec.prediction]);
-    if (!Number.isSafeInteger(id) || String(row.id).trim() === "")
+    if (!Number.isSafeInteger(id) || String(rawId).trim() === "")
       throw new Error("id는 누락되지 않은 정수여야 합니다.");
     if (byId.has(id)) throw new Error(`중복된 id가 있습니다: ${id}`);
     if (!Number.isFinite(value))
@@ -139,33 +119,33 @@ export function gradePrediction(spec, submission) {
       throw new Error("RMSLE 평가에는 음수가 아닌 예측값이 필요합니다.");
     byId.set(id, value);
   }
-  const predictions = spec.ids.map((id) => {
+  return spec.ids.map((id) => {
     if (!byId.has(id))
       throw new Error(`test.csv에 있는 id가 제출 파일에 없습니다: ${id}`);
     return byId.get(id);
   });
-  let metric;
+}
+
+function predictionMetric(spec, predictions) {
   switch (spec.metric) {
     case "roc_auc":
-      metric = rocAuc(spec.y, predictions);
-      break;
+      return rocAuc(spec.y, predictions);
     case "macro_f1":
-      metric = macroF1(spec.y, predictions, labels);
-      break;
+      return macroF1(spec.y, predictions, spec.labels || [0, 1, 2]);
     case "mae":
-      metric = spec.y.reduce((sum, y, i) => sum + Math.abs(y - predictions[i]), 0) / spec.y.length;
-      break;
+      return spec.y.reduce((sum, y, i) => sum + Math.abs(y - predictions[i]), 0) / spec.y.length;
     case "rmsle":
-      metric = Math.sqrt(spec.y.reduce(
+      return Math.sqrt(spec.y.reduce(
         (sum, y, i) => sum + (Math.log1p(y) - Math.log1p(predictions[i])) ** 2, 0,
       ) / spec.y.length);
-      break;
     default:
-      metric = Math.sqrt(
-        spec.y.reduce((s, y, i) => s + (y - predictions[i]) ** 2, 0) /
-          spec.y.length,
-      );
+      return Math.sqrt(spec.y.reduce((sum, y, i) => sum + (y - predictions[i]) ** 2, 0) / spec.y.length);
   }
+}
+
+export function gradePrediction(spec, submission) {
+  const predictions = submissionPredictions(spec, submission);
+  const metric = predictionMetric(spec, predictions);
   const passed = spec.higher
     ? metric >= spec.threshold
     : metric <= spec.threshold;

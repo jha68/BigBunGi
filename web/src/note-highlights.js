@@ -4,22 +4,29 @@ export function noteHash(text = "") {
     hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
   return `${text.length}:${(hash >>> 0).toString(16)}`;
 }
-export const activeHighlights = (note, highlights = []) =>
-  highlights.filter((item) => item.noteHash === noteHash(note));
+export function activeHighlights(note, highlights = []) {
+  if (!highlights.length) return highlights;
+  const hash = noteHash(note);
+  return highlights.filter((item) => item.noteHash === hash);
+}
 
 export function rebaseHighlights(previous, next, highlights = []) {
-  const unique = (text) =>
-    text &&
-    next.includes(text) &&
-    next.indexOf(text) === next.lastIndexOf(text);
+  if (!highlights.length) return highlights;
+  const previousHash = noteHash(previous), nextHash = noteHash(next);
+  const appended = next.startsWith(previous);
+  const unique = (text) => {
+    if (!text) return false;
+    const at = next.indexOf(text);
+    return at !== -1 && at === next.lastIndexOf(text);
+  };
   return highlights.map((item) => {
-    if (item.noteHash === noteHash(next)) return item;
+    if (item.noteHash === nextHash) return item;
     if (
-      (item.noteHash === noteHash(previous) && next.startsWith(previous)) ||
+      (item.noteHash === previousHash && appended) ||
       unique(item.text) ||
       unique(item.quote)
     )
-      return { ...item, noteHash: noteHash(next) };
+      return { ...item, noteHash: nextHash };
     return item;
   });
 }
@@ -39,7 +46,7 @@ function textNodes(root) {
   return nodes;
 }
 
-export function selectedHighlight(root, note) {
+export function selectedHighlight(root, hash) {
   const selection = window.getSelection();
   if (!selection?.rangeCount || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
@@ -80,16 +87,20 @@ export function selectedHighlight(root, note) {
     start,
     before: flat.slice(Math.max(0, start - 64), start),
     after: flat.slice(start + quote.length, start + quote.length + 64),
-    noteHash: noteHash(note),
+    noteHash: hash,
   };
 }
 
-export function paintHighlights(root, note, highlights) {
+export function paintHighlights(root, highlights) {
   if (!globalThis.CSS?.highlights || !globalThis.Highlight || !root) return;
+  if (!highlights.length) {
+    CSS.highlights.delete("practice-notes");
+    return;
+  }
   const nodes = textNodes(root),
     flat = nodes.map((node) => node.data).join(""),
     ranges = [];
-  for (const item of activeHighlights(note, highlights)) {
+  for (const item of highlights) {
     let at = flat.indexOf(item.quote, item.start),
       best = -1;
     if (at === item.start) best = at;

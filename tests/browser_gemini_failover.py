@@ -113,10 +113,23 @@ async def main():
         assert (await vault(page))["activeKeyIndex"] == 1
         print("PASS: partial streaming failure retries once with the same model/context and second key, without duplicate or mixed answers.", flush=True)
 
+        restore_requests = []
+        async def interrupt_restore(route):
+            method = route.request.method
+            if method in ("GET", "PUT"):
+                restore_requests.append(method)
+                if restore_requests == ["GET"]:
+                    await route.abort()
+                    return
+            await route.fallback()
+        await page.route(API + "/settings", interrupt_restore)
         await page.reload()
         await page.locator(".sync-status.saved").wait_for()
         await page.get_by_role("tab", name="AI 질문", exact=True).click()
+        await page.get_by_role("button", name="설정 저장·복원 재시도", exact=True).click()
         await page.locator(".gemini-status.ready").wait_for()
+        assert restore_requests == ["GET", "GET"], restore_requests
+        await page.unroute(API + "/settings", interrupt_restore)
         await page.get_by_role("button", name="Gemini 연결 설정", exact=True).click()
         assert await page.locator("#gemini-key").input_value() == KEYS[0]
         assert await page.locator("#gemini-backup-key").input_value() == KEYS[1]

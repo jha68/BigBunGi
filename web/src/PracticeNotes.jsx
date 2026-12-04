@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Eye, Pencil, Highlighter, X } from "lucide-react";
 import { GeminiNoteGenerator } from "./GeminiTutor.jsx";
 import Markdown from "./Markdown.jsx";
 import {
-  activeHighlights,
   noteHash,
   paintHighlights,
   rebaseHighlights,
@@ -26,6 +25,8 @@ export default function PracticeNotes({
     [highlightError, setHighlightError] = useState("");
   const preview = useRef(null),
     previous = useRef(value);
+  const hash = useMemo(() => noteHash(value), [value]);
+  const active = useMemo(() => highlights.filter(item => item.noteHash === hash), [highlights, hash]);
   useEffect(() => {
     if (previous.current !== value) {
       const next = rebaseHighlights(previous.current, value, highlights);
@@ -36,14 +37,14 @@ export default function PracticeNotes({
   }, [value, highlights, onHighlightsChange]);
   useEffect(() => {
     const changed = () =>
-      setSelection(editing ? null : selectedHighlight(preview.current, value));
+      setSelection(editing ? null : selectedHighlight(preview.current, hash));
     document.addEventListener("selectionchange", changed);
     return () => document.removeEventListener("selectionchange", changed);
-  }, [value, editing]);
+  }, [hash, editing]);
   useEffect(() => {
     if (!preview.current || editing) return;
     const root = preview.current;
-    const paint = () => paintHighlights(root, value, highlights);
+    const paint = () => paintHighlights(root, active);
     paint();
     const observer = new MutationObserver(paint);
     observer.observe(root, {
@@ -55,10 +56,10 @@ export default function PracticeNotes({
       observer.disconnect();
       globalThis.CSS?.highlights?.delete("practice-notes");
     };
-  }, [value, editing, highlights]);
+  }, [active, editing]);
   function highlightSelection() {
     setHighlightError("");
-    if (!selection || selection.noteHash !== noteHash(value)) return;
+    if (!selection || selection.noteHash !== hash) return;
     if (selection.text.length > 6000 || selection.quote.length > 6000) {
       setHighlightError("강조할 내용은 6,000자 이내로 선택해 주세요.");
       return;
@@ -161,12 +162,12 @@ export default function PracticeNotes({
       {!!highlights.length && (
         <details className="note-highlights-list">
           <summary>
-            강조한 내용 {activeHighlights(value, highlights).length}개
+            강조한 내용 {active.length}개
           </summary>
           {highlights.map((item) => (
             <div key={item.id}>
               <mark>{item.text}</mark>
-              {item.noteHash !== noteHash(value) && (
+              {item.noteHash !== hash && (
                 <small>원문이 변경되어 다시 강조해야 합니다.</small>
               )}
               <button
