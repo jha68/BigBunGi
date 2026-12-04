@@ -339,6 +339,29 @@ export default function SaaSGate({ children }) {
     setIdentity(previous => ({ ...previous, initialState: restored }));
     setImportReview(null);
   }
+  async function restoreServerState() {
+    const account = current.current;
+    if (!account?.user || busy) return;
+    setBusy(true);
+    clearTimeout(timer.current);
+    try {
+      await saving.current;
+      const remote = await account.api("/state");
+      if (current.current !== account) return;
+      const state = normalizeState(remote.state);
+      Object.assign(account, { baseline: state, snapshot: state, revision: remote.revision, blocked: false });
+      if (location.hash !== "#mock-exam")
+        history.replaceState(null, "", "#" + state.selected);
+      setIdentity(previous => ({ ...previous, initialState: state, restoreVersion: (previous.restoreVersion || 0) + 1 }));
+      setStatus("saved");
+      setError("");
+      setDialogKind(null);
+    } catch (err) {
+      if (current.current === account) setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function beginLogin() {
     await guestJournal.flush();
     location.assign("/start");
@@ -398,7 +421,7 @@ export default function SaaSGate({ children }) {
       {plans && <Plans onClose={() => setPlans(false)} />}
       {dialogKind && <AccountDialog key={dialogKind} kind={dialogKind} user={identity.user} busy={busy} error={error}
         unsaved={unsavedItems()}
-        onClose={() => setDialogKind(null)} onBackup={backup} onReload={reset}
+        onClose={() => setDialogKind(null)} onBackup={backup} onReload={restoreServerState}
         onLogout={() => logout(true)} onDelete={removeAccount} />}
       {!identity.offline && <PaymentReturn />}
     </Context.Provider>

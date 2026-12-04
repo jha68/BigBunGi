@@ -167,7 +167,7 @@ function RetryProblemDialog({ problem, onContinue, onReset }) {
   );
 }
 
-function App({ initialState = initial, onStateChange, syncControls, storageKey = STORAGE, mockStorageKey }) {
+function App({ initialState = initial, onStateChange, syncControls, storageKey = STORAGE, mockStorageKey, restoreServer = false }) {
   const [catalog, setCatalog] = useState([]),
     [selected, setSelected] = useState(
       location.hash.slice(1) || initialState.selected || "t1-01",
@@ -184,7 +184,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
   const [aiExpanded, setAiExpanded] = useState(false);
   const [homeMode, setHomeMode] = useState("overview");
   const [mockExamView, setMockExamView] = useState(null);
-  const mockExam = useMockExam(initialState.mockExam, mockStorageKey);
+  const mockExam = useMockExam(initialState.mockExam, mockStorageKey, restoreServer);
   const { completed, retryMarks, retryMarkTimes } = mockExam.saved;
   const [retryProblem, setRetryProblem] = useState(null);
   const [solutions, setSolutions] = useState({}),
@@ -1711,6 +1711,8 @@ const application = SAAS_ENABLED && SERVICE_PATHS.has(location.pathname) ? (
         saas={identity}
       >
         <App
+          key={identity?.restoreVersion || 0}
+          restoreServer={Boolean(identity?.restoreVersion)}
           initialState={restored}
           onStateChange={onStateChange}
           syncControls={syncControls}

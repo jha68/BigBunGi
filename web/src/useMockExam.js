@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MOCK_STORAGE, mergeMockRecords, readMockExam } from "./mock-records.js";
+import { MOCK_STORAGE, mergeMockRecords, mockRecords, readMockExam } from "./mock-records.js";
 
-export default function useMockExam(initialRecords, storageKey = MOCK_STORAGE) {
+export default function useMockExam(initialRecords, storageKey = MOCK_STORAGE, restoreServer = false) {
   const [saved, setSaved] = useState(() => {
     const local = readMockExam(storageKey);
-    return { active: local.active, ...mergeMockRecords(initialRecords, local) };
+    const records = restoreServer ? mockRecords(initialRecords) : mergeMockRecords(initialRecords, local);
+    return { active: local.active, ...records };
   });
   const [saveError, setSaveError] = useState(false);
   const restored = useRef(initialRecords);
