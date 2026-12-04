@@ -75,8 +75,9 @@ export default function useMockExam(initialRecords, storageKey = MOCK_STORAGE, r
   useEffect(() => {
     if (initialRecords === restored.current) return;
     restored.current = initialRecords;
-    persist({ ...current.current, ...mergeMockRecords(initialRecords, current.current) });
+    // The gate already reconciled these records with pending edits.
+    persist({ ...current.current, ...mockRecords(initialRecords) });
   }, [initialRecords, persist]);
 
-  return { saved, saveError, changeSaved, finish };
+  return { saved, saveError, changeSaved, finish, reconciling: initialRecords !== restored.current };
 }

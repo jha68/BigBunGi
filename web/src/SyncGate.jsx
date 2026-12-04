@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { LockKeyhole, Loader2, Cloud, LogOut } from "lucide-react";
 import {
   SYNC_URL,
   syncRequest,
   normalizeState,
+  rebaseLearningState,
   sameState,
   hasRecords,
   downloadState,
@@ -62,6 +64,7 @@ export default function SyncGate({
   const [restored, setRestored] = useState(null);
   const [choice, setChoice] = useState(null);
   const snapshot = useRef(normalizeState(initialState));
+  const restoreServer = useRef(false);
   const baseline = useRef(null),
     revision = useRef(0),
     saving = useRef(false),
@@ -82,13 +85,16 @@ export default function SyncGate({
     };
   }, []);
 
-  function activate(state, remote) {
+  function activate(state, remote, useServer = false) {
+    restoreServer.current = useServer;
     revision.current = remote.revision;
     baseline.current = remote.state ? normalizeState(remote.state) : null;
     snapshot.current = normalizeState({
       ...state,
-      mockExam: mergeMockRecords(remote.state?.mockExam, snapshot.current.mockExam),
+      mockExam: useServer ? state.mockExam : mergeMockRecords(remote.state?.mockExam, snapshot.current.mockExam),
     });
+    if (useServer && location.hash !== "#mock-exam")
+      history.replaceState(null, "", "#" + snapshot.current.selected);
     blocked.current = false;
     active.current = true;
     setRestored(snapshot.current);
@@ -159,6 +165,27 @@ export default function SyncGate({
       return true;
     } catch (err) {
       if (!mounted.current) return false;
+      if (err.status === 409) {
+        try {
+          const remote = await api("/state");
+          if (!mounted.current || !active.current) return false;
+          const merged = rebaseLearningState(baseline.current, snapshot.current, remote.state);
+          if (merged) {
+            baseline.current = normalizeState(remote.state);
+            revision.current = remote.revision;
+            snapshot.current = merged;
+            flushSync(() => setRestored(merged));
+            setError("");
+            setStatus(sameState(merged, baseline.current) ? "saved" : "pending");
+            return false; // The queued flush uses the new server revision.
+          }
+        } catch (readError) {
+          blocked.current = true;
+          setError(readError.message);
+          setStatus("error");
+          return false;
+        }
+      }
       blocked.current = true;
       setError(err.message);
       if (err.status === 401) {
@@ -262,7 +289,7 @@ export default function SyncGate({
           ...snapshot.current,
           mockExam: mergeMockRecords(remote.state?.mockExam, snapshot.current.mockExam),
         });
-        setRestored((state) => ({ ...state, mockExam: snapshot.current.mockExam }));
+        setRestored(snapshot.current);
         blocked.current = false;
         await flushRef.current();
       } else {
@@ -281,6 +308,7 @@ export default function SyncGate({
     return (
       <>
         {children(restored, changed, {
+          restoreServer: restoreServer.current,
           settingsApi: api,
           registerBeforeLogout,
           status,
@@ -361,7 +389,7 @@ export default function SyncGate({
             )}
             <button
               className="primary"
-              onClick={() => activate(choice.state || {}, choice)}
+              onClick={() => activate(choice.state || {}, choice, true)}
             >
               {choice.state ? "서버 기록으로 이어하기" : "빈 기록으로 시작하기"}
             </button>

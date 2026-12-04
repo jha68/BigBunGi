@@ -5,6 +5,7 @@ import {
   sameState,
   normalizeState,
   hasRecords,
+  rebaseLearningState,
 } from "../src/sync.js";
 import { mergeMockRecords } from "../src/mock-records.js";
 
@@ -37,6 +38,26 @@ test("sync sends credentials as cookies, keeps passwords out of URLs and exposes
       }),
     (e) => e.status === 0 && e.message.includes("기록은 유지"),
   );
+});
+
+test("retry edits rebase per field, preserve cleared answers and old grades, and reject overlapping edits", () => {
+  const state = (id, retries) => normalizeState({ mockExam: {
+    completed: { 12: { id, round: 12, updatedAt: 10, retries } },
+  } });
+  const q = "r12-01";
+  const base = state("exam", { [q]: { code: "old", answers: { a: "one", b: "two" } } });
+  const local = state("exam", { [q]: { code: "old", answers: { a: "", b: "two" } } });
+  const remote = state("exam", { [q]: { code: "new", answers: { a: "one", b: "three" }, grade: { earned: 10 } } });
+  const merged = rebaseLearningState(base, local, remote).mockExam.completed[12].retries[q];
+  assert.equal(merged.code, "new");
+  assert.deepEqual(merged.answers, { a: "", b: "three" });
+  assert.equal(merged.bestEarned, 10);
+  assert.equal(merged.grade, undefined);
+  assert.equal(rebaseLearningState(base, local, state("exam", { [q]: {answers:{a:"other"}} })), null);
+  assert.equal(rebaseLearningState(base, local, state("different", {})), null);
+  const noGrade = {code:"draft", answers:{a:"9"}};
+  const cached = mergeMockRecords(state("exam", { [q]: noGrade }).mockExam, state("exam", { "r12-02": {} }).mockExam);
+  assert.deepEqual(cached.completed[12].retries[q], noGrade);
 });
 test("record comparison tolerates ordering but preserves cleared code, notes and progress", () => {
   assert.ok(sameState(null, {}));
@@ -101,4 +122,18 @@ test("synchronizing the same attempt keeps the newest retry drafts and the highe
     "r12-01": { code: "newer", grade: { earned: 0 }, bestEarned: 10 },
     "r12-02": { bestEarned: 10 },
   });
+});
+
+test("editing one question does not advance a neighboring legacy draft's timestamp", () => {
+  const state = (updatedAt, retries) => ({ completed: { 12: { id: "same", submittedAt: 1, updatedAt, retries } } });
+  const a = state(30, {
+    "r12-01": { code: "new 1", updatedAt: 30 },
+    "r12-02": { code: "legacy 2", bestEarned: 10 },
+  });
+  const b = state(20, { "r12-02": { code: "new 2", updatedAt: 20 } });
+  for (const [first, second] of [[a,b], [b,a]]) {
+    const merged = mergeMockRecords(first, second).completed[12].retries;
+    assert.equal(merged["r12-01"].code, "new 1");
+    assert.deepEqual(merged["r12-02"], { code: "new 2", updatedAt: 20, bestEarned: 10 });
+  }
 });

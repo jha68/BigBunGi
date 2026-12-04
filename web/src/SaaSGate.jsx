@@ -13,7 +13,7 @@ import {
   readStored,
   createServerAI,
 } from "./saas-client.js";
-import { normalizeState, sameState } from "./sync.js";
+import { normalizeState, sameState, rebaseLearningState } from "./sync.js";
 import { ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import "./saas.css";
 import { guestJournal, guestSnapshot, guestCandidates, guestReviewKey, GUEST_REVIEW_STORAGE } from "./guest-journal.js";
@@ -187,6 +187,7 @@ export default function SaaSGate({ children }) {
     if (saving.current) return saving.current;
     if (c.blocked) return false;
     saving.current = (async () => {
+      let rebased = false;
       while (!sameState(c.snapshot, c.baseline)) {
         const sent = c.snapshot;
         setStatus("saving");
@@ -200,6 +201,27 @@ export default function SaaSGate({ children }) {
           setError("");
           setStatus("saved");
         } catch (err) {
+          if (err.status === 409 && !rebased && current.current === c && !leaving.current) {
+            try {
+              const remote = await c.api("/state");
+              if (current.current !== c || leaving.current) return false;
+              const merged = rebaseLearningState(c.baseline, c.snapshot, remote.state);
+              if (merged) {
+                rebased = true;
+                Object.assign(c, { baseline: normalizeState(remote.state), snapshot: merged, revision: remote.revision });
+                flushSync(() => setIdentity(previous => ({ ...previous, initialState: merged })));
+                setError("");
+                setStatus(sameState(merged, c.baseline) ? "saved" : "pending");
+                continue;
+              }
+            } catch (readError) {
+              if (current.current !== c || leaving.current) return false;
+              setError(readError.message);
+              c.blocked = true;
+              setStatus("error");
+              return false;
+            }
+          }
           c.blocked = true;
           setError(err.message);
           setStatus(err.status === 409 ? "conflict" : "error");

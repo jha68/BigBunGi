@@ -53,6 +53,8 @@ import { SAAS_ENABLED } from "./saas-client.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
+import { createPythonRunner } from "./python-runner.js";
+import { createPracticeWriter } from "./practice-storage.js";
 import "./styles.css";
 
 const BASE = import.meta.env.BASE_URL;
@@ -179,6 +181,16 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     [notes, setNotes] = useState(initialState.notes || {}),
     [highlights, setHighlights] = useState(initialState.highlights || {}),
     [progress, setProgress] = useState(initialState.progress || {});
+  const [appliedState, setAppliedState] = useState(initialState);
+  if (initialState !== appliedState) {
+    // The sync gate accepted a newer revision while this editor was open.
+    setAppliedState(initialState);
+    setDrafts(initialState.drafts || {});
+    setAnswers(initialState.answers || {});
+    setNotes(initialState.notes || {});
+    setHighlights(initialState.highlights || {});
+    setProgress(initialState.progress || {});
+  }
   const [leftTab, setLeftTab] = useState("problem"),
     [bottomTab, setBottomTab] = useState("output");
   const [aiExpanded, setAiExpanded] = useState(false);
@@ -207,11 +219,8 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     ),
     [toast, setToast] = useState(""),
     [solutionLoading, setSolutionLoading] = useState(false);
-  const worker = useRef(null),
-    timeout = useRef(null),
-    runMeta = useRef(null),
-    fileCache = useRef({}),
-    gradingCache = useRef(null),
+  const solutionIntent = useRef(null);
+  const gradingCache = useRef(null),
     toastTimer = useRef(null);
   const navToggle = useRef(null);
   const reviewFilter = useRef(null);
@@ -243,7 +252,6 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(""), 5000);
   }, []);
-  const terminateRun = useRef(null);
   const problemBody = useRef(null),
     shortcutFocus = useRef(false);
 
@@ -266,7 +274,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
       event.preventDefault();
       shortcutFocus.current = true;
       setAiExpanded(false);
-      setLeftTab((tab) => (tab === "ai" ? "problem" : "ai"));
+      chooseLeftTab((tab) => (tab === "ai" ? "problem" : "ai"));
     };
     document.addEventListener("keydown", switchQuestionTab);
     return () => document.removeEventListener("keydown", switchQuestionTab);
@@ -307,7 +315,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     setProblem(null);
     setFetchError("");
     setFileIndex(0);
-    setLeftTab("problem");
+    chooseLeftTab("problem");
     setAiExpanded(false);
     if (selected === "home" || selected === "mock-exam")
       return () => {
@@ -338,144 +346,63 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     drafts, answers, notes, highlights, progress,
     selected: practiceSelected,
   }), [drafts, answers, notes, highlights, progress, practiceSelected]);
+  const writer = useMemo(() =>
+    createPracticeWriter(storageKey, initialState, Boolean(syncControls?.settingsApi)), [storageKey]);
+  const writerLifetime = useRef(null);
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(practiceSnapshot));
-    } catch {
-      notify(
-        "브라우저 저장 공간이 부족해 자동 저장하지 못했습니다. 코드를 다운로드해 주세요.",
-      );
-    }
-  }, [practiceSnapshot, notify, storageKey]);
+    const controller = new AbortController();
+    writerLifetime.current = controller;
+    const warn = event => {
+      if (writer.pending) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      controller.abort();
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [writer]);
   useEffect(() => {
+    const { signal } = writerLifetime.current;
+    writer.save(practiceSnapshot, signal).catch(() => {
+      if (!signal.aborted) notify("브라우저에 자동 저장하지 못했습니다. 코드를 다운로드해 주세요.");
+    });
+  }, [practiceSnapshot, notify, writer]);
+  useEffect(() => {
+    if (mockExam.reconciling) return;
     onStateChange?.({ ...practiceSnapshot, mockExam: { completed, retryMarks, retryMarkTimes } },
       problem ? { [problem.id]: problem.starter } : {});
-  }, [practiceSnapshot, completed, retryMarks, retryMarkTimes, onStateChange, problem]);
+  }, [practiceSnapshot, completed, retryMarks, retryMarkTimes, mockExam.reconciling, onStateChange, problem]);
 
-  const startWorker = useCallback(() => {
-    worker.current?.terminate();
-    clearTimeout(timeout.current);
-    runMeta.current = null;
-    setRunning(null);
-    setRuntime({ ready: false, message: "Python 실행 환경 준비 중…" });
-    const w = new Worker(
-      BASE + "python-worker.js?v=" + __PYTHON_WORKER_VERSION__,
-    );
-    worker.current = w;
-    timeout.current = setTimeout(() => {
-      w.terminate();
-      setRuntime({
-        ready: false,
-        error: true,
-        message:
-          "실행 환경 준비 시간이 초과됐습니다. 인터넷 연결을 확인하고 다시 시작하세요.",
-      });
-    }, 120000);
-    w.onerror = (event) => {
-      clearTimeout(timeout.current);
-      setRuntime({
-        ready: false,
-        error: true,
-        message: "실행 환경 오류: " + event.message,
-      });
-      setRunning(null);
-    };
-    w.onmessage = ({ data }) => {
-      if (worker.current !== w) return;
-      if (data.type === "status") {
-        setRuntime({ ready: false, message: data.message });
-        return;
+  const runner = useMemo(() => createPythonRunner({
+    base: BASE,
+    createWorker: () => new Worker(BASE + "python-worker.js?v=" + __PYTHON_WORKER_VERSION__),
+    onRuntime: setRuntime,
+    onRunning: setRunning,
+    onResult({ id, submissionName }, result) {
+      setResults(previous => ({ ...previous, [id]: result }));
+      if (!submissionName && !result.error && result.answers) {
+        const fields = Object.fromEntries(Object.entries(result.answers).map(([key, value]) => [
+          key, value == null ? "" : String(value),
+        ]));
+        setAnswers(previous => ({ ...previous, [id]: { ...previous[id], ...fields } }));
       }
-      if (data.type === "ready") {
-        clearTimeout(timeout.current);
-        setRuntime({ ready: true, message: `Python ${data.version} · 준비됨` });
-        return;
-      }
-      if (data.type === "fatal") {
-        clearTimeout(timeout.current);
-        setRuntime({ ready: false, error: true, message: data.message });
-        return;
-      }
-      if (data.type === "packages") {
-        setRunning({ id: data.id, stage: "라이브러리 준비 중…" });
-        return;
-      }
-      if (data.type === "executing") {
-        clearTimeout(timeout.current);
-        setRunning({ id: data.id, stage: "코드 실행 중…" });
-        timeout.current = setTimeout(
-          () =>
-            terminateRun.current?.(
-              "실행 시간이 60초를 초과했습니다. 반복문 또는 모델 크기를 확인하세요.",
-            ),
-          60000,
-        );
-        return;
-      }
-      if (data.type === "result") {
-        const meta = runMeta.current;
-        if (meta?.id !== data.id) return;
-        clearTimeout(timeout.current);
-        setResults((prev) => ({
-          ...prev,
-          [data.id]: {
-            ...data.result,
-            duration: data.duration,
-            code: meta?.code,
-          },
-        }));
-        if (!meta?.submissionName && !data.result.error && data.result.answers)
-          setAnswers((prev) => ({
-            ...prev,
-            [data.id]: {
-              ...prev[data.id],
-              ...Object.fromEntries(
-                Object.entries(data.result.answers).map(([k, v]) => [
-                  k,
-                  v == null ? "" : String(v),
-                ]),
-              ),
-            },
-          }));
-        setRunning(null);
-        setRuntime((prev) => ({ ...prev, ready: true }));
-        runMeta.current = null;
-      }
-    };
-    w.postMessage({ type: "init" });
-  }, []);
-  terminateRun.current = (
-    message = "실행을 중지했습니다. 코드는 보존됩니다.",
-  ) => {
-    const meta = runMeta.current;
-    clearTimeout(timeout.current);
-    worker.current?.terminate();
-    if (meta)
-      setResults((prev) => ({
-        ...prev,
-        [meta.id]: {
-          stdout: "",
-          stderr: "",
-          error: message,
-          code: meta.code,
-          duration: 0,
-          answers: {},
-        },
-      }));
-    setRunning(null);
-    runMeta.current = null;
-    startWorker();
-  };
+    },
+    notify,
+  }), [notify]);
+  const needsPython = selected !== "home";
   useEffect(() => {
-    if (selected !== "home" && !worker.current) startWorker();
-  }, [selected === "home", startWorker]);
-  useEffect(() => {
-    return () => {
-      worker.current?.terminate();
-      clearTimeout(timeout.current);
-    };
-  }, []);
+    if (needsPython && !runner.started) runner.start();
+  }, [needsPython, runner]);
+  useEffect(() => () => runner.dispose(), [runner]);
 
+  function chooseLeftTab(tab) {
+    solutionIntent.current = null;
+    setSolutionLoading(false);
+    setLeftTab(tab);
+  }
   function select(id) {
     setNavOpen(false);
     if (id === selected) {
@@ -483,6 +410,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
         setRetryProblem(problem);
       return;
     }
+    chooseLeftTab("problem");
     setRetryProblem(null);
     setSelected(id);
     history.replaceState(null, "", "#" + id);
@@ -527,69 +455,9 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
   }
   async function runCode() {
     const p = problemRef.current;
-    if (!p || runMeta.current) return;
+    if (!p || runner.busy) return;
     if (runtime.ready) setBottomTab("output");
-    await runPython({ id: p.id, code: codeRef.current, files: p.files });
-  }
-  async function runPython({ id, code, files, dataId = id, submissionName }) {
-    if (runMeta.current) return;
-    if (!runtime.ready) {
-      notify(
-        runtime.error
-          ? "실행 환경을 다시 시작한 뒤 코드를 실행해 주세요."
-          : "Python 실행 환경을 준비 중입니다. 준비가 끝나면 다시 실행해 주세요.",
-      );
-      return;
-    }
-    const meta = { id, code, submissionName };
-    runMeta.current = meta;
-    setRunning({ id, stage: "데이터 준비 중…" });
-    clearTimeout(timeout.current);
-    timeout.current = setTimeout(
-      () =>
-        terminateRun.current?.(
-          "데이터 또는 라이브러리를 준비하지 못했습니다. 네트워크 상태를 확인하세요.",
-        ),
-      120000,
-    );
-    try {
-      const pairs = await Promise.all(
-        files.map(async (f) => {
-          const key = submissionName
-            ? `content/mock-exams/data/${dataId}/${f.name}`
-            : `content/data/${dataId}/${f.name}`;
-          if (!fileCache.current[key]) {
-            const r = await fetch(BASE + key);
-            if (!r.ok) throw new Error(`${f.name} 다운로드 실패`);
-            fileCache.current[key] = await r.text();
-          }
-          return [f.name, fileCache.current[key]];
-        }),
-      );
-      if (runMeta.current !== meta) return;
-      worker.current.postMessage({
-        type: "run",
-        id,
-        code,
-        files: Object.fromEntries(pairs),
-        submissionName,
-      });
-    } catch (e) {
-      if (runMeta.current !== meta) return;
-      clearTimeout(timeout.current);
-      runMeta.current = null;
-      setRunning(null);
-      setResults((prev) => ({
-        ...prev,
-        [id]: {
-          error: e.message,
-          code,
-          duration: 0,
-          stdout: "",
-          stderr: "",
-        },
-      }));
-    }
+    await runner.run({ id: p.id, code: codeRef.current, files: p.files });
   }
   async function grade() {
     if (!problem || grading) return;
@@ -634,22 +502,27 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
   }
   async function reveal() {
     if (solutions[selected]) {
-      setLeftTab("solution");
+      chooseLeftTab("solution");
       return;
     }
+    const intent = {};
+    solutionIntent.current = intent;
     setSolutionLoading(true);
     try {
       const result = await jsonFile(`content/solutions/${selected}.json`);
       setSolutions((prev) => ({ ...prev, [selected]: result }));
-      setLeftTab("solution");
+      if (solutionIntent.current === intent) setLeftTab("solution");
       setProgress((prev) => ({
         ...prev,
         [selected]: { ...prev[selected], viewed: true },
       }));
     } catch (e) {
-      notify(e.message);
+      if (solutionIntent.current === intent) notify(e.message);
     } finally {
-      setSolutionLoading(false);
+      if (solutionIntent.current === intent) {
+        solutionIntent.current = null;
+        setSolutionLoading(false);
+      }
     }
   }
   function downloadCode() {
@@ -942,9 +815,9 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
             runtime={runtime}
             running={running}
             results={results}
-            onRun={runPython}
-            onStop={() => terminateRun.current()}
-            onRestartRuntime={startWorker}
+            onRun={runner.run}
+            onStop={() => runner.stop()}
+            onRestartRuntime={runner.start}
             onClearResults={(prefix) =>
               setResults((previous) =>
                 Object.fromEntries(
@@ -1030,7 +903,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                     role="tab"
                     aria-selected={leftTab === "problem"}
                     className={leftTab === "problem" ? "active" : ""}
-                    onClick={() => setLeftTab("problem")}
+                    onClick={() => chooseLeftTab("problem")}
                   >
                     <BookOpen size={14} />
                     문제
@@ -1039,7 +912,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                     role="tab"
                     aria-selected={leftTab === "note"}
                     className={leftTab === "note" ? "active" : ""}
-                    onClick={() => setLeftTab("note")}
+                    onClick={() => chooseLeftTab("note")}
                   >
                     <FileCode2 size={14} />
                     노트
@@ -1053,7 +926,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                     className={
                       leftTab === "ai" ? "active gemini-tab" : "gemini-tab"
                     }
-                    onClick={() => setLeftTab("ai")}
+                    onClick={() => chooseLeftTab("ai")}
                   >
                     <Sparkles size={14} />
                     AI 질문
@@ -1066,7 +939,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                       role="tab"
                       aria-selected={leftTab === "solution"}
                       className={leftTab === "solution" ? "active" : ""}
-                      onClick={() => setLeftTab("solution")}
+                      onClick={() => chooseLeftTab("solution")}
                     >
                       해설
                     </button>
@@ -1177,7 +1050,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                         noteRecords.updateHighlights(problem.id, items)
                       }
                       onChange={(text) => noteRecords.updateNote(problem.id, text)}
-                      onOpenAI={() => setLeftTab("ai")}
+                      onOpenAI={() => chooseLeftTab("ai")}
                       onAppend={(text) => noteRecords.appendNote(problem.id, text)}
                     />
                   )}
@@ -1290,14 +1163,14 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                       {running ? running.stage : runtime.message}
                     </span>
                     {runtime.error && (
-                      <button onClick={startWorker}>다시 시작</button>
+                      <button onClick={runner.start}>다시 시작</button>
                     )}
                   </div>
                   <span className="keyboard-hint">⌘ / Ctrl ↵</span>
                   {running ? (
                     <button
                       className="stop-button"
-                      onClick={() => terminateRun.current()}
+                      onClick={() => runner.stop()}
                     >
                       <Square size={13} />
                       중지
@@ -1712,7 +1585,7 @@ const application = SAAS_ENABLED && SERVICE_PATHS.has(location.pathname) ? (
       >
         <App
           key={identity?.restoreVersion || 0}
-          restoreServer={Boolean(identity?.restoreVersion)}
+          restoreServer={Boolean(identity?.restoreVersion || syncControls?.restoreServer)}
           initialState={restored}
           onStateChange={onStateChange}
           syncControls={syncControls}

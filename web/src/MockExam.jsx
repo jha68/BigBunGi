@@ -478,12 +478,13 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
       const current = retries[problemId] || {};
       const next = change(current);
       if (next === current) return previous;
-      const updatedRetries = { ...retries, [problemId]: preserveRetryScore(next, current) };
+      const updatedAt = Date.now();
+      const updatedRetries = { ...retries, [problemId]: { ...preserveRetryScore(next, current), updatedAt } };
       return {
         ...previous,
         completed: {
           ...previous.completed,
-          [submitted.round]: { ...attempt, updatedAt: Date.now(), retries: updatedRetries },
+          [submitted.round]: { ...attempt, updatedAt, retries: updatedRetries },
         },
       };
     });

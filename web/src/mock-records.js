@@ -37,7 +37,7 @@ export function mergeMockRecords(server, browser) {
   for (const [round, attempt] of Object.entries(local.completed)) {
     const other = completed[round];
     const newer = !other || isNewerAttempt(attempt, other);
-    completed[round] = mergeRetryScores(newer ? attempt : other, newer ? other : attempt);
+    completed[round] = mergeRetries(newer ? attempt : other, newer ? other : attempt);
   }
   const retryMarks = { ...remote.retryMarks };
   const retryMarkTimes = { ...remote.retryMarkTimes };
@@ -54,13 +54,21 @@ export function mergeMockRecords(server, browser) {
   return { completed, retryMarks, retryMarkTimes };
 }
 
-function mergeRetryScores(attempt, other) {
+function mergeRetries(attempt, other) {
   if (!other || attempt?.id !== other.id || attempt === other) return attempt;
+  const fallbackTime = source => Object.values(source.retries || {}).some(retry => retry.updatedAt != null)
+    ? source.submittedAt ?? 0 : source.updatedAt ?? source.submittedAt ?? 0;
+  // In mixed-version records a new edit to one question does not date older drafts.
+  const attemptTime = fallbackTime(attempt), otherTime = fallbackTime(other);
   let retries = attempt.retries;
   for (const [id, previous] of Object.entries(other.retries || {})) {
     const current = retries?.[id];
-    if (retryEarned(previous) > retryEarned(current))
-      retries = { ...retries, [id]: preserveRetryScore(current, previous) };
+    const usePrevious = !current || (previous.updatedAt ?? otherTime) > (current.updatedAt ?? attemptTime);
+    const next = usePrevious ? preserveRetryScore(previous, current) : preserveRetryScore(current, previous);
+    if (next !== current) {
+      if (retries === attempt.retries) retries = { ...retries };
+      retries[id] = next;
+    }
   }
   return retries === attempt.retries ? attempt : { ...attempt, retries };
 }
