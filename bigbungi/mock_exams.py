@@ -9,6 +9,8 @@ from textwrap import dedent
 
 import numpy as np
 
+from .content_cache import is_current, finish_build
+
 
 ROUNDS = {
     2: ("2021-06-19", "이상치와 결측치 처리 · 택배 정시 도착 확률",
@@ -115,6 +117,17 @@ def short(instruction, answers, recalled):
     return ExamQuestion(public, {}, {"expected": {"answer": expected}})
 
 
+def mock_outputs(root):
+    yield root / "index.json"
+    for number in ROUNDS:
+        yield root / "keys" / f"{number}.json"
+        round_file = root / "rounds" / f"{number}.json"
+        yield round_file
+        for question in json.loads(round_file.read_text(encoding="utf-8"))["questions"]:
+            for file in question["files"]:
+                yield root / "data" / question["id"] / file["name"]
+
+
 def prepare_mock_exams(root, reference_result, force):
     from .mock_predictions import prediction
     from .mock_questions import SHORT_QUESTIONS, work_questions
@@ -124,9 +137,11 @@ def prepare_mock_exams(root, reference_result, force):
     )]
     fingerprint = hashlib.sha256(b"".join(source.read_bytes() for source in sources)).hexdigest()
     marker = root / "build.json"
-    if not force and marker.exists() and json.loads(marker.read_text())["fingerprint"] == fingerprint:
+    if not force and is_current(marker, fingerprint, mock_outputs(root)):
         print(f"Mock exams are current ({len(ROUNDS)} rounds).")
         return
+
+    marker.unlink(missing_ok=True)
 
     def write_json(path, data):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,5 +182,5 @@ def prepare_mock_exams(root, reference_result, force):
         })
         write_json(root / "keys" / f"{round_number}.json", answer_key)
     write_json(root / "index.json", index)
-    write_json(marker, {"fingerprint": fingerprint})
+    finish_build(marker, fingerprint=fingerprint)
     print(f"Built {len(index)} mock exams ({sum(r['questionCount'] for r in index)} questions).")

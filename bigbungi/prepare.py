@@ -11,6 +11,7 @@ import tempfile
 import pandas as pd
 
 from .content import PROBLEMS
+from .content_cache import is_current, finish_build
 from .datasets import generate, VERSION
 from .mock_exams import prepare_mock_exams
 
@@ -36,13 +37,25 @@ def prepare(force=False):
     prepare_mock_exams(PUBLIC / "mock-exams", reference_result, force)
 
 
+def practice_outputs():
+    yield PUBLIC / "catalog.json"
+    yield PUBLIC / "grading.json"
+    for problem in PROBLEMS:
+        pid = problem["id"]
+        yield PUBLIC / "problems" / f"{pid}.json"
+        yield PUBLIC / "solutions" / f"{pid}.json"
+        for file in problem["files"]:
+            yield PUBLIC / "data" / pid / file["name"]
+
+
 def prepare_practice(force=False):
-    sources=["content.py","datasets.py","extra_content.py","extra_datasets.py"]
+    sources=["prepare.py","content.py","datasets.py","extra_content.py","extra_datasets.py"]
     fingerprint=hashlib.sha256(b"".join((ROOT/"bigbungi"/name).read_bytes() for name in sources)).hexdigest()
     marker=PUBLIC/"build.json"
-    if not force and marker.exists() and json.loads(marker.read_text()).get("fingerprint")==fingerprint:
+    if not force and is_current(marker, fingerprint, practice_outputs()):
         print(f"Static content is current ({len(PROBLEMS)} exercises).")
         return
+    marker.unlink(missing_ok=True)
     targets=generate(DATA)
     PUBLIC.mkdir(parents=True,exist_ok=True)
     (PUBLIC/"problems").mkdir(exist_ok=True)
@@ -69,7 +82,7 @@ def prepare_practice(force=False):
         for f in p["files"]: shutil.copyfile(DATA/pid/f["name"],dest/f["name"])
     (PUBLIC/"catalog.json").write_text(json.dumps(catalog,ensure_ascii=False),encoding="utf-8")
     (PUBLIC/"grading.json").write_text(json.dumps(grading,ensure_ascii=False),encoding="utf-8")
-    marker.write_text(json.dumps({"version":VERSION,"fingerprint":fingerprint,"problems":len(catalog)}))
+    finish_build(marker, version=VERSION, fingerprint=fingerprint, problems=len(catalog))
     print(f"Built {len(catalog)} exercises, CSVs, solutions and grading keys in {PUBLIC}")
 
 
