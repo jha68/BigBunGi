@@ -7,7 +7,7 @@ import urllib.request
 import hashlib
 from urllib.parse import urljoin, urlsplit
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 ROOT=Path(__file__).resolve().parent.parent
 CACHE=ROOT/'.runtime'/'cdn-cache'
@@ -46,6 +46,12 @@ async def main():
         await page.goto(urljoin(base, '#t1-01'),wait_until='networkidle')
         await page.wait_for_function("!document.querySelector('[data-testid=run-code]').disabled",timeout=120000)
         print('REAL RUNTIME READY:',await page.get_by_test_id('runtime-status').inner_text(),flush=True)
+        await page.set_viewport_size({'width':1366,'height':768})
+        assert await page.evaluate('document.documentElement.scrollHeight <= innerHeight'), 'Practice page overflows desktop viewport'
+        await expect(page.get_by_test_id('run-code')).to_be_in_viewport(ratio=1)
+        await expect(page.get_by_test_id('grade-code')).to_be_in_viewport(ratio=1)
+        await expect(page.locator('.site-footer')).to_be_in_viewport(ratio=1)
+        await page.set_viewport_size({'width':1512,'height':1080})
         await page.screenshot(path='/tmp/bigbungi-desktop.png',full_page=True)
         async def check_mobile():
             await page.set_viewport_size({'width':390,'height':844})

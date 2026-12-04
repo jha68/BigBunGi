@@ -559,9 +559,6 @@ h1 > span {
   margin: 24px 32px 0;
   display: grid;
   grid-template-columns: minmax(340px, 0.93fr) minmax(410px, 1.17fr);
-  height: calc(100dvh - 184px);
-  min-height: 680px;
-  max-height: 1120px;
   gap: 17px;
 }
 .problem-panel,
@@ -1842,9 +1839,6 @@ tr:nth-child(even) {
   .problem-heading h2 {
     font-size: 23px;
   }
-  .workspace {
-    min-height: 730px;
-  }
   .type-button strong {
     font-size: 13px;
   }
@@ -1914,12 +1908,48 @@ tr:nth-child(even) {
     padding-right: 23px;
   }
 }
+@media (width > 1080px) {
+  .main-shell:has(> .workspace) {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .main-shell:has(> .workspace) > :not(.workspace) {
+    flex: none;
+  }
+  .main-shell:has(> .workspace) > .fetch-error {
+    min-height: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding-block: 8px;
+  }
+  .workspace {
+    flex: 1;
+    min-height: 430px;
+    max-height: 1120px;
+    grid-template-rows: minmax(0, 1fr);
+    margin-top: 16px;
+  }
+  .workspace .code-editor {
+    min-height: 150px;
+  }
+  .workspace .results-panel {
+    min-height: 120px;
+  }
+  .workspace .empty {
+    min-height: min-content;
+    padding-block: 12px;
+  }
+  .workspace-footer {
+    margin-top: 12px;
+  }
+  .main-shell:has(> .workspace) > .site-footer {
+    padding-block: 16px 14px;
+  }
+}
 @media (max-width: 1080px) {
   .workspace {
     grid-template-columns: 1fr;
-    min-height: 0;
-    height: auto;
-    max-height: none;
   }
   .problem-panel {
     max-height: 680px;
