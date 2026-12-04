@@ -130,9 +130,9 @@ export default function SaaSGate({ children }) {
           crypto.randomUUID(),
         );
       if (!user) localStorage.removeItem(GUEST_REVIEW_STORAGE);
-      if (user && journal && (guestCandidates(journal).length || journal.pending) &&
-          localStorage.getItem(GUEST_REVIEW_STORAGE) !== guestReviewKey(journal, user.id))
-        setImportReview({ journal, remote });
+      const needsReview = user && journal && (guestCandidates(journal).length || journal.pending) &&
+        localStorage.getItem(GUEST_REVIEW_STORAGE) !== guestReviewKey(journal, user.id);
+      setImportReview(needsReview ? { journal, remote } : null);
       activate(session, remote);
     } catch (err) {
       if (!signal.aborted) setConnection({ status: "failed", error: err.message });
@@ -145,6 +145,7 @@ export default function SaaSGate({ children }) {
   function continueAsGuest() {
     pendingConnection.current?.abort();
     guestJournal.read().catch(() => setError("비회원 변경 내역을 보관하지 못했습니다. 브라우저 저장 설정을 확인해 주세요."));
+    setImportReview(null);
     activate(null, null, true);
   }
 
@@ -214,6 +215,7 @@ export default function SaaSGate({ children }) {
   const practiceKey = identity?.storage.practice;
   const changed = useCallback((state, defaults = {}) => {
     const c = current.current;
+    // A pending edit from the previous screen belongs to its original storage key.
     if (!c || c.storage.practice !== practiceKey) return;
     Object.assign(c.defaults, defaults);
     if (sameState(c.snapshot, state)) return;
