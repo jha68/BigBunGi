@@ -16,7 +16,20 @@
 .service-check input { width: 18px; height: 18px; margin-top: 5px; flex-shrink: 0; }
 .service-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 18px 0; }
 .service-page button, .service-dialog button, .account-dialog button { cursor: pointer; padding: 10px 14px; border: 1px solid light-dark(#b6c9cc, var(--dark-control-border)); border-radius: 7px; background: var(--theme-surface); color: inherit; font: inherit; }
-.service-page .service-primary, .service-dialog .service-primary, .service-primary { display: inline-block; padding: 10px 16px; border: 0; border-radius: 7px; background: light-dark(#087866, #88ddc9); color: light-dark(#fff, #101827); text-decoration: none; font-weight: 700; text-align: center; }
+.service-primary, .service-page .service-primary, .service-dialog .service-primary {
+  display: inline-block;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--card-radius);
+  background: var(--action-bg);
+  color: var(--action-ink);
+  text-decoration: none;
+  font-weight: 700;
+  text-align: center;
+}
+.service-primary:hover:not(:disabled) {
+  background: var(--action-hover);
+}
 .service-page button:disabled, .account-dialog button:disabled { opacity: .5; cursor: not-allowed; }
 .service-error { color: light-dark(#a02c2c, var(--dark-red)); }
 .service-eyebrow { color: light-dark(#087866, var(--dark-teal)); font-weight: 700; }

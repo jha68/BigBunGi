@@ -18,7 +18,7 @@
   margin-bottom: 25px;
 }
 .mock-intro h1, .mock-ready h1, .mock-result-header h1 {
-  font-size: clamp(22px, 3vw, 30px);
+  font-size: clamp(26px, 3.4vw, 40px);
   letter-spacing: -.025em;
 }
 .mock-intro p, .mock-ready > p, .mock-result-header p {
@@ -50,7 +50,7 @@
 .mock-panel, .mock-round, .mock-resume {
   min-width: 0;
   border: 1px solid var(--mock-border);
-  border-radius: 11px;
+  border-radius: var(--card-radius);
   background: var(--theme-surface);
 }
 .mock-round {
@@ -124,11 +124,11 @@
   font-weight: 650;
 }
 .mock-primary {
-  color: white;
-  background: #147567;
+  color: var(--action-ink);
+  background: var(--action-bg);
 }
 .mock-primary:hover:not(:disabled) {
-  background: light-dark(#0c594d, #12695d);
+  background: var(--action-hover);
 }
 .mock-secondary {
   background: var(--theme-surface);
@@ -237,8 +237,8 @@
   gap: 10px;
   padding: 13px 16px;
   border-radius: 9px;
-  background: var(--navy);
-  color: white;
+  background: var(--dark-sidebar);
+  color: var(--dark-heading);
 }
 .mock-exam-header h1 {
   font-size: clamp(16px, 2.2vw, 22px);
@@ -247,7 +247,7 @@
 .mock-exam-header time {
   display: block;
   margin-top: 4px;
-  color: #bacce0;
+  color: var(--dark-muted);
 }
 .mock-exam-header > div:last-child, .mock-clock {
   display: flex;
@@ -460,12 +460,12 @@
   display: flex;
   justify-content: space-between;
   padding: 11px 13px;
-  background: #25364d;
-  color: #d9e5f3;
+  background: var(--dark-sidebar);
+  color: var(--dark-heading);
   font-size: 12px;
 }
 .mock-editor > header span {
-  color: #bdcde0;
+  color: var(--dark-muted);
 }
 .mock-editor .code-editor {
   height: clamp(252px, 39vh, 450px);

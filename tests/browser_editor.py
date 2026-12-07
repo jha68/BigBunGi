@@ -1,6 +1,7 @@
 """Real keyboard, mouse selection and read-only solution regressions."""
 import asyncio
 import os
+from urllib.parse import urljoin
 
 from playwright.async_api import async_playwright
 
@@ -31,7 +32,8 @@ async def main():
             await context.route("https://cdn.jsdelivr.net/pyodide/**", bridge)
             page = await context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
-            await page.goto(os.environ.get("APP_URL", "http://127.0.0.1:4175/"), wait_until="networkidle")
+            base = os.environ.get("APP_URL", "http://127.0.0.1:4175/")
+            await page.goto(urljoin(base, "#t1-01"), wait_until="networkidle")
             await page.wait_for_function("!document.querySelector('[data-testid=run-code]').disabled", timeout=120000)
             return context, page
 
@@ -204,13 +206,13 @@ async def main():
         focused = await page.locator(".code-editor .cm-selectionBackground").first.evaluate(
             "e => ({background: getComputedStyle(e).backgroundColor, outline: getComputedStyle(e).boxShadow})"
         )
-        assert focused["background"] == "rgb(53, 111, 172)", focused
+        assert focused["background"] == "rgb(36, 97, 77)", focused
         assert focused["outline"] != "none", focused
         await page.screenshot(path="/tmp/bigbungi-code-selection.png", full_page=True)
         await page.get_by_role("button", name="코드 글자 크기 키우기").click()
         await page.wait_for_function("!document.querySelector('.code-editor .cm-editor').classList.contains('cm-focused')")
         blurred = await page.locator(".code-editor .cm-selectionBackground").first.evaluate("e => getComputedStyle(e).backgroundColor")
-        assert blurred == "rgb(60, 102, 153)", blurred
+        assert blurred == "rgb(37, 83, 68)", blurred
         print("PASS: mouse-drag selection stays clearly highlighted while focused and after blur.", flush=True)
 
         await page.get_by_role("button", name="해설 보기", exact=True).click()

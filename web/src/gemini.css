@@ -598,18 +598,20 @@
   height: 28px;
   width: 28px;
   border-radius: 5px;
-  background: light-dark(#9783c5, #6b52a1);
-  color: #fff;
+  background: var(--action-bg);
+  color: var(--action-ink);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 .gemini-input-wrap > button:disabled {
-  background: light-dark(#ddd5e8, var(--dark-purple-border));
+  background: light-dark(#ddd5e8, var(--dark-hover));
+  color: var(--theme-secondary);
   opacity: 1;
 }
 .gemini-input-wrap > button.gemini-stop {
   background: light-dark(#ba8f9a, #855168);
+  color: #fff;
 }
 .gemini-composer-note {
   display: flex;

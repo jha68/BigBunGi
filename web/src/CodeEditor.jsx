@@ -4,21 +4,31 @@ import {
   indentWithTab,
   temporarilySetTabFocusMode,
 } from "@codemirror/commands";
-import { indentUnit } from "@codemirror/language";
+import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { EditorState, Prec } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { python } from "@codemirror/lang-python";
-import { oneDark } from "@codemirror/theme-one-dark";
+import { oneDarkTheme } from "@codemirror/theme-one-dark";
+import { tags } from "@lezer/highlight";
 import {
   completeComposedBracket,
   pythonBracketConfig,
 } from "./bracket-completion.js";
 
+const pythonHighlighting = syntaxHighlighting(HighlightStyle.define([
+  { tag: [tags.keyword, tags.operatorKeyword], color: "#ccbaf0" },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "#4ade80" },
+  { tag: [tags.number, tags.bool, tags.atom, tags.escape], color: "#edc487" },
+  { tag: [tags.function(tags.variableName), tags.className, tags.typeName], color: "#9fc9ec" },
+  { tag: [tags.comment, tags.meta], color: "#92929b" },
+  { tag: [tags.operator, tags.punctuation], color: "#b8b8c0" },
+]));
+
 export default function CodeEditor({
   value,
   onChange,
   onRun,
-  fontSize = 13,
+  fontSize = 14,
   readOnly = false,
   label,
 }) {
@@ -65,7 +75,8 @@ export default function CodeEditor({
         basicSetup,
         python(),
         pythonBracketConfig,
-        oneDark,
+        oneDarkTheme,
+        pythonHighlighting,
         EditorView.domEventHandlers({
           compositionstart(_event, editor) {
             composition = editor.state;

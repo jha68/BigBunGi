@@ -84,28 +84,26 @@ export default function HomeScreen({
         </>
       ) : (
         <>
-          <div className="home-intro">
-            <span>BIG DATA, BIG STEP</span>
-            <h1>오늘은 무엇을 연습할까요?</h1>
-            <p>유형별로 문제를 풀고, 쌓인 학습 기록을 AI와 함께 복습하세요.</p>
-          </div>
-          <div className="home-records">
-            <span>
-              완료한 문제{" "}
-              <strong>
-                {solved} / {catalog.length}
-              </strong>
-            </span>
-            <span>
-              작성한 노트{" "}
-              <strong>
-                {noteCount}
-              </strong>
-            </span>
-            <span>
-              <Highlighter size={14} /> 강조한 내용{" "}
-              <strong>{highlightCount}</strong>
-            </span>
+          <div className="home-overview">
+            <div className="home-intro">
+              <span>빅데이터분석기사 실기</span>
+              <h1>오늘은 무엇을 연습할까요?</h1>
+              <p>유형별로 문제를 풀고, 쌓인 학습 기록을 AI와 함께 복습하세요.</p>
+            </div>
+            <dl className="home-records" aria-label="학습 기록">
+              <div>
+                <dt>완료한 문제</dt>
+                <dd>{solved} <span>/ {catalog.length}</span></dd>
+              </div>
+              <div>
+                <dt>작성한 노트</dt>
+                <dd>{noteCount}</dd>
+              </div>
+              <div>
+                <dt><Highlighter size={13} /> 강조한 내용</dt>
+                <dd>{highlightCount}</dd>
+              </div>
+            </dl>
           </div>
           <div className="home-types">
             {TYPES.map(({ type, title, icon: Icon, description }) => {
@@ -131,28 +129,30 @@ export default function HomeScreen({
               );
             })}
           </div>
-          <button className="home-mock-card" onClick={onMockExam}>
-            <ClipboardList size={29} />
-            <div>
-              <h2>모의시험 연습하기</h2>
-              <p>회차별 기출 복원 문제를 180분 동안 풀고 한꺼번에 제출하세요.</p>
-            </div>
-            <ArrowRight size={21} />
-          </button>
-          <button className="home-ai-card" onClick={() => onModeChange("ai")}>
-            <Sparkles size={29} />
-            <div>
-              <h2>AI 질문하기</h2>
-              <p>
-                AI에게 질문했던 문제를 찾고, 전체 노트와 형광펜 내용을 모아
-                복습하세요.
-              </p>
-              <small>
-                {managed ? "참고할 유형, 문제 조건, 학습 자료를 선택할 수 있습니다." : "문제별 AI와 같은 키·모델을 사용하고 대화는 별도로 저장합니다."}
-              </small>
-            </div>
-            <ArrowRight size={21} />
-          </button>
+          <div className="home-tools">
+            <button className="home-mock-card" onClick={onMockExam}>
+              <ClipboardList size={24} />
+              <div>
+                <h2>모의시험 연습하기</h2>
+                <p>회차별 기출 복원 문제를 180분 동안 풀고 한꺼번에 제출하세요.</p>
+              </div>
+              <ArrowRight size={18} />
+            </button>
+            <button className="home-ai-card" onClick={() => onModeChange("ai")}>
+              <Sparkles size={24} />
+              <div>
+                <h2>AI 질문하기</h2>
+                <p>
+                  AI에게 질문했던 문제를 찾고, 전체 노트와 형광펜 내용을 모아
+                  복습하세요.
+                </p>
+                <small>
+                  {managed ? "참고할 유형, 문제 조건, 학습 자료를 선택할 수 있습니다." : "문제별 AI와 같은 키·모델을 사용하고 대화는 별도로 저장합니다."}
+                </small>
+              </div>
+              <ArrowRight size={18} />
+            </button>
+          </div>
         </>
       )}
     </section>

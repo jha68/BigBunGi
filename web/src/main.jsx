@@ -55,6 +55,7 @@ import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./Servic
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
 import { createPythonRunner } from "./python-runner.js";
 import { createPracticeWriter } from "./practice-storage.js";
+import "@fontsource-variable/inter";
 import "./styles.css";
 
 const BASE = import.meta.env.BASE_URL;
@@ -217,7 +218,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     [results, setResults] = useState({});
   const [grades, setGrades] = useState({}),
     [grading, setGrading] = useState(false),
-    [fontSize, setFontSize] = useState(13);
+    [fontSize, setFontSize] = useState(14);
   const [search, setSearch] = useState(""),
     [reviewOnly, setReviewOnly] = useState(false),
     [navOpen, setNavOpen] = useState(false),

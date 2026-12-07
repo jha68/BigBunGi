@@ -53,9 +53,13 @@
   cursor: pointer;
 }
 .sync-card button.primary {
-  background: #296794;
-  color: white;
-  border-color: #296794;
+  background: var(--action-bg);
+  color: var(--action-ink);
+  border-color: var(--action-bg);
+  font-weight: 700;
+}
+.sync-card button.primary:hover:not(:disabled) {
+  background: var(--action-hover);
 }
 .sync-card button:disabled {
   opacity: 0.6;

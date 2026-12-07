@@ -3,21 +3,16 @@ import { Moon, Sun } from "lucide-react";
 import "./theme.css";
 
 const storageKey = "bigbungi.theme";
-const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 const root = document.documentElement;
 
 function isDark() {
-  return root.dataset.theme ? root.dataset.theme === "dark" : systemTheme.matches;
+  return root.dataset.theme !== "light";
 }
 
 export default function ThemeToggle() {
   const [dark, setDark] = useState(isDark);
 
   useEffect(() => {
-    function updateFromSystem() {
-      setDark(isDark());
-    }
-
     function updateFromStorage(event) {
       if (event.storageArea !== window.localStorage) return;
       if (event.key !== storageKey && event.key !== null) return;
@@ -27,11 +22,8 @@ export default function ThemeToggle() {
       setDark(isDark());
     }
 
-    systemTheme.addEventListener("change", updateFromSystem);
     window.addEventListener("storage", updateFromStorage);
-    updateFromSystem();
     return () => {
-      systemTheme.removeEventListener("change", updateFromSystem);
       window.removeEventListener("storage", updateFromStorage);
     };
   }, []);

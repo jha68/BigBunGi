@@ -52,6 +52,10 @@
 .saas-ad small {
   color: light-dark(#64748b, var(--dark-muted));
 }
+.saas-ad small,
+.saas-ad button {
+  flex-shrink: 0;
+}
 .saas-plans {
   width: min(760px, calc(100vw - 32px));
   max-height: 85vh;
@@ -76,7 +80,7 @@
 .saas-products article {
   padding: 18px;
   border: 1px solid light-dark(#cfdaec, var(--dark-border));
-  border-radius: 12px;
+  border-radius: var(--card-radius);
   background: light-dark(#f8fafc, var(--dark-raised));
 }
 .saas-plans button {

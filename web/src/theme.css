@@ -1,25 +1,36 @@
 :root {
-  color-scheme: light dark;
-  --theme-surface: light-dark(#fff, #172235);
-  --dark-page: #101827;
-  --dark-sidebar: #0c1422;
-  --dark-inset: #141e2f;
-  --dark-raised: #1f2d42;
-  --dark-hover: #26384f;
-  --dark-border: #2f4058;
-  --dark-control-border: #516580;
-  --dark-heading: #edf3fb;
-  --dark-text: #c9d7e8;
-  --dark-muted: #a3b4ca;
-  --dark-teal: #83ddc9;
-  --dark-teal-surface: #173b39;
-  --dark-teal-border: #376b65;
-  --dark-blue: #a3d1f6;
-  --dark-blue-surface: #1d344d;
-  --dark-blue-border: #3d5f81;
-  --dark-purple: #cfb9f2;
-  --dark-purple-surface: #2b2845;
-  --dark-purple-border: #53456f;
+  color-scheme: dark;
+  --brand-green: #00d992;
+  --accent: light-dark(#087452, var(--brand-green));
+  --action-bg: var(--brand-green);
+  --action-hover: #4ade80;
+  --action-ink: #0a0a0a;
+  --theme-surface: light-dark(#fafbf9, #141414);
+  --theme-border: light-dark(#dce1dd, #262626);
+  --theme-heading: light-dark(#17211c, #fafafa);
+  --theme-text: light-dark(#202823, #fafafa);
+  --theme-secondary: light-dark(#56615a, #a1a1aa);
+  --font-mono: "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --card-radius: 8px;
+  --dark-page: #0a0a0a;
+  --dark-sidebar: #0e0e0e;
+  --dark-inset: #101010;
+  --dark-raised: #1b1b1b;
+  --dark-hover: #222;
+  --dark-border: #262626;
+  --dark-control-border: #515156;
+  --dark-heading: #fafafa;
+  --dark-text: #fafafa;
+  --dark-muted: #a1a1aa;
+  --dark-teal: var(--brand-green);
+  --dark-teal-surface: #12251d;
+  --dark-teal-border: #28533f;
+  --dark-blue: #b2bfce;
+  --dark-blue-surface: #181b20;
+  --dark-blue-border: #343b45;
+  --dark-purple: #cabdcf;
+  --dark-purple-surface: #1f1b22;
+  --dark-purple-border: #3f3847;
   --dark-amber: #f1cb88;
   --dark-amber-surface: #3a2e21;
   --dark-amber-border: #6e5435;
@@ -27,7 +38,7 @@
   --dark-red-surface: #3a2530;
   --dark-red-border: #70444d;
   --dark-shadow: #0003;
-  --dark-scrim: #060c17b8;
+  --dark-scrim: #000b;
 }
 
 :root[data-theme="light"] {
@@ -45,14 +56,15 @@
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid light-dark(#e1e7ef, var(--dark-border));
-  border-radius: 7px;
+  border: 1px solid var(--theme-border);
+  border-radius: var(--card-radius);
   background: var(--theme-surface);
-  color: light-dark(#52677f, var(--dark-amber));
+  color: var(--theme-secondary);
 }
 
 .theme-toggle:hover {
-  background: light-dark(#edf3f8, var(--dark-hover));
+  background: light-dark(#eef1ed, var(--dark-hover));
+  color: var(--theme-heading);
 }
 
 .sync-screen > .theme-toggle {
