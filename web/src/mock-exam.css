@@ -4,7 +4,7 @@
   --mock-green: var(--accent);
   --mock-pale: var(--accent-surface);
   --mock-border: var(--theme-border);
-  width: min(100%, 1310px);
+  width: min(100%, 1200px);
   margin: 0 auto;
   padding: 34px clamp(18px, 3vw, 38px) 44px;
 }
@@ -58,8 +58,9 @@
 .mock-round {
   display: flex;
   flex-direction: column;
-  padding: 17px;
-  gap: 9px;
+  padding: clamp(16px, 2vw, 22px);
+  gap: 10px;
+  box-shadow: var(--card-shadow);
 }
 .mock-round > header {
   display: flex;
@@ -69,15 +70,18 @@
   gap: 5px 10px;
 }
 .mock-round h2 {
-  font-size: 19px;
+  font-size: 24px;
+  font-weight: 550;
+  letter-spacing: -.04em;
 }
 .mock-round time, .mock-ready time, .mock-result-header time, .mock-exam-header time {
   color: var(--mock-muted);
   font-size: 12px;
 }
 .mock-round > p {
-  color: var(--text-highlighted);
-  font-size: 13px;
+  color: var(--text-default);
+  font-size: .875rem;
+  word-break: keep-all;
 }
 .mock-round-format {
   color: var(--mock-muted);
@@ -111,15 +115,17 @@
 }
 .mock-round-actions {
   margin-top: auto;
-  padding-top: 7px;
+  padding-top: 12px;
+  border-top: 1px solid var(--mock-border);
+  justify-content: flex-end;
 }
 .mock-primary, .mock-secondary, .mock-back, .mock-flag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 37px;
-  padding: 7px 11px;
+  min-height: var(--control-size);
+  padding: 7px 12px;
   border: 1px solid transparent;
   border-radius: 6px;
   font-size: 13px;
@@ -135,7 +141,7 @@
 .mock-secondary {
   background: var(--theme-surface);
   border-color: var(--control-border);
-  color: var(--info);
+  color: var(--text-default);
 }
 .mock-secondary:hover:not(:disabled), .mock-back:hover, .mock-flag:hover {
   background: var(--theme-raised);
@@ -237,8 +243,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 13px 16px;
-  border-radius: 9px;
+  padding: 12px 16px;
+  border: 1px solid var(--mock-border);
+  border-radius: 12px;
   background: var(--theme-sidebar);
   color: var(--text-highlighted);
 }
@@ -286,12 +293,13 @@
 }
 .mock-number {
   position: relative;
+  font-family: var(--font-mono);
   min-width: 33px;
   min-height: 34px;
   border: 1px solid var(--control-border);
   border-radius: 5px;
   background: var(--theme-surface);
-  color: var(--info);
+  color: var(--text-default);
   font-variant-numeric: tabular-nums;
 }
 .mock-number.is-complete {
@@ -440,7 +448,7 @@
 }
 .mock-answer-fields input, .mock-memo textarea {
   width: 100%;
-  min-height: 38px;
+  min-height: var(--control-size);
   border: 1px solid var(--control-border);
   border-radius: 6px;
   padding: 7px 9px;
@@ -543,10 +551,11 @@
   margin-bottom: 12px;
 }
 .mock-score {
-  padding: 9px 13px;
-  border-radius: 7px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  font-family: var(--font-mono);
   background: var(--theme-raised);
-  color: var(--info);
+  color: var(--text-default);
   font-variant-numeric: tabular-nums;
 }
 .mock-score.passed {
@@ -660,9 +669,6 @@
 .mock-review-code .reference-code {
   margin: 0;
 }
-.mock-review-code .cm-gutters {
-  padding-block: 0;
-}
 .mock-retry-toggle {
   min-height: 32px;
   padding: 4px 8px;
@@ -758,4 +764,18 @@
   .mock-review-heading .retry-mark span {
     display: none;
   }
+}
+
+.mock-round time, .mock-ready time, .mock-clock strong { font-family: var(--font-mono); }
+.mock-round-actions button, .mock-back, .mock-primary, .mock-secondary { border-radius: var(--button-radius); }
+.mock-completion { min-width: 100px; margin-left: auto; color: var(--text-muted); }
+.mock-completion small { display: block; margin-bottom: 4px; font: var(--font-caption)/1.5 var(--font-mono); }
+.mock-completion b { color: var(--text-highlighted); }
+.mock-ready-rules li + li { margin-top: 6px; }
+.mock-score small { font-family: var(--font-sans); }
+.mock-number:focus-visible { z-index: 1; }
+@media (pointer: coarse) {
+  .mock-number { min-width: 42px; min-height: 42px; }
+  .mock-sources summary, .mock-memo summary { min-height: 36px; }
+  .mock-answer-fields input { font-size: 16px; }
 }

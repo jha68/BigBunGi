@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import Brand from "./Brand.jsx";
+import Dialog from "./Dialog.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 import { accountApi } from "./saas-client.js";
 import { POLICY_VERSION, SERVICE_CONTACT } from "../../shared/service-policy.mjs";
@@ -12,6 +14,24 @@ const documents = {
   "/privacy": { title: "개인정보 처리방침", Content: Privacy },
   "/support": { title: "문의·오류 신고", Content: Support },
 };
+
+export function LoginLink({ className, children }) {
+  const [failed, setFailed] = useState(false);
+  async function navigate(event) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    try {
+      await guestJournal.flush();
+      location.assign("/start");
+    } catch {
+      setFailed(true);
+    }
+  }
+  return <>
+    <a href="/start" className={className} onClick={navigate}>{children}</a>
+    {failed && <span role="alert" className="service-error">학습 기록 저장을 확인하지 못했습니다. 다시 시도해 주세요.</span>}
+  </>;
+}
 
 export function ServiceLink({ href, children }) {
   const open = useContext(ServiceDialogContext);
@@ -61,55 +81,26 @@ export function ServiceDialogs({ children }) {
 }
 
 function ServiceDialog({ path, onClose }) {
-  const dialog = useRef(null), title = useRef(null), body = useRef(null);
-  const pressedBackdrop = useRef(false);
+  const title = useRef(null), body = useRef(null);
   const { title: heading, Content } = documents[path];
-
-  useEffect(() => {
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
-  }, []);
 
   useEffect(() => {
     body.current.scrollTop = 0;
     title.current.focus();
   }, [path]);
 
-  function close() {
-    dialog.current.close();
-    onClose();
-  }
-
-  function isBackdrop(event) {
-    if (event.target !== event.currentTarget) return false;
-    const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
-    return event.clientX < left || event.clientX >= right ||
-      event.clientY < top || event.clientY >= bottom;
-  }
-
   return (
-    <dialog
-      ref={dialog}
-      className="service-dialog"
-      aria-labelledby="service-dialog-title"
-      onCancel={(event) => { event.preventDefault(); close(); }}
-      onPointerDown={(event) => { pressedBackdrop.current = isBackdrop(event); }}
-      onClick={(event) => {
-        if (pressedBackdrop.current && isBackdrop(event)) close();
-        pressedBackdrop.current = false;
-      }}
-    >
-      <header>
+    <Dialog className="service-dialog" aria-labelledby="service-dialog-title" onDismiss={onClose}>
+      <header className="dialog-heading">
         <h1 id="service-dialog-title" ref={title} tabIndex={-1}>{heading}</h1>
-        <button className="service-dialog-close" type="button" aria-label="닫기" onClick={close}>
+        <button className="dialog-close" type="button" aria-label="닫기" onClick={onClose}>
           <X size={20} aria-hidden="true" />
         </button>
       </header>
-      <div className="service-dialog-body" ref={body}>
+      <div className="dialog-body service-dialog-body" ref={body}>
         <Content />
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -158,7 +149,7 @@ function Signup() {
 }
 
 function Terms() {
-  return <><p>시행일·버전: {POLICY_VERSION}</p>
+  return <><p className="policy-date">시행일·버전: {POLICY_VERSION}</p>
     <h2>무료 베타 이용</h2><p>빅분기는 빅데이터분석기사 실기 학습을 위한 문제·모의시험·브라우저 Python 실행·채점·수동 노트를 무료로 제공합니다. AI 질문과 복습 노트 생성이 정상 완료되면 가입 시 제공한 AI 횟수에서 각각 1회를 사용합니다. 결제는 준비 중입니다.</p>
     <h2>계정과 기록</h2><p>계정 기능은 만 14세 이상에게 제공합니다. Google 계정 접근 권한은 이용자가 관리합니다. 비회원 기록은 사용하는 브라우저에, 로그인한 학습 기록은 계정별로 보관됩니다. 브라우저 데이터 삭제 시 비회원 기록은 사라질 수 있습니다.</p>
     <h2>학습 자료의 범위</h2><p>이 서비스는 공식 시험 주관기관의 서비스가 아닙니다. 문제·데이터·연습 채점은 학습용이며 실제 시험 문제·채점 결과·합격을 보장하지 않습니다. 문제 오류는 문제 번호와 함께 신고해 주세요.</p>
@@ -167,20 +158,31 @@ function Terms() {
   </>;
 }
 
+const privacyRecords = [
+  ["Google 계정 식별자, 이메일, 이름", "계정 생성·인증·계정 구분", "회원 탈퇴 시까지"],
+  ["코드, 답안, 노트·강조, 채점·모의시험 결과, 저장된 AI 대화·응답", "계정별 학습 기록 보관·복원", "회원 탈퇴 시까지. 개별 기록을 수정·삭제할 수 있습니다."],
+  ["약관 버전, 개인정보 안내 버전, 동의 시각", "가입 의사와 적용 문서 확인", "회원 탈퇴 시까지"],
+  ["AI 응답 유실 복구용 답변 사본", "중복 생성·차감 없이 답변 복구", "24시간 동안 재조회 가능. 만료 후 15분 주기 작업으로 본문 삭제. 대화를 지우면 즉시 삭제"],
+  ["AI 요청 번호·처리 상태·차감 여부, 비회원 가져오기 처리 번호", "중복 처리 방지·저장 결과 확인", "회원 탈퇴 시까지. 답변·비회원 기록 본문은 이 처리 내역에 보관하지 않음"],
+  ["로그인 세션, 임시 로그인 요청", "로그인 유지·요청 검증", "세션 최대 30일, 임시 요청 최대 10분. 로그아웃·탈퇴 시 세션 종료"],
+  ["탈퇴한 계정의 내부 식별자와 삭제 시각", "백업 복구 시 삭제 내역 재적용", "30일"],
+  ["문의 발신 이메일, 문의 내용과 이용자가 보낸 첨부 자료", "문의 답변·오류 확인·권리 요청 처리", "문의 처리 완료 후 지체 없이 삭제. 법령상 별도 보관이 필요하면 사유·기간 안내"],
+];
+
 function Privacy() {
-  return <><p>시행일·버전: {POLICY_VERSION} · 대상: bigbungi.com 무료 베타</p>
+  return <><p className="policy-date">시행일·버전: {POLICY_VERSION} · 대상: bigbungi.com 무료 베타</p>
     <p>{operator}는 아래와 같이 개인정보를 처리합니다. 개인정보 관련 문의·권리 행사는 <ServiceLink href="/support">문의하기</ServiceLink>를 이용해 주세요.</p>
     <h2>처리 항목·목적·보유 기간</h2>
-    <div className="service-table"><table><thead><tr><th>항목</th><th>목적</th><th>보유 기간</th></tr></thead><tbody>
-      <tr><td>Google 계정 식별자, 이메일, 이름</td><td>계정 생성·인증·계정 구분</td><td>회원 탈퇴 시까지</td></tr>
-      <tr><td>코드, 답안, 노트·강조, 채점·모의시험 결과, 저장된 AI 대화·응답</td><td>계정별 학습 기록 보관·복원</td><td>회원 탈퇴 시까지. 개별 기록을 수정·삭제할 수 있습니다.</td></tr>
-      <tr><td>약관 버전, 개인정보 안내 버전, 동의 시각</td><td>가입 의사와 적용 문서 확인</td><td>회원 탈퇴 시까지</td></tr>
-      <tr><td>AI 응답 유실 복구용 답변 사본</td><td>중복 생성·차감 없이 답변 복구</td><td>24시간 동안 재조회 가능. 만료 후 15분 주기 작업으로 본문 삭제. 대화를 지우면 즉시 삭제</td></tr>
-      <tr><td>AI 요청 번호·처리 상태·차감 여부, 비회원 가져오기 처리 번호</td><td>중복 처리 방지·저장 결과 확인</td><td>회원 탈퇴 시까지. 답변·비회원 기록 본문은 이 처리 내역에 보관하지 않음</td></tr>
-      <tr><td>로그인 세션, 임시 로그인 요청</td><td>로그인 유지·요청 검증</td><td>세션 최대 30일, 임시 요청 최대 10분. 로그아웃·탈퇴 시 세션 종료</td></tr>
-      <tr><td>탈퇴한 계정의 내부 식별자와 삭제 시각</td><td>백업 복구 시 삭제 내역 재적용</td><td>30일</td></tr>
-      <tr><td>문의 발신 이메일, 문의 내용과 이용자가 보낸 첨부 자료</td><td>문의 답변·오류 확인·권리 요청 처리</td><td>문의 처리 완료 후 지체 없이 삭제. 법령상 별도 보관이 필요하면 사유·기간 안내</td></tr>
-    </tbody></table></div>
+    <div className="service-table"><table aria-label="처리 항목·목적·보유 기간">
+      <thead><tr><th scope="col">항목</th><th scope="col">목적</th><th scope="col">보유 기간</th></tr></thead>
+      <tbody>{privacyRecords.map(([item, purpose, retention]) =>
+        <tr key={item}>
+          <th scope="row">{item}</th>
+          <td><span className="policy-field" aria-hidden="true">목적</span>{purpose}</td>
+          <td><span className="policy-field" aria-hidden="true">보유 기간</span>{retention}</td>
+        </tr>
+      )}</tbody>
+    </table></div>
     <p>계정과 학습 기록은 서비스 계약의 체결·이행을 위해 처리합니다. 선택적 마케팅 정보를 수집하지 않습니다. 문의 이메일에는 답변받을 주소와 해결에 필요한 최소한의 내용만 적어주세요. 비밀번호·API 키·주민등록번호·결제정보는 보내지 마세요.</p>
     <h2>브라우저 저장과 쿠키</h2><p>코드·답안·노트·모의시험 기록을 브라우저 저장소에도 보관합니다. 로그인 상태 유지와 Google 로그인 요청 검증에 필요한 쿠키를 사용합니다. 현재 무료 베타에는 외부 광고·분석 추적 스크립트를 연결하지 않습니다. 쿠키를 차단하면 계정 기능을 사용하기 어려울 수 있습니다.</p>
     <h2>서비스 제공업체와 국외 처리</h2>
@@ -200,13 +202,26 @@ function Privacy() {
 
 function Support() {
   const [category, setCategory] = useState("접속·저장 오류"), [problem, setProblem] = useState("");
-  const [description, setDescription] = useState(""), [draft, setDraft] = useState(null), [copied, setCopied] = useState(false);
+  const [description, setDescription] = useState(""), [draft, setDraft] = useState(null), [copyStatus, setCopyStatus] = useState("");
+  const draftHeading = useRef(null), draftText = useRef(null);
+  useEffect(() => {
+    if (draft) draftHeading.current?.focus();
+  }, [draft]);
+  async function copyDraft() {
+    try {
+      await navigator.clipboard.writeText(draftText.current.value);
+      setCopyStatus("복사했습니다.");
+    } catch {
+      draftText.current.select();
+      setCopyStatus("선택된 내용을 직접 복사해 주세요.");
+    }
+  }
   const subject = `[빅분기 문의] ${category}${problem.trim() ? " · " + problem.trim() : ""}`;
   return <><p>로그인하지 않아도 문의할 수 있습니다. {operator}에게 필요한 내용을 이메일로 보내주세요.</p>
     {SERVICE_CONTACT.email ? <p>문의 주소: <a href={`mailto:${SERVICE_CONTACT.email}`}>{SERVICE_CONTACT.email}</a></p> : <p role="status">문의 이메일을 연결하는 중입니다.</p>}
     <p>비밀번호·인증번호·API 키·개인정보가 보이는 화면은 보내지 마세요. 계정·삭제 문의는 가능하면 가입에 사용한 이메일로 보내주세요.</p>
-    <form className="service-form" onSubmit={event => {
-      event.preventDefault(); setCopied(false);
+    <form className="service-form" onChange={() => { setDraft(null); setCopyStatus(""); }} onSubmit={event => {
+      event.preventDefault();
       setDraft({ subject, body: `문의 유형: ${category}\n문제 번호: ${problem.trim() || "해당 없음"}\n\n${description.trim()}\n\n발생 시각·기기·브라우저(선택):\n` });
     }}>
       <label><span id="support-category-label">문의 유형</span><select aria-labelledby="support-category-label" value={category} onChange={e => setCategory(e.target.value)}><option>접속·저장 오류</option><option>문제·정답 오류</option><option>계정·개인정보·탈퇴</option><option>기타 의견</option></select></label>
@@ -215,10 +230,10 @@ function Support() {
       <button className="service-primary" type="submit">이메일 초안 만들기</button>
     </form>
     {draft && <section className="service-notice" aria-label="문의 이메일 초안">
-      <h2>메일 앱에서 전송을 완료해 주세요</h2><p role="status">초안이 준비되었습니다. 아직 운영자에게 전송되지는 않았습니다.</p>
-      <textarea aria-label="복사할 문의 내용" value={draft.body} readOnly rows={8} />
+      <h2 ref={draftHeading} tabIndex={-1}>메일 앱에서 전송을 완료해 주세요</h2><p role="status">초안이 준비되었습니다. 아직 운영자에게 전송되지는 않았습니다.</p>
+      <textarea ref={draftText} aria-label="복사할 문의 내용" value={draft.subject + "\n\n" + draft.body} readOnly rows={8} />
       <div className="service-actions">{SERVICE_CONTACT.email && <a className="service-primary" href={`mailto:${SERVICE_CONTACT.email}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`}>메일 앱에서 보내기</a>}
-        <button onClick={async () => { try { await navigator.clipboard.writeText(draft.subject + "\n\n" + draft.body); setCopied(true); } catch { setCopied(false); } }}>{copied ? "복사됨" : "문의 내용 복사"}</button></div>
+        <button onClick={copyDraft}>문의 내용 복사</button><span role="status">{copyStatus}</span></div>
       <p>메일 앱이 열리지 않으면 표시된 주소와 내용을 복사해 사용 중인 이메일에서 보내주세요. 답변은 보내신 이메일로 안내합니다.</p>
     </section>}
   </>;
@@ -240,7 +255,7 @@ function AccountDeleted() {
 
 export default function ServicePage({ path }) {
   const Content = { "/start": Signup, "/auth/error": AuthError, "/account/deleted": AccountDeleted }[path];
-  return <main className="service-page"><header><a href="/" className="service-brand">빅분기.</a><ThemeToggle /></header>
+  return <main className="service-page"><header><Brand /><ThemeToggle /></header>
     {Content && <article><Content /></article>}<footer><ServiceLinks /><a href="/">학습 홈으로</a></footer>
   </main>;
 }

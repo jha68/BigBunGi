@@ -35,6 +35,10 @@ async def main():
             base = os.environ.get("APP_URL", "http://127.0.0.1:4175/")
             await page.goto(urljoin(base, "#t1-01"), wait_until="networkidle")
             await page.wait_for_function("!document.querySelector('[data-testid=run-code]').disabled", timeout=120000)
+            editor = page.locator(".code-editor .cm-editor")
+            first_line = await editor.locator(".cm-content > .cm-line").first.bounding_box()
+            first_number = await editor.locator(".cm-lineNumbers").get_by_text("1", exact=True).bounding_box()
+            assert abs(first_line["y"] - first_number["y"]) < 1, "Line numbers must align with editor text"
             return context, page
 
         async def replace_code(page, source):

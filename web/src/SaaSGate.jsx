@@ -6,6 +6,9 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { X } from "lucide-react";
+import Brand from "./Brand.jsx";
+import Dialog from "./Dialog.jsx";
 import { flushSync } from "react-dom";
 import {
   accountApi,
@@ -14,7 +17,7 @@ import {
   createServerAI,
 } from "./saas-client.js";
 import { normalizeState, sameState, rebaseLearningState } from "./learning-state.js";
-import { ServiceLink, ServiceLinks } from "./ServicePages.jsx";
+import { LoginLink, ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import "./saas.css";
 import { guestJournal, guestSnapshot, guestCandidates, guestReviewKey, GUEST_REVIEW_STORAGE } from "./guest-journal.js";
 import { learningDiff } from "../../shared/learning-patch.mjs";
@@ -384,13 +387,10 @@ export default function SaaSGate({ children }) {
       setBusy(false);
     }
   }
-  async function beginLogin() {
-    await guestJournal.flush();
-    location.assign("/start");
-  }
   if (!identity)
     return (
       <main className="saas-loading">
+        <Brand />
         <h1>빅분기 연습실</h1>
         {connection.status === "failed" ? (
           <p role="alert">{connection.error}</p>
@@ -429,7 +429,6 @@ export default function SaaSGate({ children }) {
     openPlans: () => setPlans(true),
     logout,
     busy,
-    beginLogin,
     openAccount: () => { setError(""); setDialogKind("account"); },
     status,
     error,
@@ -449,33 +448,37 @@ export default function SaaSGate({ children }) {
 }
 
 function AccountDialog({ kind, user, busy, error, unsaved, onClose, onBackup, onReload, onLogout, onDelete }) {
-  const dialog = useRef(null), [email, setEmail] = useState("");
-  useEffect(() => { dialog.current.showModal(); }, []);
-  return <dialog className="account-dialog" ref={dialog} aria-labelledby="account-dialog-title" onCancel={event => { if (busy) event.preventDefault(); else onClose(); }}>
-    <h2 id="account-dialog-title">{kind === "account" ? "계정 관리·탈퇴" : kind === "conflict" ? "저장된 기록이 서로 다릅니다" : "저장하지 못한 기록이 있습니다"}</h2>
-    {kind === "account" ? <>
-      <p>현재 계정: <strong>{user.email}</strong></p>
-      <p>탈퇴하면 코드·답안·노트·학습 결과·AI 대화와 응답·가입 사용권이 삭제되고, 모든 기기의 로그인이 종료됩니다. 이 작업은 되돌릴 수 없습니다.</p>
-      <p>비회원 기록은 유지됩니다. 결제 요청·구독 기록이 있다면 <ServiceLink href="/support">문의하기</ServiceLink>를 통해 처리합니다.</p>
-      <p><ServiceLink href="/privacy">삭제 범위와 복구용 사본 보관 안내</ServiceLink></p>
-      <p>백업 범위: 현재 학습 기록·진행 중인 모의시험·이 화면에서 불러온 AI 대화.</p>
-      <button disabled={busy} onClick={onBackup}>현재 기록 백업</button>
-      <form className="service-form" onSubmit={event => { event.preventDefault(); onDelete(email); }}>
-        <label>탈퇴하려면 현재 계정의 이메일을 입력하세요<input type="email" autoComplete="off" value={email} onChange={e => setEmail(e.target.value)} required disabled={busy} /></label>
-        <button className="account-danger" disabled={busy || email !== user.email}>{busy ? "처리 중…" : "계정과 학습 기록 삭제"}</button>
-      </form>
-    </> : <>
-      <p>{kind === "conflict" ? "다른 탭이나 기기에서 서버 기록이 바뀌었습니다. 먼저 현재 내용을 백업할 수 있습니다. 서버 기록을 불러오면 이 화면에서 저장하지 못한 변경 내용은 교체됩니다." : "일부 변경 내용의 서버 저장을 확인하지 못했거나, 진행 중인 모의시험이 이 브라우저에 남아 있습니다. 로그아웃하면 이 브라우저의 계정 기록이 제거됩니다. 먼저 백업하거나 닫기를 눌러 학습을 계속할 수 있습니다."}</p>
-      {unsaved.length > 0 && <details open className="account-unsaved"><summary>서버에 저장되지 않은 항목 {unsaved.length}개</summary><ul>{unsaved.map(item => <li key={item}>{item}</li>)}</ul></details>}
-      <p>백업 파일에는 현재 학습 기록·진행 중인 모의시험과 이 화면에서 불러온 AI 대화가 포함됩니다. 연결 설정의 API 키는 포함하지 않습니다.</p>
-      <div className="service-actions"><button onClick={onBackup} disabled={busy}>현재 기록 백업</button>
-        {kind === "conflict" && <button onClick={onReload} disabled={busy}>미저장 변경을 버리고 서버 기록 불러오기</button>}
-        <button className="account-danger" onClick={onLogout} disabled={busy}>{busy ? "로그아웃 중…" : "미저장 변경을 버리고 로그아웃"}</button>
-      </div>
-    </>}
-    {error && <p className="service-error" role="alert">{error}</p>}
-    <div className="service-actions"><button onClick={onClose} disabled={busy}>닫기</button><ServiceLink href="/support">문의하기</ServiceLink></div>
-  </dialog>;
+  const [email, setEmail] = useState("");
+  return <Dialog className="account-dialog" aria-labelledby="account-dialog-title" onDismiss={busy ? undefined : onClose}>
+    <header className="dialog-heading">
+      <h2 id="account-dialog-title">{kind === "account" ? "계정 관리·탈퇴" : kind === "conflict" ? "저장된 기록이 서로 다릅니다" : "저장하지 못한 기록이 있습니다"}</h2>
+      <button type="button" className="dialog-close" aria-label="닫기" disabled={busy} onClick={onClose}><X size={19} /></button>
+    </header>
+    <div className="dialog-body">
+      {kind === "account" ? <>
+        <p>현재 계정: <strong>{user.email}</strong></p>
+        <p>탈퇴하면 코드·답안·노트·학습 결과·AI 대화와 응답·가입 사용권이 삭제되고, 모든 기기의 로그인이 종료됩니다. 이 작업은 되돌릴 수 없습니다.</p>
+        <p>비회원 기록은 유지됩니다. 결제 요청·구독 기록이 있다면 <ServiceLink href="/support">문의하기</ServiceLink>를 통해 처리합니다.</p>
+        <p><ServiceLink href="/privacy">삭제 범위와 복구용 사본 보관 안내</ServiceLink></p>
+        <p>백업 범위: 현재 학습 기록·진행 중인 모의시험·이 화면에서 불러온 AI 대화.</p>
+        <button disabled={busy} onClick={onBackup}>현재 기록 백업</button>
+        <form className="service-form" onSubmit={event => { event.preventDefault(); onDelete(email); }}>
+          <label>탈퇴하려면 현재 계정의 이메일을 입력하세요<input type="email" autoComplete="off" value={email} onChange={e => setEmail(e.target.value)} required disabled={busy} /></label>
+          <button className="account-danger" disabled={busy || email !== user.email}>{busy ? "처리 중…" : "계정과 학습 기록 삭제"}</button>
+        </form>
+      </> : <>
+        <p>{kind === "conflict" ? "다른 탭이나 기기에서 서버 기록이 바뀌었습니다. 먼저 현재 내용을 백업할 수 있습니다. 서버 기록을 불러오면 이 화면에서 저장하지 못한 변경 내용은 교체됩니다." : "일부 변경 내용의 서버 저장을 확인하지 못했거나, 진행 중인 모의시험이 이 브라우저에 남아 있습니다. 로그아웃하면 이 브라우저의 계정 기록이 제거됩니다. 먼저 백업하거나 닫기를 눌러 학습을 계속할 수 있습니다."}</p>
+        {unsaved.length > 0 && <details open className="account-unsaved"><summary>서버에 저장되지 않은 항목 {unsaved.length}개</summary><ul>{unsaved.map(item => <li key={item}>{item}</li>)}</ul></details>}
+        <p>백업 파일에는 현재 학습 기록·진행 중인 모의시험과 이 화면에서 불러온 AI 대화가 포함됩니다. 연결 설정의 API 키는 포함하지 않습니다.</p>
+        <div className="service-actions"><button onClick={onBackup} disabled={busy}>현재 기록 백업</button>
+          {kind === "conflict" && <button onClick={onReload} disabled={busy}>미저장 변경을 버리고 서버 기록 불러오기</button>}
+          <button className="account-danger" onClick={onLogout} disabled={busy}>{busy ? "로그아웃 중…" : "미저장 변경을 버리고 로그아웃"}</button>
+        </div>
+      </>}
+      {error && <p className="service-error" role="alert">{error}</p>}
+      <div className="service-actions"><ServiceLink href="/support">문의하기</ServiceLink></div>
+    </div>
+  </Dialog>;
 }
 
 export function SaaSAccount() {
@@ -494,7 +497,7 @@ export function SaaSAccount() {
     );
   }
   return (
-    <div className="saas-account">
+    <div className="saas-account" data-member={Boolean(saas.user)}>
       {saas.user && (
         <small role="status">
           {
@@ -510,8 +513,9 @@ export function SaaSAccount() {
       )}
       {saas.user ? (
         <>
-          <span>
-            {saas.user.name || saas.user.email} · AI {saas.rights?.total ?? 0}회
+          <span className="account-summary">
+            <span className="account-name" title={saas.user.name || saas.user.email}>{saas.user.name || saas.user.email}</span>
+            <span>AI {saas.rights?.total ?? 0}회</span>
           </span>
           <button onClick={saas.openPlans}>이용권</button>
           <button onClick={saas.openAccount}>계정 관리</button>
@@ -521,8 +525,8 @@ export function SaaSAccount() {
         </>
       ) : (
         <>
-          <span>비회원 무료 학습</span>
-          <a href="/start" onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); saas.beginLogin(); } }}>Google 로그인</a>
+          <span className="guest-status">비회원 무료 학습</span>
+          <LoginLink className="account-login">Google 로그인</LoginLink>
           <button onClick={saas.openPlans}>이용권</button>
         </>
       )}
@@ -556,13 +560,11 @@ async function tossSdk() {
   return sdk;
 }
 function Plans({ onClose }) {
-  const saas = useSaaS(),
-    dialog = useRef(null);
+  const saas = useSaaS();
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [orders, setOrders] = useState([]);
   useEffect(() => {
-    dialog.current.showModal();
     if (saas.user)
       saas
         .api("/billing/orders")
@@ -613,137 +615,134 @@ function Plans({ onClose }) {
   }
   const r = saas.rights;
   return (
-    <dialog
-      ref={dialog}
-      className="saas-plans"
-      onCancel={onClose}
-      aria-labelledby="plans-title"
-    >
-      <button className="saas-close" onClick={onClose} aria-label="이용권 닫기">
-        닫기
-      </button>
-      <h2 id="plans-title">학습은 무료, AI는 필요할 때</h2>
-      <p>
-        비회원도 50문제·모의시험 11회차·Python 실행·채점·수동 노트를 무료로
-        이용합니다.
-      </p>
-      {!saas.features.payments ? (
-        <p className="saas-test">결제 서비스는 준비 중입니다. 무료 학습과 계정 저장을 이용할 수 있습니다.</p>
-      ) : saas.testMode && <p className="saas-test">테스트 결제 환경입니다.</p>}
-      {!saas.features.ai && <p className="saas-test">{saas.features.homeAI
-        ? "가입 시 받은 AI 10회는 홈의 전체 학습 AI에서 사용할 수 있습니다."
-        : "AI 서비스는 준비 중입니다. 가입 시 받은 AI 10회는 보관되며, 서비스 연결 후 사용할 수 있습니다."}</p>}
-      {saas.user ? (
+    <Dialog className="saas-plans" onDismiss={onClose} aria-labelledby="plans-title">
+      <header className="dialog-heading">
+        <h2 id="plans-title">학습은 무료, AI는 필요할 때</h2>
+        <button className="dialog-close" onClick={onClose} aria-label="이용권 닫기"><X size={19} /></button>
+      </header>
+      <div className="dialog-body">
         <p>
-          AI 잔여: 월 구독 {r?.monthly || 0}회 + 가입·구매 {r?.permanent || 0}회
+          비회원도 50문제·모의시험 11회차·Python 실행·채점·수동 노트를 무료로
+          이용합니다.
         </p>
-      ) : (
-        <p>
-          <a href="/start">Google로 가입하고 AI 10회 받기</a> · 계정당
-          한 번
-        </p>
-      )}
-      <div className="saas-products">
-        <article>
-          <h3>광고 영구 제거</h3>
-          <strong>4,900원 · 한 번</strong>
-          <p>계정 광고 영구 제거 + AI 30회 추가</p>
-          <button
-            disabled={busy || !saas.user || !saas.features.payments || r?.permanentAdFree}
-            onClick={() => purchase("ad_free")}
-          >
-            {r?.permanentAdFree ? "보유 중" : "일회 구매"}
-          </button>
-        </article>
-        <article>
-          <h3>AI 월 구독</h3>
-          <strong>월 6,900원</strong>
-          <p>결제 주기마다 AI 200회 + 구독 기간 광고 제거</p>
+        {!saas.features.payments ? (
+          <p className="saas-test">결제 서비스는 준비 중입니다. 무료 학습과 계정 저장을 이용할 수 있습니다.</p>
+        ) : saas.testMode && <p className="saas-test">테스트 결제 환경입니다.</p>}
+        {!saas.features.ai && <p className="saas-test">{saas.features.homeAI
+          ? "가입 시 받은 AI 10회는 홈의 전체 학습 AI에서 사용할 수 있습니다."
+          : "AI 서비스는 준비 중입니다. 가입 시 받은 AI 10회는 보관되며, 서비스 연결 후 사용할 수 있습니다."}</p>}
+        {saas.user ? (
           <p>
-            광고 영구 제거 구매자의 생애 첫 구독 첫 달 4,900원. 이후
-            갱신·재구독은 6,900원입니다.
+            AI 잔여: 월 구독 {r?.monthly || 0}회 + 가입·구매 {r?.permanent || 0}회
           </p>
-          <button
-            disabled={
-              busy ||
-              !saas.user ||
-              !saas.features.payments ||
-              r?.subscription?.period_end > Date.now() / 1000
-            }
-            onClick={() => purchase("subscription")}
-          >
-            구독 시작 · 첫 달 {(r?.firstMonthPrice || 6900).toLocaleString()}원
-          </button>
-        </article>
-      </div>
-      <p>
-        AI 질문·노트 생성은 정상 완료 시 합산 1회 사용합니다. 월 구독분을 먼저
-        사용하고 가입·구매 잔여분은 보존합니다. 월 구독 잔여분은 다음 결제
-        주기로 이월되지 않습니다.
-      </p>
-      <p>
-        자동 구독 전환은 없습니다. 구독을 선택하면 매월 자동 결제되며 해지는
-        결제 기간 말에 적용됩니다. 작성한 노트와 영구 광고 제거 구매 권리는
-        유지됩니다.
-      </p>
-      {r?.subscription?.period_end > Date.now() / 1000 && (
-        <p>
-          이용 기간:{" "}
-          {new Date(r.subscription.period_end * 1000).toLocaleDateString(
-            "ko-KR",
-          )}
-          까지 ·{" "}
-          {r.subscription.status === "cancelling" ? (
-            "해지 예약됨"
-          ) : (
-            <button disabled={busy} onClick={() => action("/billing/cancel")}>
-              기간 말에 구독 해지
-            </button>
-          )}
-        </p>
-      )}
-      {orders.length > 0 && (
-        <details>
-          <summary>결제 내역·전액 환불</summary>
+        ) : (
           <p>
-            전액 환불 시 해당 구매의 광고 제거와 남은 AI 횟수가 회수됩니다.
-            노트는 유지됩니다.
+            <LoginLink>Google로 가입하고 AI 10회 받기</LoginLink> · 계정당
+            한 번
           </p>
-          {orders.map((o) => (
-            <p key={o.id}>
-              {o.product === "ad_free" ? "광고 영구 제거" : "AI 구독"} ·{" "}
-              {o.amount.toLocaleString()}원 · {o.status}{" "}
-              {o.status === "paid" && (
-                <button
-                  disabled={busy || !saas.features.payments}
-                  onClick={() => {
-                    if (
-                      confirm(
-                        "이 결제를 전액 환불하고 해당 이용권을 회수할까요?",
-                      )
-                    )
-                      action("/billing/refund", { orderId: o.id });
-                  }}
-                >
-                  전액 환불
-                </button>
-              )}
-              {o.status === "pending" && (
-                <button
-                  disabled={busy || !saas.features.payments}
-                  onClick={() =>
-                    action("/billing/reconcile", { orderId: o.id })
-                  }
-                >
-                  결제 결과 확인
-                </button>
-              )}
+        )}
+        <div className="saas-products">
+          <article>
+            <h3>광고 영구 제거</h3>
+            <strong>4,900원 · 한 번</strong>
+            <p>계정 광고 영구 제거 + AI 30회 추가</p>
+            <div className="plan-action"><button
+              disabled={busy || !saas.user || !saas.features.payments || r?.permanentAdFree}
+              onClick={() => purchase("ad_free")}
+            >
+              {r?.permanentAdFree ? "보유 중" : "일회 구매"}
+            </button></div>
+          </article>
+          <article>
+            <h3>AI 월 구독</h3>
+            <strong>월 6,900원</strong>
+            <p>결제 주기마다 AI 200회 + 구독 기간 광고 제거</p>
+            <p>
+              광고 영구 제거 구매자의 생애 첫 구독 첫 달 4,900원. 이후
+              갱신·재구독은 6,900원입니다.
             </p>
-          ))}
-        </details>
-      )}
-      {error && <p role="alert">{error}</p>}
-    </dialog>
+            <div className="plan-action"><button
+              disabled={
+                busy ||
+                !saas.user ||
+                !saas.features.payments ||
+                r?.subscription?.period_end > Date.now() / 1000
+              }
+              onClick={() => purchase("subscription")}
+            >
+              구독 시작 · 첫 달 {(r?.firstMonthPrice || 6900).toLocaleString()}원
+            </button></div>
+          </article>
+        </div>
+        <p>
+          AI 질문·노트 생성은 정상 완료 시 합산 1회 사용합니다. 월 구독분을 먼저
+          사용하고 가입·구매 잔여분은 보존합니다. 월 구독 잔여분은 다음 결제
+          주기로 이월되지 않습니다.
+        </p>
+        <p>
+          자동 구독 전환은 없습니다. 구독을 선택하면 매월 자동 결제되며 해지는
+          결제 기간 말에 적용됩니다. 작성한 노트와 영구 광고 제거 구매 권리는
+          유지됩니다.
+        </p>
+        {r?.subscription?.period_end > Date.now() / 1000 && (
+          <p>
+            이용 기간:{" "}
+            {new Date(r.subscription.period_end * 1000).toLocaleDateString(
+              "ko-KR",
+            )}
+            까지 ·{" "}
+            {r.subscription.status === "cancelling" ? (
+              "해지 예약됨"
+            ) : (
+              <button disabled={busy} onClick={() => action("/billing/cancel")}>
+                기간 말에 구독 해지
+              </button>
+            )}
+          </p>
+        )}
+        {orders.length > 0 && (
+          <details>
+            <summary>결제 내역·전액 환불</summary>
+            <p>
+              전액 환불 시 해당 구매의 광고 제거와 남은 AI 횟수가 회수됩니다.
+              노트는 유지됩니다.
+            </p>
+            {orders.map((o) => (
+              <p key={o.id}>
+                {o.product === "ad_free" ? "광고 영구 제거" : "AI 구독"} ·{" "}
+                {o.amount.toLocaleString()}원 · {o.status}{" "}
+                {o.status === "paid" && (
+                  <button
+                    disabled={busy || !saas.features.payments}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "이 결제를 전액 환불하고 해당 이용권을 회수할까요?",
+                        )
+                      )
+                        action("/billing/refund", { orderId: o.id });
+                    }}
+                  >
+                    전액 환불
+                  </button>
+                )}
+                {o.status === "pending" && (
+                  <button
+                    disabled={busy || !saas.features.payments}
+                    onClick={() =>
+                      action("/billing/reconcile", { orderId: o.id })
+                    }
+                  >
+                    결제 결과 확인
+                  </button>
+                )}
+              </p>
+            ))}
+          </details>
+        )}
+        {error && <p role="alert" className="service-error">{error}</p>}
+      </div>
+    </Dialog>
   );
 }
 function PaymentReturn() {

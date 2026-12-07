@@ -28,6 +28,14 @@ async def main():
         home = page.get_by_role('region', name='학습 홈', exact=True)
         await expect(home).to_be_visible()
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_have_count(0)
+        await home.get_by_role('button', name='AI 질문하기', exact=True).click()
+        await page.set_viewport_size({'width':320,'height':640})
+        filters = home.locator('.study-filters')
+        if await filters.count():
+            await filters.locator('summary').click()
+        await expect(home.locator('.gemini-input-wrap')).to_be_in_viewport(ratio=1)
+        await home.get_by_role('button', name='학습 홈', exact=True).click()
+        await page.set_viewport_size({'width':1440,'height':1000})
         await home.get_by_role('button', name='데이터 전처리').click()
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_be_visible()
         assert await page.locator('[data-ad-slot]').count() == 0, 'Editor must have no ad'

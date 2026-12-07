@@ -1,15 +1,14 @@
 .service-page { max-width: 850px; margin: auto; padding: 24px; color: var(--text-default); line-height: 1.75; }
 .service-page > header, .service-page > footer { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
-.service-brand { font-size: 25px; font-weight: 800; text-decoration: none; }
 .service-page article { margin: 36px 0; padding: 30px; border: 1px solid var(--theme-border); border-radius: 16px; background: var(--theme-surface); }
 .service-page h1 { font-size: 28px; line-height: 1.4; margin: 0 0 20px; }
 .service-page h2, .service-dialog h2 { font-size: 19px; margin-top: 28px; }
 .service-page p, .service-dialog p { margin: 14px 0; }
-.service-page a, .service-dialog a { color: var(--accent); text-underline-offset: 3px; }
+.service-page a:not(.brand, .service-primary), .service-dialog a:not(.service-primary) { color: var(--accent); text-underline-offset: 3px; }
 .service-links a { color: var(--text-muted); }
 .service-links a:hover { color: var(--accent); text-decoration: underline; }
 .service-links { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; }
-.service-notice { padding: 18px; border-radius: 10px; background: var(--theme-inset); margin: 20px 0; }
+.service-notice { border: 1px solid var(--theme-border); padding: 18px; border-radius: 10px; background: var(--theme-inset); margin: 20px 0; }
 .service-notice ul { padding-left: 22px; }
 .service-form { display: grid; gap: 18px; margin-top: 24px; }
 .service-form label { display: grid; gap: 6px; }
@@ -17,7 +16,7 @@
 .service-form label.service-check { display: flex; align-items: flex-start; gap: 10px; }
 .service-check input { width: 18px; height: 18px; margin-top: 5px; flex-shrink: 0; }
 .service-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 18px 0; }
-.service-page button:not(.theme-toggle button), .service-dialog button, .account-dialog button { cursor: pointer; padding: 10px 14px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--theme-surface); color: inherit; font: inherit; }
+:where(.service-page, .service-dialog, .account-dialog) button:not(:where(.theme-toggle button)) { cursor: pointer; padding: 10px 14px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--theme-surface); color: inherit; font: inherit; }
 .service-primary, .service-page .service-primary, .service-dialog .service-primary {
   display: inline-block;
   padding: 10px 16px;
@@ -38,9 +37,6 @@
 .service-table { overflow-x: auto; }
 .service-table table { width: 100%; table-layout: fixed; white-space: normal; border-collapse: collapse; font: inherit; font-size: 14px; }
 .service-table th, .service-table td { padding: 12px; text-align: left; border-bottom: 1px solid var(--theme-border); vertical-align: top; }
-.account-dialog { width: min(540px, calc(100vw - 32px)); padding: 26px; border: 1px solid var(--theme-border); border-radius: 14px; background: var(--theme-surface); color: var(--text-default); line-height: 1.65; }
-.account-dialog::backdrop { background: var(--scrim); }
-.account-dialog h2 { margin: 0 0 12px; }
 .account-dialog .account-danger { color: var(--danger); border-color: currentColor; }
 .account-dialog label { display: grid; gap: 8px; }
 .account-unsaved ul { max-height: 130px; overflow-y: auto; }
@@ -50,64 +46,89 @@
 .guest-import .service-check { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 600px) { .guest-import-values { grid-template-columns: 1fr; } }
 .saas-loading .service-links { justify-content: center; margin-top: 24px; }
-.service-dialog {
-  width: min(760px, calc(100vw - 32px));
-  max-height: min(760px, calc(100dvh - 32px));
+.service-dialog, .account-dialog, .saas-plans {
+  --dialog-padding: clamp(16px, 3vw, 28px);
+  width: min(740px, calc(100% - 24px));
+  max-height: min(820px, calc(100dvh - 24px));
   padding: 0;
-  border: 1px solid var(--theme-border);
-  border-radius: 16px;
   overflow: hidden;
+  border: 1px solid var(--control-border);
+  border-radius: var(--card-radius);
   background: var(--theme-surface);
   color: var(--text-default);
-  line-height: 1.75;
+  line-height: 1.65;
+  box-shadow: var(--card-shadow);
 }
-.service-dialog[open] {
-  display: flex;
-  flex-direction: column;
-}
-.service-dialog::backdrop {
-  backdrop-filter: blur(4px);
-  background: var(--scrim);
-}
-.service-dialog > header {
+.account-dialog { width: min(560px, calc(100% - 24px)); }
+:is(.service-dialog, .account-dialog, .saas-plans)[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: var(--scrim); backdrop-filter: blur(4px); }
+.dialog-heading {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 24px;
+  padding: 12px var(--dialog-padding);
   border-bottom: 1px solid var(--theme-border);
 }
-.service-dialog > header h1 {
-  font-size: 23px;
+.dialog-heading :is(h1, h2) {
+  margin: 0;
+  font-size: clamp(19px, 2.4vw, 24px);
+  font-weight: 600;
+  letter-spacing: -.035em;
+  line-height: 1.35;
+  word-break: keep-all;
 }
-.service-dialog > header h1:focus {
-  outline: none;
-}
-.service-dialog .service-dialog-close {
+.dialog-heading :is(h1, h2):focus { outline: none; }
+.dialog-heading .dialog-close {
   display: grid;
-  place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
+  place-items: center;
+  width: var(--control-size);
+  height: var(--control-size);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--button-radius);
   padding: 0;
+  background: var(--theme-inset);
+  color: var(--text-muted);
 }
-.service-dialog-body {
+.dialog-heading .dialog-close:hover:enabled { background: var(--theme-hover); color: var(--text-highlighted); }
+.dialog-body {
   min-height: 0;
-  padding: 0 24px 24px;
+  padding: 6px var(--dialog-padding) var(--dialog-padding);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
+  font-size: var(--font-reading);
 }
-.service-dialog-body a {
-  text-decoration: underline;
-}
-@media (max-width: 600px) { .service-page { padding: 16px; } .service-page article { padding: 20px 16px; margin: 24px 0; } .service-page h1 { font-size: 24px; } }
+.dialog-body a, .service-page article a:not(.service-primary) { text-decoration: underline; text-underline-offset: 3px; }
+:where(.service-page, .dialog-body) h1 { text-wrap: balance; }
+:where(.service-page, .dialog-body) :is(p, li) { word-break: keep-all; overflow-wrap: anywhere; }
+.service-page article { box-shadow: var(--card-shadow); }
+.service-page > footer { border-top: 1px solid var(--theme-border); padding-block: 16px; font-size: .875rem; }
+.policy-date, .service-eyebrow { font: 500 var(--font-caption)/1.6 var(--font-mono); color: var(--text-muted); }
+.service-form label > :is(span:first-child, select, input, textarea) { min-width: 0; }
+.service-form :is(input, select, textarea):not([type=checkbox]) { min-height: var(--control-size); background: var(--theme-inset); border-radius: var(--button-radius); }
+.service-form label.service-check { padding: 10px 12px; border-radius: var(--button-radius); border: 1px solid var(--theme-border); cursor: pointer; }
+.service-form label.service-check:has(:checked) { border-color: var(--accent-border); background: var(--accent-surface); }
+.service-form > a { text-align: center; }
+.service-table { border: 1px solid var(--theme-border); border-radius: var(--button-radius); }
+.service-table tbody th { background: var(--theme-inset); color: var(--text-default); font-weight: 550; }
+.service-table .policy-field { display: none; }
+.guest-import-values > div { min-width: 0; padding: 10px; border-radius: var(--button-radius); background: var(--theme-hover); }
+.guest-import-values strong { font-size: var(--font-ui); }
+.guest-import-list { overscroll-behavior: contain; }
+.account-dialog .service-form { border-top: 1px solid var(--theme-border); padding-top: 18px; }
 @media (max-width: 600px) {
-  .service-dialog > header,
-  .service-dialog-body {
-    padding-inline: 16px;
-  }
-  .service-dialog > header h1 {
-    font-size: 20px;
-  }
+  .service-page { padding: 16px; }
+  .service-page article { padding: 20px 16px; margin: 18px 0; }
+  .service-page h1 { font-size: 24px; }
+  .service-table { border: 0; }
+  .service-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .service-table tbody { display: grid; gap: 8px; }
+  .service-table tbody tr { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--theme-border); border-radius: var(--button-radius); }
+  .service-table tbody th, .service-table tbody td { padding: 0; border: 0; background: transparent; }
+  .service-table tbody th { margin-bottom: 3px; }
+  .service-table tbody td { display: grid; grid-template-columns: 5em 1fr; gap: 6px; }
+  .service-table .policy-field { display: inline; color: var(--text-muted); }
 }

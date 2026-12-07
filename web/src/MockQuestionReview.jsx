@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { BookOpen, FileCode2, Sparkles } from "lucide-react";
 import { AITutor } from "./AITutor.jsx";
 import MockQuestionSolution from "./MockQuestionSolution.jsx";
+import TabList from "./TabList.jsx";
 import PracticeNotes from "./PracticeNotes.jsx";
 
 const TABS = [
@@ -39,25 +40,10 @@ export default function MockQuestionReview({
     }),
   };
 
-  function changeTab(event) {
-    const current = TABS.findIndex(({ id }) => id === tab);
-    const position = {
-      ArrowLeft: (current + TABS.length - 1) % TABS.length,
-      ArrowRight: (current + 1) % TABS.length,
-      Home: 0,
-      End: TABS.length - 1,
-    }[event.key];
-    if (position === undefined) return;
-    event.preventDefault();
-    setTab(TABS[position].id);
-    tabList.current.children[position]?.focus();
-  }
-
   return (
     <div className="mock-question-review">
       {!aiExpanded && (
-        <div className="panel-tabs mock-review-tabs" role="tablist"
-          aria-label={`${questionNumber}번 복습`} ref={tabList} onKeyDown={changeTab}>
+        <TabList className="panel-tabs mock-review-tabs" label={`${questionNumber}번 복습`} listRef={tabList}>
           {TABS.map(({ id: name, label, icon: Icon }) => (
             <button key={name} id={`${id}-tab-${name}`} type="button" role="tab"
               aria-selected={tab === name} aria-controls={`${id}-panel-${name}`}
@@ -67,7 +53,7 @@ export default function MockQuestionReview({
               <Icon size={15} /> {label}
             </button>
           ))}
-        </div>
+        </TabList>
       )}
       <div id={`${id}-panel-solution`} role="tabpanel" aria-labelledby={`${id}-tab-solution`}
         className="mock-review-body" hidden={tab !== "solution"}>

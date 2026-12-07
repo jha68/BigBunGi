@@ -89,14 +89,6 @@ export default function PracticeNotes({
   }
   return (
     <>
-      <AINoteGenerator
-        problem={problem}
-        onOpenAI={onOpenAI}
-        onAppend={(text) => {
-          onAppend(text);
-          setEditing(false);
-        }}
-      />
       <div className="notes-heading">
         <div className="section-label">나의 풀이 노트</div>
         <button
@@ -184,6 +176,14 @@ export default function PracticeNotes({
       <span className="note-saved">
         <Check size={12} /> 이 브라우저에 자동 저장
       </span>
+      <AINoteGenerator
+        problem={problem}
+        onOpenAI={onOpenAI}
+        onAppend={(text) => {
+          onAppend(text);
+          setEditing(false);
+        }}
+      />
     </>
   );
 }

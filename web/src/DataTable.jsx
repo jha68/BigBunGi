@@ -1,11 +1,11 @@
-export default function DataTable({ columns, rows }) {
+export default function DataTable({ columns, rows, label }) {
   return (
     <div className="table-scroll">
-      <table>
+      <table aria-label={label}>
         <thead>
           <tr>
-            {columns.map((c) => (
-              <th key={c}>{c}</th>
+            {columns.map((c, j) => (
+              <th key={j} scope="col">{c}</th>
             ))}
           </tr>
         </thead>
@@ -13,7 +13,7 @@ export default function DataTable({ columns, rows }) {
           {rows.map((row, i) => (
             <tr key={i}>
               {columns.map((c, j) => (
-                <td key={c}>
+                <td key={j}>
                   {(Array.isArray(row) ? row[j] : row[c]) == null ? (
                     <span className="null-value">NaN</span>
                   ) : (

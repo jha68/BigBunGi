@@ -130,7 +130,7 @@ function ExamList({ exams, saved, onSelect, onResume, onResults }) {
                   <button className="mock-secondary" onClick={() => onResults(exam.round)}>최근 결과</button>
                 )}
                 <button
-                  className="mock-primary"
+                  className={saved.active?.round === exam.round ? "mock-primary" : "mock-secondary"}
                   disabled={Boolean(saved.active && saved.active.round !== exam.round)}
                   onClick={() => saved.active ? onResume() : onSelect(exam.round)}
                 >
@@ -279,7 +279,10 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
             );
           })}
         </div>
-        <small>답안 작성 {complete} / {questions.length}</small>
+        <div className="mock-completion">
+          <small>답안 작성 <b>{complete}</b> / {questions.length}</small>
+          <progress className="study-progress-bar" aria-label="답안 작성" value={complete} max={questions.length} />
+        </div>
       </nav>
       <div className={"mock-workspace" + (item.type === 0 ? " mock-short-workspace" : "")}>
         <article className="mock-question mock-panel" key={item.id}>

@@ -1,3 +1,4 @@
+import DataTable from "./DataTable.jsx";
 import { Play, Square } from "lucide-react";
 
 export function TaskFiles({ files }) {
@@ -70,14 +71,7 @@ export function ExamConsole({ result }) {
       {error && <pre className="error-output">{error}</pre>}
       {display?.kind === "text" && <pre>{display.text}</pre>}
       {display?.kind === "table" && (
-        <div className="table-scroll">
-          <table>
-            <thead><tr>{display.columns.map((column, i) => <th key={i}>{column}</th>)}</tr></thead>
-            <tbody>{display.rows.map((row, i) => (
-              <tr key={i}>{row.map((value, j) => <td key={j}>{String(value ?? "NaN")}</td>)}</tr>
-            ))}</tbody>
-          </table>
-        </div>
+        <DataTable label="실행 결과" columns={display.columns} rows={display.rows} />
       )}
       {plots.map((plot, index) => <img className="result-plot" key={index} src={"data:image/png;base64," + plot} alt={"분석 그래프 " + (index + 1)} />)}
       {!stdout && !stderr && !error && !display && !plots.length && (

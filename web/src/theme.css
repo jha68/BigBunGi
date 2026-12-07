@@ -23,6 +23,8 @@
   --selection-focused: rgb(198 244 50 / 30%);
   --info: #60a5fa;
   --warning: #f59e0b;
+  --highlight-bg: #ffe779;
+  --highlight-ink: #39301b;
   --danger: #ef4444;
   --scrim: rgb(10 10 10 / 72%);
   --card-shadow: none;
@@ -121,3 +123,59 @@
 @media (pointer: coarse) {
   .theme-toggle > button { width: 44px; height: 44px; }
 }
+
+:root {
+  --font-caption: .75rem;
+  --font-ui: .8125rem;
+  --font-reading: .9375rem;
+  --control-size: 36px;
+  --icon-size: 32px;
+}
+@media (pointer: coarse) {
+  :root { --control-size: 44px; --icon-size: 42px; }
+}
+
+.brand {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-highlighted);
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -.055em;
+  line-height: 1;
+  text-decoration: none;
+}
+.brand-dot { color: var(--accent); }
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--button-radius);
+  background: var(--action-bg);
+  color: var(--action-ink);
+  font: italic 400 29px/1 var(--font-serif);
+}
+.brand small {
+  display: block;
+  margin-top: 4px;
+  font: 500 11px/1.2 var(--font-mono);
+  letter-spacing: .035em;
+  color: var(--text-muted);
+}
+.study-progress-bar {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  color: var(--brand);
+  background: var(--theme-border);
+}
+.study-progress-bar::-webkit-progress-bar { background: transparent; }
+.study-progress-bar::-webkit-progress-value { border-radius: inherit; background: var(--brand); }
+.study-progress-bar::-moz-progress-bar { border-radius: inherit; background: var(--brand); }

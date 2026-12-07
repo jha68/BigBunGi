@@ -38,6 +38,9 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import Brand from "./Brand.jsx";
+import Dialog from "./Dialog.jsx";
+import TabList from "./TabList.jsx";
 import CodeEditor from "./CodeEditor.jsx";
 import { AIProvider, AITutor } from "./AITutor.jsx";
 import PracticeNotes from "./PracticeNotes.jsx";
@@ -107,22 +110,8 @@ function Empty({ icon: Icon = Terminal, title, children }) {
   );
 }
 function RetryProblemDialog({ problem, onContinue, onReset }) {
-  const dialog = useRef(null);
-  useEffect(() => {
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      className="retry-problem-dialog"
-      aria-labelledby="retry-problem-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        onContinue();
-      }}
-    >
+    <Dialog className="retry-problem-dialog" aria-labelledby="retry-problem-title" onDismiss={onContinue}>
       <h2 id="retry-problem-title">다시 풀기</h2>
       <strong>{problem.title}</strong>
       <p>이전에 풀이한 문제입니다. 코드를 초기화하고 다시 풀까요?</p>
@@ -135,15 +124,16 @@ function RetryProblemDialog({ problem, onContinue, onReset }) {
           코드만 초기화
         </button>
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 
 function App({ initialState, onStateChange, syncControls, storageKey, mockStorageKey, restoreServer }) {
-  const [catalog, setCatalog] = useState([]),
+  const [catalogData, setCatalog] = useState(null),
     [selected, setSelected] = useState(
       location.hash.slice(1) || initialState.selected || "t1-01",
     );
+  const catalog = catalogData ?? [];
   const [problem, setProblem] = useState(null),
     [fetchError, setFetchError] = useState("");
   const [drafts, setDrafts] = useState(initialState.drafts || {}),
@@ -161,6 +151,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     setHighlights(initialState.highlights || {});
     setProgress(initialState.progress || {});
   }
+  const [workspacePane, setWorkspacePane] = useState("problem");
   const [leftTab, setLeftTab] = useState("problem"),
     [bottomTab, setBottomTab] = useState("output");
   const [aiExpanded, setAiExpanded] = useState(false);
@@ -185,7 +176,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     [navOpen, setNavOpen] = useState(false),
     [navCollapsed, setNavCollapsed] = useState(false),
     [smallScreen, setSmallScreen] = useState(
-      () => matchMedia("(max-width: 720px)").matches,
+      () => matchMedia("(max-width: 960px)").matches,
     ),
     [toast, setToast] = useState(""),
     [solutionLoading, setSolutionLoading] = useState(false);
@@ -193,13 +184,17 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   const gradingCache = useRef(null),
     toastTimer = useRef(null);
   const navToggle = useRef(null);
+  const main = useRef(null);
+  const navClose = useRef(null);
+  const navWasOpen = useRef(false);
+  const searchInput = useRef(null);
   const reviewFilter = useRef(null);
   const navVisible = smallScreen ? navOpen : !navCollapsed;
   const inMockExam = selected === "mock-exam";
   const practiceSelection = useRef(initialState.selected || "t1-01");
   if (!inMockExam) practiceSelection.current = selected;
   useEffect(() => {
-    const query = matchMedia("(max-width: 720px)");
+    const query = matchMedia("(max-width: 960px)");
     const changed = (event) => {
       setSmallScreen(event.matches);
       setNavOpen(false);
@@ -209,8 +204,10 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   }, []);
   function closeNav() {
     if (smallScreen) setNavOpen(false);
-    else setNavCollapsed(true);
-    navToggle.current?.focus();
+    else {
+      setNavCollapsed(true);
+      navToggle.current?.focus();
+    }
   }
   const problemRef = useRef(problem),
     codeRef = useRef("");
@@ -222,13 +219,14 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(""), 5000);
   }, []);
+  const resultBody = useRef(null);
   const problemBody = useRef(null),
     shortcutFocus = useRef(false);
 
   useEffect(() => {
     const switchQuestionTab = (event) => {
       if (
-        !problem ||
+        !problem || navOpen ||
         !event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
@@ -243,14 +241,16 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
         return;
       event.preventDefault();
       shortcutFocus.current = true;
+      setWorkspacePane("problem");
       setAiExpanded(false);
       chooseLeftTab((tab) => (tab === "ai" ? "problem" : "ai"));
     };
     document.addEventListener("keydown", switchQuestionTab);
     return () => document.removeEventListener("keydown", switchQuestionTab);
-  }, [problem]);
+  }, [problem, navOpen]);
 
   useEffect(() => {
+    problemBody.current?.scrollTo(0, 0);
     if (!shortcutFocus.current) return;
     shortcutFocus.current = false;
     const target =
@@ -269,16 +269,30 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     return () => clearTimeout(toastTimer.current);
   }, []);
   useEffect(() => {
-    if (!navOpen) return;
-    const close = (e) => {
-      if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) {
+    if (!navOpen) {
+      if (navWasOpen.current && !document.querySelector("dialog[open]")) navToggle.current?.focus({ preventScroll: true });
+      navWasOpen.current = false;
+      return;
+    }
+    navWasOpen.current = true;
+    navClose.current?.focus({ preventScroll: true });
+    const handleDrawerKey = (e) => {
+      if (e.isComposing || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (e.key === "Tab") {
+        const items = document.getElementById("problem-sidebar").querySelectorAll("a[href], button:enabled, input:enabled");
+        const first = items[0], last = items[items.length - 1];
+        if (e.shiftKey && e.target === first || !e.shiftKey && e.target === last) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
+      if (e.key === "Escape") {
         e.preventDefault();
         setNavOpen(false);
-        navToggle.current?.focus();
       }
     };
-    document.addEventListener("keydown", close, true);
-    return () => document.removeEventListener("keydown", close, true);
+    document.addEventListener("keydown", handleDrawerKey, true);
+    return () => document.removeEventListener("keydown", handleDrawerKey, true);
   }, [navOpen]);
   useEffect(() => {
     let live = true;
@@ -375,6 +389,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   }
   function select(id) {
     setNavOpen(false);
+    setWorkspacePane("problem");
     if (id === selected) {
       if (problem && (progress[id]?.passed || progress[id]?.attempts > 0))
         setRetryProblem(problem);
@@ -383,6 +398,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     chooseLeftTab("problem");
     setRetryProblem(null);
     setSelected(id);
+    window.scrollTo({ top: 0 });
     history.replaceState(null, "", "#" + id);
   }
   function changeReviewFilter(active) {
@@ -411,6 +427,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     const next =
       problems.find((problem) => !progress[problem.id]?.passed) || problems[0];
     changeReviewFilter(false);
+    setSearch("");
     if (next) select(next.id);
   }
   function toggleRetryMark(id) {
@@ -507,6 +524,9 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   }
   const result = results[selected],
     gradeResult = grades[selected];
+  useEffect(() => {
+    resultBody.current?.scrollTo(0, 0);
+  }, [selected, bottomTab, gradeResult]);
   const solvedProblems = catalog.filter((p) => progress[p.id]?.passed);
   const solved = solvedProblems.length;
   const reviewProblems = solvedProblems.filter(
@@ -523,9 +543,14 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   const listedProblems = reviewOnly
     ? reviewProblems
     : catalog.filter((p) => p.type === kind);
-  const visible = listedProblems.filter(
-    (p) => !search || `${p.title} ${p.tags.join(" ")}`.includes(search),
+  const query = search.trim().toLowerCase();
+  const visible = listedProblems.filter(p =>
+    [p.id, p.title, ...p.tags].join(" ").toLowerCase().includes(query),
   );
+  function clearSearch() {
+    setSearch("");
+    searchInput.current?.focus();
+  }
   const index = catalog.findIndex((p) => p.id === selected);
   const currentAnswers = answers[selected] || {};
   const activeFile = problem?.files[fileIndex] || problem?.files[0];
@@ -549,7 +574,10 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
 
   return (
     <div className={`app-shell ${navCollapsed ? "sidebar-collapsed" : ""}`}>
+      <button className="skip-link" hidden={navOpen} onClick={() => main.current?.focus()}>본문으로 건너뛰기</button>
       <aside
+        role={navOpen ? "dialog" : undefined}
+        aria-modal={navOpen || undefined}
         id="problem-sidebar"
         className={`sidebar ${navOpen ? "open" : ""}`}
         aria-label="문제 메뉴"
@@ -558,29 +586,13 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
       >
         <button
           className="sidebar-close"
+          ref={navClose}
           aria-label="문제 목록 닫기"
           onClick={closeNav}
         >
           <X size={19} />
         </button>
-        <a
-          className="brand"
-          href="#home"
-          onClick={(e) => {
-            e.preventDefault();
-            selectHome();
-          }}
-          aria-label="빅분기 홈"
-        >
-          <span className="brand-mark" aria-hidden="true">B</span>
-          <span>
-            빅분기<span className="brand-dot">.</span>
-            <small>BigBunGi</small>
-          </span>
-        </a>
-        <div className="sidebar-label">
-          나의 실기 연습실 <Badge tone="muted">BETA</Badge>
-        </div>
+        <Brand onClick={selectHome} subtitle />
         <div className="type-nav">
           <button
             className={`sidebar-home ${selected === "home" && !reviewOnly ? "active" : ""}`}
@@ -634,18 +646,19 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
           <>
             <div className="question-list-heading">
               <span>{reviewOnly ? "다시 풀 문제 목록" : "문제 목록"}</span>
-              <span>{listedProblems.length}문제</span>
+              <span aria-live="polite">{query ? `검색 결과 ${visible.length}개` : `${listedProblems.length}문제`}</span>
             </div>
             <div className="search-field">
               <Search size={14} />
               <input
+                ref={searchInput}
                 aria-label="문제 검색"
-                placeholder="제목 또는 키워드 검색"
+                placeholder="문제 번호·제목·키워드 검색"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
               {search && (
-                <button aria-label="검색 지우기" onClick={() => setSearch("")}>
+                <button aria-label="검색 지우기" onClick={clearSearch}>
                   <X size={12} />
                 </button>
               )}
@@ -688,18 +701,18 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                 </div>
               ))}
               {!visible.length && (
-                <p className="no-search">
-                  {reviewOnly && !reviewProblems.length
-                    ? "다시 풀기 표시를 한 문제가 없습니다."
-                    : "검색 결과가 없습니다."}
-                </p>
+                <div className="no-search">
+                  {reviewOnly && !listedProblems.length ? <Bookmark size={18} /> : <Search size={18} />}
+                  <p>{reviewOnly && !listedProblems.length ? "다시 풀기 표시를 한 문제가 없습니다." : "검색 결과가 없습니다."}</p>
+                  {query && <button onClick={clearSearch}>검색 초기화</button>}
+                </div>
               )}
             </nav>
           </>
         )}
         <div className="sidebar-bottom">
           <div className="progress-caption">
-            <span>차곡차곡, 나의 학습 기록</span>
+            <span>완료한 문제</span>
             <strong>
               {solved}
               <span> / {totalProblems}</span>
@@ -713,18 +726,19 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
             />
           </div>
           <p>
-            <ShieldCheck size={13} /> 풀이 기록은 이 브라우저에 저장돼요
+            <ShieldCheck size={13} /> {syncControls.user ? "학습 기록을 계정에 저장합니다" : "학습 기록을 이 브라우저에 저장합니다"}
           </p>
         </div>
       </aside>
       {smallScreen && navOpen && (
         <button
           className="nav-backdrop"
+          tabIndex={-1}
           aria-label="목록 바깥 영역을 눌러 닫기"
           onClick={closeNav}
         />
       )}
-      <main className="main-shell">
+      <main className="main-shell" ref={main} tabIndex={-1} inert={navOpen}>
         <header className="topbar">
           <div className="breadcrumb">
             <button
@@ -746,7 +760,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                 <PanelLeftOpen size={19} />
               )}
             </button>
-            <span>실기 연습실</span>
+            {navVisible && !smallScreen ? <span>실기 연습실</span> : <Brand onClick={selectHome} />}
             <ChevronRight size={14} />
             <strong>
               {inMockExam
@@ -763,7 +777,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
             <ThemeToggle />
           </div>
         </header>
-        {syncControls.error && <div className="fetch-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
+        {syncControls.error && <div className="sync-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
         <AdSlot eligible={selected === 'home' && homeMode === 'overview' && !mockExam.saved.active} />
         {inMockExam ? (
           <MockExam
@@ -788,12 +802,12 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
             }
           />
         ) : fetchError ? (
-          <div className="fetch-error">
+          <div className="fetch-error" role="alert">
             <XCircle />
             <strong>{fetchError}</strong>
             <button onClick={() => location.reload()}>다시 불러오기</button>
           </div>
-        ) : selected === "home" ? (
+        ) : selected === "home" && catalogData ? (
           <HomeScreen
             load={jsonFile}
             syncStatus={syncControls.status}
@@ -818,13 +832,22 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
             }}
           />
         ) : !problem ? (
-          <div className="page-loading">
+          <div className="page-loading" role="status">
             <SquareTerminal className="loading-prompt" /> 문제를 불러오고 있어요
           </div>
         ) : (
           <>
-            <section className="workspace">
+            <section className="workspace" data-pane={workspacePane} aria-label="문제풀이">
+              <div className="workspace-switch" role="group" aria-label="풀이 화면 선택">
+                <button aria-controls="practice-reading" aria-pressed={workspacePane === "problem"} onClick={() => setWorkspacePane("problem")}>
+                  <BookOpen size={16} /> 문제·노트
+                </button>
+                <button aria-controls="practice-coding" aria-pressed={workspacePane === "code"} onClick={() => setWorkspacePane("code")}>
+                  <Code2 size={16} /> 코드·채점
+                </button>
+              </div>
               <div
+                id="practice-reading"
                 className={`problem-panel ${aiExpanded && leftTab === "ai" ? "gemini-expanded" : ""}`}
               >
                 <div className="problem-heading">
@@ -863,13 +886,11 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                     </span>
                   </div>
                 </div>
-                <div
-                  className="panel-tabs"
-                  role="tablist"
-                  aria-label="문제 정보"
-                >
+                <TabList className="panel-tabs" label="문제 정보">
                   <button
                     role="tab"
+                    id="practice-tab-problem" aria-controls="practice-reading-content"
+                    tabIndex={leftTab === "problem" ? 0 : -1}
                     aria-selected={leftTab === "problem"}
                     className={leftTab === "problem" ? "active" : ""}
                     onClick={() => chooseLeftTab("problem")}
@@ -879,6 +900,8 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                   </button>
                   <button
                     role="tab"
+                    id="practice-tab-note" aria-controls="practice-reading-content"
+                    tabIndex={leftTab === "note" ? 0 : -1}
                     aria-selected={leftTab === "note"}
                     className={leftTab === "note" ? "active" : ""}
                     onClick={() => chooseLeftTab("note")}
@@ -888,6 +911,8 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                   </button>
                   <button
                     role="tab"
+                    id="practice-tab-ai" aria-controls="practice-reading-content"
+                    tabIndex={leftTab === "ai" ? 0 : -1}
                     aria-selected={leftTab === "ai"}
                     aria-label="AI 질문"
                     aria-keyshortcuts="Alt+Q"
@@ -906,6 +931,8 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                   {solutions[selected] && (
                     <button
                       role="tab"
+                      id="practice-tab-solution" aria-controls="practice-reading-content"
+                      tabIndex={leftTab === "solution" ? 0 : -1}
                       aria-selected={leftTab === "solution"}
                       className={leftTab === "solution" ? "active" : ""}
                       onClick={() => chooseLeftTab("solution")}
@@ -913,8 +940,8 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                       해설
                     </button>
                   )}
-                </div>
-                <div
+                </TabList>
+                <div id="practice-reading-content" role="tabpanel" aria-labelledby={`practice-tab-${leftTab}`}
                   className={`problem-body ${leftTab === "ai" ? "gemini-mode" : ""}`}
                   ref={problemBody}
                   tabIndex={-1}
@@ -997,7 +1024,11 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                               ))}
                             </div>
                           )}
-                          <DataTable
+                          <div className="dataset-caption">
+                            <span><FileSpreadsheet size={14} />{activeFile.name}</span>
+                            <span>{activeFile.rows.toLocaleString("ko-KR")}행 · {activeFile.columns.length}열</span>
+                          </div>
+                          <DataTable label={activeFile.name}
                             columns={activeFile.columns.map(
                               (column) => column.name,
                             )}
@@ -1070,15 +1101,15 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                   <span>직접 만든 시험형 연습문제</span>
                 </footer>
               </div>
-              <div className="coding-panel">
+              <div className="coding-panel" id="practice-coding">
                 <div className="editor-topbar">
                   <div className="file-tab">
                     <FileCode2 size={16} />
                     <strong>solution.py</strong>
-                    <span className="file-dot" />
                   </div>
                   <div className="editor-tools">
                     <button
+                      title="글자 크기 줄이기" disabled={fontSize <= 11}
                       aria-label="코드 글자 크기 줄이기"
                       onClick={() => setFontSize((n) => Math.max(11, n - 1))}
                     >
@@ -1086,17 +1117,18 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                     </button>
                     <span>{fontSize}</span>
                     <button
+                      title="글자 크기 키우기" disabled={fontSize >= 20}
                       aria-label="코드 글자 크기 키우기"
                       onClick={() => setFontSize((n) => Math.min(20, n + 1))}
                     >
                       <Plus size={14} />
                     </button>
                     <i />
-                    <button aria-label="코드 다운로드" onClick={downloadCode}>
+                    <button title="코드 다운로드" aria-label="코드 다운로드" onClick={downloadCode}>
                       <ArrowDownToLine size={15} />
                     </button>
                     <button
-                      aria-label="코드 초기화"
+                      title="코드 초기화" aria-label="코드 초기화"
                       onClick={() => {
                         if (confirm("이 문제의 코드를 처음 상태로 되돌릴까요?"))
                           setDrafts((prev) => ({
@@ -1160,9 +1192,11 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                 </div>
                 <div className="results-panel">
                   <div className="results-tabs">
-                    <div role="tablist" aria-label="실행과 제출">
+                    <TabList label="실행과 제출">
                       <button
                         role="tab"
+                        id="result-tab-output" aria-controls="result-content"
+                        tabIndex={bottomTab === "output" ? 0 : -1}
                         aria-selected={bottomTab === "output"}
                         className={bottomTab === "output" ? "active" : ""}
                         onClick={() => setBottomTab("output")}
@@ -1173,6 +1207,8 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                       </button>
                       <button
                         role="tab"
+                        id="result-tab-submit" aria-controls="result-content"
+                        tabIndex={bottomTab === "submit" ? 0 : -1}
                         aria-selected={bottomTab === "submit"}
                         className={bottomTab === "submit" ? "active" : ""}
                         onClick={() => setBottomTab("submit")}
@@ -1183,7 +1219,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                           <CheckCircle2 size={13} className="solved-icon" />
                         )}
                       </button>
-                    </div>
+                    </TabList>
                     {result && (
                       <span
                         className={`execution-badge ${result.error ? "failed" : "success"}`}
@@ -1199,7 +1235,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                       </span>
                     )}
                   </div>
-                  <div className="result-content" aria-live="polite">
+                  <div id="result-content" ref={resultBody} role="tabpanel" aria-labelledby={`result-tab-${bottomTab}`} className="result-content" tabIndex={0} aria-live="polite">
                     {bottomTab === "output" &&
                       (!result ? (
                         running?.id === selected ? (
@@ -1208,11 +1244,8 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                             있어요.
                           </Empty>
                         ) : (
-                          <Empty title="분석의 첫 줄을 실행해 보세요">
-                            위의 실행 버튼 또는 <kbd>Ctrl</kbd> +{" "}
-                            <kbd>Enter</kbd>를 누르면
-                            <br />
-                            실행 결과와 오류가 여기에 표시됩니다.
+                          <Empty title="아직 실행한 코드가 없습니다">
+                            코드 실행을 눌러 출력값을 확인하세요.
                           </Empty>
                         )
                       ) : (
@@ -1316,6 +1349,63 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                       ))}
                     {bottomTab === "submit" && (
                       <div className="answer-form">
+                        {gradeResult && (
+                          <div
+                            className={`grade-result ${gradeResult.error ? "invalid" : gradeResult.passed ? "passed" : "retry"}`}
+                            data-testid="grade-result"
+                          >
+                            {gradeResult.error ? (
+                              <>
+                                <XCircle size={17} />
+                                <p>{gradeResult.error}</p>
+                              </>
+                            ) : (
+                              <>
+                                <div className="grade-result-title">
+                                  {gradeResult.passed ? (
+                                    <CheckCircle2 size={20} />
+                                  ) : (
+                                    <RotateCcw size={19} />
+                                  )}
+                                  <strong>
+                                    {gradeResult.passed
+                                      ? "잘하셨어요, 정답입니다!"
+                                      : "한 번 더 도전해 볼까요?"}
+                                  </strong>
+                                  <span>{gradeResult.score}점</span>
+                                </div>
+                                <p>{gradeResult.message}</p>
+                                {gradeResult.metric != null && (
+                                  <div className="metric-value">
+                                    {gradeResult.metricName}
+                                    <strong>
+                                      {gradeResult.metric.toFixed(4)}
+                                    </strong>
+                                    <span>
+                                      기준 {gradeResult.threshold}{" "}
+                                      {gradeResult.higher ? "이상" : "이하"}
+                                    </span>
+                                  </div>
+                                )}
+                                {gradeResult.details?.map((d) => (
+                                  <div className="grade-detail" key={d.key}>
+                                    {d.correct ? (
+                                      <Check size={13} />
+                                    ) : (
+                                      <X size={13} />
+                                    )}
+                                    <span>{d.label}</span>
+                                    <strong>
+                                      {d.correct
+                                        ? "정답"
+                                        : d.formatError || `정답 ${d.expected}`}
+                                    </strong>
+                                  </div>
+                                ))}
+                              </>
+                            )}
+                          </div>
+                        )}
                         <div className="answer-form-heading">
                           <strong>
                             {problem.type === 2
@@ -1395,63 +1485,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                             ))}
                           </div>
                         )}
-                        {gradeResult && (
-                          <div
-                            className={`grade-result ${gradeResult.error ? "invalid" : gradeResult.passed ? "passed" : "retry"}`}
-                            data-testid="grade-result"
-                          >
-                            {gradeResult.error ? (
-                              <>
-                                <XCircle size={17} />
-                                <p>{gradeResult.error}</p>
-                              </>
-                            ) : (
-                              <>
-                                <div className="grade-result-title">
-                                  {gradeResult.passed ? (
-                                    <CheckCircle2 size={20} />
-                                  ) : (
-                                    <RotateCcw size={19} />
-                                  )}
-                                  <strong>
-                                    {gradeResult.passed
-                                      ? "잘하셨어요, 정답입니다!"
-                                      : "한 번 더 도전해 볼까요?"}
-                                  </strong>
-                                  <span>{gradeResult.score}점</span>
-                                </div>
-                                <p>{gradeResult.message}</p>
-                                {gradeResult.metric != null && (
-                                  <div className="metric-value">
-                                    {gradeResult.metricName}
-                                    <strong>
-                                      {gradeResult.metric.toFixed(4)}
-                                    </strong>
-                                    <span>
-                                      기준 {gradeResult.threshold}{" "}
-                                      {gradeResult.higher ? "이상" : "이하"}
-                                    </span>
-                                  </div>
-                                )}
-                                {gradeResult.details?.map((d) => (
-                                  <div className="grade-detail" key={d.key}>
-                                    {d.correct ? (
-                                      <Check size={13} />
-                                    ) : (
-                                      <X size={13} />
-                                    )}
-                                    <span>{d.label}</span>
-                                    <strong>
-                                      {d.correct
-                                        ? "정답"
-                                        : d.formatError || `정답 ${d.expected}`}
-                                    </strong>
-                                  </div>
-                                ))}
-                              </>
-                            )}
-                          </div>
-                        )}
+
                       </div>
                     )}
                   </div>
@@ -1504,11 +1538,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
           </>
         )}
         <footer className="site-footer">
-          <span>
-            빅분기<span className="brand-dot">.</span>{" "}
-            <small>작은 연습이, 큰 실력이 되도록.</small>
-          </span>
-          <span>Python · pandas · scikit-learn · scipy · statsmodels</span>
+          <span>빅분기<span className="brand-dot">.</span></span>
           <ServiceLinks />
         </footer>
       </main>
@@ -1526,7 +1556,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
         />
       )}
       {toast && (
-        <div className="toast" role="status">
+        <div className="toast" role="status" inert={navOpen}>
           <CheckCircle2 size={17} />
           <span>{toast}</span>
           <button aria-label="알림 닫기" onClick={() => setToast("")}>

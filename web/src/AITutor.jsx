@@ -21,6 +21,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
+import { LoginLink } from "./ServicePages.jsx";
 import Answer from "./Markdown.jsx";
 import { makeContext } from "./ai-prompts.js";
 import { createConversationStore } from "./conversation-store.js";
@@ -470,9 +471,9 @@ export function AINoteGenerator({
             : "정상 완료 시 AI 1회 사용"}
         </small>
       ) : (
-        <button className="note-ai-link" onClick={onOpenAI}>Google 로그인 후 AI 이용하기</button>
+        <LoginLink className="note-ai-link">Google 로그인 후 AI 이용하기</LoginLink>
       )}
-      {ready && !count && <p>먼저 AI 질문에서 이 문제에 대해 질문해 보세요.</p>}
+      {ready && !count && <button className="note-ai-link" onClick={onOpenAI}>이 문제에 대해 AI에 질문하기</button>}
       {busy && !generating && (
         <p role="status">다른 AI 요청이 끝난 뒤 생성할 수 있습니다.</p>
       )}
@@ -537,6 +538,7 @@ export function AITutor({
   const [contextOpen, setContextOpen] = useState(false);
   const [includeExecution, setIncludeExecution] = useState(true),
     [formError, setFormError] = useState("");
+  const followLatest = useRef(true);
   const messages = useRef(null),
     input = useRef(null);
   const currentTurns = tutor.turns[problem.id] || [],
@@ -551,8 +553,9 @@ export function AITutor({
   useEffect(() => {
     tutor.historyStore.load(problem.id);
   }, [problem.id, tutor.historyStore]);
+  useEffect(() => { followLatest.current = true; }, [problem.id, hidden]);
   useEffect(() => {
-    if (!hidden && messages.current)
+    if (!hidden && messages.current && followLatest.current)
       messages.current.scrollTop = messages.current.scrollHeight;
   }, [currentTurns, hidden]);
   useEffect(() => {
@@ -578,6 +581,7 @@ export function AITutor({
       setFormError("대화가 변경되었습니다. 최신 기록을 확인한 뒤 다시 질문해 주세요.");
       return;
     }
+    followLatest.current = true;
     const outcome = await tutor.send({
       problem,
       code,
@@ -607,7 +611,7 @@ export function AITutor({
           <Sparkles size={17} />
         </span>
         <div>
-          <strong>{isStudy ? "전체 학습 AI" : "AI 튜터"}</strong>
+          <h2>{isStudy ? "전체 학습 AI" : "AI 튜터"}</h2>
           <small className={ready ? "gemini-selected-model" : ""}>
             {scopedStudy
               ? "GPT-6 Luna · 답변 생성이 완료되면 AI 1회 사용"
@@ -649,60 +653,65 @@ export function AITutor({
           <Trash2 size={14} />
         </button>
       </div>
-      {aiUnavailable ? (
-        <p className="gemini-persistence">{scopedStudy ? "홈 AI 연결을 준비 중입니다. 학습 기록은 아래 버튼으로 바로 조회할 수 있습니다." : "AI 질문과 노트 생성은 준비 중입니다. 잔여 횟수는 보존됩니다. 문제 풀이와 수동 노트는 무료로 이용할 수 있습니다."}</p>
-      ) : !ready && <p className="gemini-persistence"><a href="/api/auth/google">Google 로그인</a> · 가입 시 AI 질문·노트 생성 합산 10회</p>}
-      {!scopedStudy && <div className="gemini-context-bar">
-        <button
-          aria-expanded={contextOpen}
-          onClick={() => setContextOpen((value) => !value)}
-        >
-          <span className="context-dot" />
-          {isStudy ? (
-            "전체 문제의 질문 기록 · 노트 · 형광펜 참고"
-          ) : examReview ? (
-            "제출한 코드 · 기준 풀이 · 채점 결과 첨부"
-          ) : (
-            <>현재 문제 + 최신 코드 {code.split("\n").length}줄 첨부</>
-          )}
-          {contextOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        </button>
-      </div>}
-      {!scopedStudy && contextOpen && (
-        <div className="gemini-context-detail">
-          <strong>{problem.title}</strong>
-          <p>
-            {isStudy
-              ? "전송할 때마다 최신 노트·강조 내용과 저장된 문제별 질문 이력을 조회합니다. 전체 코드는 보내지 않습니다."
-              : examReview
-                ? "문제 조건 · 데이터 열 설명 · 제출한 코드 · 이 문항의 기준 풀이와 채점 결과"
-                : "수행 조건 · 변수 설명 · 데이터 미리보기 · 현재 코드"}
-          </p>
-          {!isStudy && !examReview && (
-            <>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={includeExecution}
-                  onChange={(e) => setIncludeExecution(e.target.checked)}
-                />
-                최근 실행 결과·오류도 첨부
-                {result && result.code !== code && (
-                  <em>이전 코드의 실행 결과</em>
-                )}
-              </label>
-              <small>전체 CSV와 기준 풀이·정답 키는 보내지 않습니다.</small>
-            </>
-          )}
-        </div>
-      )}
-      {scopedStudy && <StudyFilters filters={studyFilters} catalog={studyData.catalog} loadMock={studyData.loadMock} disabled={busy || !historyReady}
-        onChange={(filters) => { setStudyFilters(filters); setStudyConflict(null); setFormError(""); }}
-        onShortcut={(label, shortcut) => submit(label, undefined, { shortcut })} />}
+      <div className="tutor-options">
+        {aiUnavailable ? (
+          <p className="gemini-persistence">{scopedStudy ? "홈 AI 연결을 준비 중입니다. 학습 기록은 아래 버튼으로 바로 조회할 수 있습니다." : "AI 질문과 노트 생성은 준비 중입니다. 잔여 횟수는 보존됩니다. 문제 풀이와 수동 노트는 무료로 이용할 수 있습니다."}</p>
+        ) : !ready && <p className="gemini-persistence"><LoginLink>Google 로그인</LoginLink><span>가입 시 AI 질문·노트 생성 합산 10회</span></p>}
+        {!scopedStudy && <div className="gemini-context-bar">
+          <button
+            aria-expanded={contextOpen}
+            onClick={() => setContextOpen((value) => !value)}
+          >
+            <span className="context-dot" />
+            {isStudy ? (
+              "전체 문제의 질문 기록 · 노트 · 형광펜 참고"
+            ) : examReview ? (
+              "제출한 코드 · 기준 풀이 · 채점 결과 첨부"
+            ) : (
+              <>현재 문제 + 최신 코드 {code.split("\n").length}줄 첨부</>
+            )}
+            {contextOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          </button>
+        </div>}
+        {!scopedStudy && contextOpen && (
+          <div className="gemini-context-detail">
+            <strong>{problem.title}</strong>
+            <p>
+              {isStudy
+                ? "전송할 때마다 최신 노트·강조 내용과 저장된 문제별 질문 이력을 조회합니다. 전체 코드는 보내지 않습니다."
+                : examReview
+                  ? "문제 조건 · 데이터 열 설명 · 제출한 코드 · 이 문항의 기준 풀이와 채점 결과"
+                  : "수행 조건 · 변수 설명 · 데이터 미리보기 · 현재 코드"}
+            </p>
+            {!isStudy && !examReview && (
+              <>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={includeExecution}
+                    onChange={(e) => setIncludeExecution(e.target.checked)}
+                  />
+                  최근 실행 결과·오류도 첨부
+                  {result && result.code !== code && (
+                    <em>이전 코드의 실행 결과</em>
+                  )}
+                </label>
+                <small>전체 CSV와 기준 풀이·정답 키는 보내지 않습니다.</small>
+              </>
+            )}
+          </div>
+        )}
+        {scopedStudy && <StudyFilters filters={studyFilters} catalog={studyData.catalog} loadMock={studyData.loadMock} disabled={busy || !historyReady}
+          onChange={(filters) => { setStudyFilters(filters); setStudyConflict(null); setFormError(""); }}
+          onShortcut={(label, shortcut) => submit(label, undefined, { shortcut })} />}
+      </div>
       <div
         className="gemini-messages"
         id={`gemini-messages-${problem.id}`}
         ref={messages}
+        onScroll={({ currentTarget }) => {
+          followLatest.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 48;
+        }}
         role="log"
         aria-label={isStudy ? "전체 학습 AI 대화" : "이 문제의 AI 대화"}
         aria-live="polite"

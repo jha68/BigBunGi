@@ -1,3 +1,5 @@
+import Brand from "./Brand.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
 import { useRef, useState } from "react";
 import { guestJournal, guestCandidates } from "./guest-journal.js";
 import { equal, pathKey, patchLabel, readPatchValue } from "../../shared/learning-patch.mjs";
@@ -70,7 +72,8 @@ export default function GuestImport({ user, api, review, onComplete, onSkip }) {
     } finally { setBusy(false); }
   }
   return <main className="service-page guest-import">
-    <h1>이 브라우저의 변경분 가져오기</h1>
+    <header><Brand /><ThemeToggle /></header>
+    <article><h1>이 브라우저의 변경분 가져오기</h1>
     <p>가져올 계정: <strong>{user.email}</strong></p>
     <p>선택한 항목만 비회원 내용으로 바꿉니다. 선택하지 않은 코드·노트·답안은 계정 기록을 유지합니다. 공용 기기라면 본인이 작성한 내용인지 확인해 주세요.</p>
     <p>예전 비회원 기록은 수정 이력이 없어 직접 선택해야 합니다. 진행 중인 모의시험은 비회원 브라우저에 남습니다.</p>
@@ -93,6 +96,7 @@ export default function GuestImport({ user, api, review, onComplete, onSkip }) {
       {busy ? "가져오는 중…" : completed ? "계정 기록 다시 불러오기" : journal.pending ? "이전 가져오기 결과 확인" : `선택한 ${selected.size}개 항목 가져오기`}</button>
       <button disabled={busy} onClick={skip}>이번에는 건너뛰기</button></div>
     <p>건너뛰거나 선택하지 않은 항목은 다음 로그인에서 다시 확인할 수 있습니다. 가져온 뒤에도 비회원 원본은 이 브라우저에 남습니다.</p>
-    <ServiceLinks />
+    </article>
+    <footer><ServiceLinks /></footer>
   </main>;
 }
