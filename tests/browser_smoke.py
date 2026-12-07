@@ -8,6 +8,7 @@ import hashlib
 from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import async_playwright, expect
+from browser_profile import expect_profile
 
 ROOT=Path(__file__).resolve().parent.parent
 CACHE=ROOT/'.runtime'/'cdn-cache'
@@ -137,7 +138,12 @@ async def main():
                 print('BROWSER PASS:',pid,text.splitlines()[0],flush=True)
                 if kind==2:await page.screenshot(path=f'/tmp/bigbungi-{pid}.png',full_page=True)
         expected=sum(count for _,count in curriculum)
-        assert f'{expected} / 50' in await page.locator('.progress-caption strong').inner_text()
+        await expect_profile(page, f'{expected} / 50')
+        await page.get_by_role('button', name='학습 홈', exact=True).click()
+        await page.get_by_role('button', name='문제 이어 풀기', exact=True).click()
+        await expect(page.locator('.problem-heading h2')).to_have_text(titles[pid])
+        await expect(page.get_by_role('dialog', name='다시 풀기')).to_have_count(0)
+        await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_contain_text(solution['code'].splitlines()[0])
         await page.screenshot(path='/tmp/bigbungi-complete.png',full_page=True)
         await execute('import matplotlib\nmatplotlib.use("Agg")\nimport matplotlib.pyplot as plt\nplt.plot([1,2,3],[1,4,9])\nplt.title("Real Python plot")\nplt.show()')
         assert await page.locator('.result-plot').count()==1
