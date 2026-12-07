@@ -55,7 +55,7 @@ import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./Servic
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
 import { createPythonRunner } from "./python-runner.js";
 import { createPracticeWriter } from "./practice-storage.js";
-import "@fontsource-variable/inter";
+import "@fontsource-variable/public-sans";
 import "./styles.css";
 
 const BASE = import.meta.env.BASE_URL;
@@ -628,6 +628,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
         <div className="type-nav">
           <button
             className={`sidebar-home ${selected === "home" && !reviewOnly ? "active" : ""}`}
+            aria-current={selected === "home" && !reviewOnly ? "page" : undefined}
             onClick={selectHome}
           >
             <Home size={17} /> 학습 홈
@@ -642,10 +643,12 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
           {[1, 2, 3].map((type) => {
             const Icon = TYPE_INFO[type].icon;
             const passed = solvedProblems.filter((p) => p.type === type).length;
+            const active = !reviewOnly && selected !== "home" && !inMockExam && kind === type;
             return (
               <button
                 key={type}
-                className={`type-button ${!reviewOnly && selected !== "home" && !inMockExam && kind === type ? "active" : ""}`}
+                className={`type-button ${active ? "active" : ""}`}
+                aria-current={active ? "true" : undefined}
                 onClick={() => selectType(type)}
               >
                 <Icon size={18} />

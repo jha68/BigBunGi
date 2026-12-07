@@ -39,7 +39,7 @@
 .sync-card small {
   font-size: 11px;
   line-height: 1.8;
-  color: light-dark(#73839a, var(--dark-muted));
+  color: var(--text-muted);
 }
 .sync-card button {
   display: block;

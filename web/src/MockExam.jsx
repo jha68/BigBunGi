@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, ChevronDown, ClipboardCheck,
-  Clock3, ExternalLink, FileSpreadsheet, Flag, Loader2, Play, Terminal,
+  ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Check, ChevronDown, ClipboardCheck,
+  Clock3, ExternalLink, FileSpreadsheet, Flag, Loader2, Minus, Play, Terminal,
 } from "lucide-react";
 import CodeEditor from "./CodeEditor.jsx";
 import { ExamAnswerFields, ExamConsole, MockRunToolbar, TaskFiles } from "./MockExamControls.jsx";
@@ -271,7 +271,10 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
                 className={"mock-number is-" + status}
                 aria-label={(position + 1) + "번 · " + label + (flagged ? " · 검토 표시" : "")}
                 onClick={() => move(position)}>
-                {position + 1}{flagged && <Flag size={10} aria-hidden="true" />}
+                {position + 1}
+                {flagged && <Flag className="mock-number-flag" size={10} aria-hidden="true" />}
+                {status === "complete" && <Check className="mock-number-status" size={10} aria-hidden="true" />}
+                {status === "partial" && <Minus className="mock-number-status" size={10} aria-hidden="true" />}
               </button>
             );
           })}

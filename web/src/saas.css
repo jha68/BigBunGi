@@ -50,7 +50,7 @@
   font-size: 12px;
 }
 .saas-ad small {
-  color: light-dark(#64748b, var(--dark-muted));
+  color: var(--text-muted);
 }
 .saas-ad small,
 .saas-ad button {

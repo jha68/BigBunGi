@@ -1,39 +1,38 @@
 :root {
   color-scheme: dark;
-  --brand-green: #00d992;
-  --accent: light-dark(#087452, var(--brand-green));
-  --action-bg: var(--brand-green);
-  --action-hover: #4ade80;
-  --action-ink: #0a0a0a;
-  --theme-surface: light-dark(#fafbf9, #141414);
-  --theme-border: light-dark(#dce1dd, #262626);
-  --theme-heading: light-dark(#17211c, #fafafa);
-  --theme-text: light-dark(#202823, #fafafa);
-  --theme-secondary: light-dark(#56615a, #a1a1aa);
+  --color-primary: #00dc82;
+  --accent: light-dark(#067047, var(--color-primary));
+  --action-bg: var(--color-primary);
+  --action-hover: #00c16a;
+  --action-ink: var(--dark-page);
+  --theme-canvas: light-dark(#f8fafc, var(--dark-page));
+  --theme-surface: light-dark(#fff, var(--dark-surface));
+  --theme-border: light-dark(#d9e2ed, var(--dark-border));
+  --text-highlighted: light-dark(#0f172a, var(--dark-heading));
+  --text-default: light-dark(#26354d, var(--dark-text));
+  --text-muted: light-dark(#52627a, var(--dark-muted));
   --font-mono: "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
   --card-radius: 8px;
-  --dark-page: #0a0a0a;
-  --dark-sidebar: #0e0e0e;
-  --dark-inset: #101010;
-  --dark-raised: #1b1b1b;
-  --dark-hover: #222;
-  --dark-border: #262626;
-  --dark-control-border: #515156;
-  --dark-heading: #fafafa;
-  --dark-text: #fafafa;
-  --dark-muted: #a1a1aa;
-  --dark-teal: var(--brand-green);
-  --dark-teal-surface: #12251d;
-  --dark-teal-border: #28533f;
-  --dark-blue: #b2bfce;
-  --dark-blue-surface: #181b20;
-  --dark-blue-border: #343b45;
-  --dark-purple: #cabdcf;
-  --dark-purple-surface: #1f1b22;
-  --dark-purple-border: #3f3847;
-  --dark-amber: #f1cb88;
-  --dark-amber-surface: #3a2e21;
-  --dark-amber-border: #6e5435;
+  --dark-page: #020420;
+  --dark-sidebar: #080d26;
+  --dark-inset: #070c23;
+  --dark-surface: #101833;
+  --dark-raised: #17213c;
+  --dark-hover: #202e4c;
+  --dark-border: #283653;
+  --dark-control-border: #64748b;
+  --dark-heading: #fff;
+  --dark-text: #e2e8f0;
+  --dark-muted: #a8b7cd;
+  --dark-teal: var(--color-primary);
+  --dark-teal-surface: #0b2e32;
+  --dark-teal-border: #286356;
+  --dark-blue: #a7ceff;
+  --dark-blue-surface: #14274a;
+  --dark-blue-border: #365782;
+  --dark-amber: #fde68a;
+  --dark-amber-surface: #332b22;
+  --dark-amber-border: #715d3e;
   --dark-red: #f4adab;
   --dark-red-surface: #3a2530;
   --dark-red-border: #70444d;
@@ -59,12 +58,12 @@
   border: 1px solid var(--theme-border);
   border-radius: var(--card-radius);
   background: var(--theme-surface);
-  color: var(--theme-secondary);
+  color: var(--text-muted);
 }
 
 .theme-toggle:hover {
-  background: light-dark(#eef1ed, var(--dark-hover));
-  color: var(--theme-heading);
+  background: light-dark(#eef3f9, var(--dark-hover));
+  color: var(--text-highlighted);
 }
 
 .sync-screen > .theme-toggle {

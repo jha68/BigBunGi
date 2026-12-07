@@ -16,12 +16,11 @@ import {
 } from "./bracket-completion.js";
 
 const pythonHighlighting = syntaxHighlighting(HighlightStyle.define([
-  { tag: [tags.keyword, tags.operatorKeyword], color: "#ccbaf0" },
-  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "#4ade80" },
-  { tag: [tags.number, tags.bool, tags.atom, tags.escape], color: "#edc487" },
-  { tag: [tags.function(tags.variableName), tags.className, tags.typeName], color: "#9fc9ec" },
-  { tag: [tags.comment, tags.meta], color: "#92929b" },
-  { tag: [tags.operator, tags.punctuation], color: "#b8b8c0" },
+  { tag: [tags.keyword, tags.operatorKeyword], color: "var(--dark-blue)" },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "var(--color-primary)" },
+  { tag: [tags.number, tags.bool, tags.atom, tags.escape], color: "var(--dark-amber)" },
+  { tag: [tags.function(tags.variableName), tags.className, tags.typeName], color: "var(--dark-heading)" },
+  { tag: [tags.comment, tags.meta, tags.operator, tags.punctuation], color: "var(--dark-muted)" },
 ]));
 
 export default function CodeEditor({

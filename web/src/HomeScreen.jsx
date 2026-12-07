@@ -90,45 +90,55 @@ export default function HomeScreen({
               <h1>오늘은 무엇을 연습할까요?</h1>
               <p>유형별로 문제를 풀고, 쌓인 학습 기록을 AI와 함께 복습하세요.</p>
             </div>
-            <dl className="home-records" aria-label="학습 기록">
-              <div>
-                <dt>완료한 문제</dt>
-                <dd>{solved} <span>/ {catalog.length}</span></dd>
+            <div className="home-progress" role="group" aria-label="학습 기록">
+              <div className="home-progress-heading">
+                <strong>학습 진행률</strong>
+                <span>{catalog.length ? Math.round((solved / catalog.length) * 100) : 0}%</span>
               </div>
-              <div>
-                <dt>작성한 노트</dt>
-                <dd>{noteCount}</dd>
-              </div>
-              <div>
-                <dt><Highlighter size={13} /> 강조한 내용</dt>
-                <dd>{highlightCount}</dd>
-              </div>
-            </dl>
+              <progress aria-label="학습 진행률" value={solved} max={catalog.length || 1} />
+              <dl className="home-records">
+                <div>
+                  <dt>완료한 문제</dt>
+                  <dd>{solved} <span>/ {catalog.length}</span></dd>
+                </div>
+                <div>
+                  <dt>작성한 노트</dt>
+                  <dd>{noteCount}</dd>
+                </div>
+                <div>
+                  <dt><Highlighter size={13} /> 강조한 내용</dt>
+                  <dd>{highlightCount}</dd>
+                </div>
+              </dl>
+            </div>
           </div>
-          <div className="home-types">
-            {TYPES.map(({ type, title, icon: Icon, description }) => {
-              const problems = catalog.filter(
-                (problem) => problem.type === type,
-              );
-              return (
-                <button
-                  key={type}
-                  onClick={() => onSelectType(type)}
-                  disabled={!problems.length}
-                >
-                  <Icon size={25} />
-                  <small>
-                    작업형 {type}유형 · {problems.length}문제
-                  </small>
-                  <h2>{title}</h2>
-                  <p>{description}</p>
-                  <span>
-                    연습 시작 <ArrowRight size={15} />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <section className="home-practice" aria-labelledby="home-practice-title">
+            <h2 id="home-practice-title">작업형 연습</h2>
+            <div className="home-types">
+              {TYPES.map(({ type, title, icon: Icon, description }) => {
+                const problems = catalog.filter(
+                  (problem) => problem.type === type,
+                );
+                return (
+                  <button
+                    key={type}
+                    onClick={() => onSelectType(type)}
+                    disabled={!problems.length}
+                  >
+                    <div className="home-type-meta">
+                      <Icon size={20} aria-hidden="true" />
+                      <small>작업형 {type}유형 · {problems.length}문제</small>
+                    </div>
+                    <h3>{title}</h3>
+                    <p>{description}</p>
+                    <span className="home-type-action">
+                      연습 시작 <ArrowRight size={16} aria-hidden="true" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
           <div className="home-tools">
             <button className="home-mock-card" onClick={onMockExam}>
               <ClipboardList size={24} />

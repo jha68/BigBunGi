@@ -306,12 +306,20 @@
   box-shadow: inset 0 0 0 1px var(--mock-green);
   font-weight: 750;
 }
-.mock-number svg {
+.mock-number-flag {
   position: absolute;
   top: 2px;
   right: 2px;
   color: light-dark(#b05b05, var(--dark-amber));
   fill: light-dark(#f8d8a3, var(--dark-amber-border));
+}
+.mock-number-status {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+}
+.mock-number.is-partial .mock-number-status {
+  color: light-dark(#875111, var(--dark-amber));
 }
 .mock-workspace {
   display: grid;
