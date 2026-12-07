@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { verifyHomeAI } from "../home-ai.mjs";
 import { aiBody, fixture, turn } from "./helpers.mjs";
 
 const features = { AI_ENABLED: "false", HOME_AI_ENABLED: "true", OPENAI_API_KEY: "server-only-openai" };
@@ -128,4 +129,18 @@ test("a whole summary carries every record through chunking and completes with o
     assert.ok(summaries.some((text) => text.includes(document.id)));
   }
   assert.equal(await balance(f, user), 9);
+});
+
+test("deployment reports the failing provider endpoint and status without leaking API errors", async (t) => {
+  const fetcher = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: { code: "insufficient_quota", message: "sensitive key or input" } }, { status: 429 }));
+  await assert.rejects(verifyHomeAI("test-key"), {
+    message: "OpenAI /v1/decisions check failed for gpt-6-luna (HTTP 429 insufficient_quota).",
+  });
+  fetcher.mock.mockImplementation(async (url) => url.endsWith("/decisions")
+    ? Response.json({ answers: [choice("action", "answer")] })
+    : Response.json({ error: { code: "secret-input", message: "sensitive key or input" } }, { status: 403 }));
+  await assert.rejects(verifyHomeAI("test-key"), {
+    message: "OpenAI /v1/responses check failed for gpt-6-luna (HTTP 403).",
+  });
 });

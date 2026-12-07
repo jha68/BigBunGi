@@ -50,10 +50,18 @@ async function openAI(key, path, payload, signal) {
     signal,
   });
   if (!response.ok) {
-    await response.body?.cancel();
-    fail(502, response.status === 429
+    const payload = await response.json().catch(() => null);
+    const code = payload?.error?.code;
+    const message = response.status === 429
       ? "OpenAI 사용 한도에 도달했습니다. 잠시 후 다시 시도해 주세요."
-      : "OpenAI 요청을 완료하지 못했습니다. 연결과 API 사용 한도를 확인해 주세요.");
+      : "OpenAI 요청을 완료하지 못했습니다. 연결과 API 사용 한도를 확인해 주세요.";
+    // Provider error messages can echo keys or input. Keep only known diagnostic codes.
+    const knownCodes = ["insufficient_quota", "rate_limit_exceeded", "invalid_api_key", "model_not_found",
+      "unsupported_country_region_territory", "insufficient_permissions", "billing_hard_limit_reached",
+      "invalid_request_error", "unsupported_parameter", "invalid_value", "server_error"];
+    throw Object.assign(new Error(message), {
+      status: 502, providerStatus: response.status, providerCode: knownCodes.includes(code) ? code : null,
+    });
   }
   return response.json();
 }
@@ -126,17 +134,19 @@ export function makeHomeAnswer(question, context) {
 
 export async function verifyHomeAI(apiKey) {
   const question = "예시 노트에서 연습한 내용을 한 문장으로 요약해 주세요.";
-  const signal = AbortSignal.timeout(30000);
+  let path = "decisions";
   try {
-    const plan = await decideHomeQuestion(apiKey, question, signal);
+    const plan = await decideHomeQuestion(apiKey, question, AbortSignal.timeout(30000));
     if (plan.action === "clarify") throw new Error("missing decision");
-  } catch {
-    throw new Error("OpenAI Decisions check failed. Verify that the project key can use GPT-6 Luna on /v1/decisions and has API usage available.");
-  }
-  try {
-    await responseText(apiKey, question, [{ id: "t1-01", title: "연습용 기록", source: "풀이 노트", text: "pandas로 누락값을 찾았다." }], signal);
-  } catch {
-    throw new Error("OpenAI Responses check failed. Verify that the project key can use GPT-6 Luna on /v1/responses and has API usage available.");
+    path = "responses";
+    await responseText(apiKey, question, [{ id: "t1-01", title: "연습용 기록", source: "풀이 노트", text: "pandas로 누락값을 찾았다." }], AbortSignal.timeout(30000));
+  } catch (error) {
+    let detail = "invalid model response";
+    if (error.providerStatus) detail = [`HTTP ${error.providerStatus}`, error.providerCode].filter(Boolean).join(" ");
+    else if (error.name === "TimeoutError" || error.name === "AbortError") detail = "request timed out";
+    else if (error.message === "fetch failed") detail = "connection failed";
+    else if (error.message === "missing decision") detail = "model requested clarification for the sample";
+    throw new Error(`OpenAI /v1/${path} check failed for ${model} (${detail}).`);
   }
 }
 
