@@ -20,14 +20,14 @@
   padding: clamp(48px, 9vh, 112px) 20px;
   background: radial-gradient(ellipse at 50% 43%, color-mix(in srgb, var(--brand) 5%, transparent), transparent 65%);
 }
-.home-intro { text-align: center; }
+.home-intro { width: 100%; text-align: center; }
 .home-wordmark {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: .17em;
   margin: 0;
-  font-size: clamp(60px, 20cqi, 168px);
+  font-size: clamp(44px, 14cqi, 96px);
   font-weight: 800;
   letter-spacing: -.075em;
   line-height: 1.12;
@@ -43,26 +43,26 @@
   color: var(--action-ink);
 }
 .home-subtitle {
-  margin: clamp(16px, 2.3cqi, 26px) 0 0;
+  margin: clamp(12px, 1.5cqi, 18px) 0 0;
   font-size: clamp(15px, 2cqi, 21px);
   font-weight: 500;
   letter-spacing: -.035em;
   color: var(--text-default);
 }
 .home-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: clamp(32px, 4.3cqi, 52px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 10px;
+  width: min(100%, 21rem);
+  margin: clamp(28px, 3.5cqi, 40px) auto 0;
 }
 .home-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 8px;
   min-height: 48px;
-  padding: 12px clamp(16px, 2.2cqi, 28px);
+  padding: 12px 6px;
   border-radius: var(--button-radius);
   font-size: 15px;
   font-weight: 600;
@@ -73,16 +73,42 @@
 .home-ai-card { border: 1px solid var(--control-border); background: var(--theme-surface); }
 .home-ai-card svg { color: var(--accent); }
 .home-ai-card:hover { border-color: var(--accent-border); background: var(--theme-hover); }
-#home-ai-description {
-  margin: 16px auto 0;
+.home-ai-hint {
+  grid-column: 1 / -1;
+  position: relative;
+  margin: 3px 16px 0 0;
+  padding: 4px 39px 0 0;
   color: var(--text-muted);
   font-size: var(--font-ui);
-  line-height: 1.7;
+  line-height: 1.6;
+  text-align: right;
   word-break: keep-all;
   text-wrap: balance;
 }
-@container (max-width: 460px) {
-  #home-ai-description { max-width: 30ch; }
+.home-ai-hint::before, .home-ai-hint::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  border: solid var(--accent);
+  pointer-events: none;
+}
+.home-ai-hint::before {
+  inset: 7px 12px .8em auto;
+  width: 19px;
+  border-width: 0 2px 2px 0;
+  border-bottom-right-radius: 7px;
+}
+.home-ai-hint::after {
+  top: 7px;
+  right: 7px;
+  width: 12px;
+  height: 12px;
+  border-width: 2px 2px 0 0;
+  transform: rotate(-45deg);
+}
+@container (max-width: 275px) {
+  .home-actions { grid-template-columns: 1fr; }
+  .home-ai-card { margin-top: 8px; }
 }
 .main-shell:has(> .study-chat) {
   height: 100dvh;

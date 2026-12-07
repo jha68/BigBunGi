@@ -35,8 +35,8 @@ export default function HomeScreen({ studyData, resumeId, mode, onModeChange, on
             <button className="home-ai-card" aria-describedby="home-ai-description" onClick={() => onModeChange("ai")}>
               <Sparkles size={17} aria-hidden="true" /> AI 질문하기
             </button>
+            <p id="home-ai-description" className="home-ai-hint">AI가 풀이 기록에서 복습할 문제를 찾고, 내 노트의 핵심을 정리해 줘요.</p>
           </div>
-          <p id="home-ai-description">AI가 풀이 기록에서 복습할 문제를 찾고, 내 노트의 핵심을 정리해 줘요.</p>
         </div>
       )}
     </section>
