@@ -1,6 +1,6 @@
 # bigbungi.com SaaS 개발·스테이징·출시
 
-운영 주소는 `https://bigbungi.com/`, API는 같은 원본의 `/api`다. 무료 베타 배포는 Workers Custom Domain을 연결하지만 AI와 결제는 활성화하지 않는다. 기존 개인용 사이트 `https://bigbungi.junununseo.com/`는 `.github/workflows/pages.yml`, `web/public/CNAME`, `sync/deploy.mjs`로 계속 운영한다.
+공개 운영 주소는 `https://bigbungi.com/`, API는 같은 원본의 `/api`다. 무료 베타 배포는 Workers Custom Domain을 연결한다. 문제별 AI와 홈 AI는 배포 입력으로 설정한다. 개인용 연습실 운영은 종료했다.
 
 ## 가입·문의·탈퇴 변경 (2026-12-03)
 
@@ -193,7 +193,7 @@ Worker 업로드 성공 직후에도 공개 주소가 준비되는 동안 HTTP �
 
 ## 개인용 owner 기록 이전
 
-1. 개인 D1 `bigbungi-sync`를 `wrangler d1 export bigbungi-sync --remote --output <안전한-백업.sql>`로 백업한다. 파일과 SHA-256, 기존 Worker의 `HISTORY_KEY`, `PASSWORD_HASH` 등 복구 비밀값을 저장소 밖에 안전하게 보관한다. 기존 개인용 배포와 키를 변경하지 않는다.
+1. 개인 D1 `bigbungi-sync`를 `wrangler d1 export bigbungi-sync --remote --output <안전한-백업.sql>`로 백업한다. 파일과 SHA-256, 기존 Worker의 `HISTORY_KEY`, `PASSWORD_HASH` 등 복구 비밀값을 저장소 밖에 안전하게 보관한다.
 2. 원소유자가 Google 로그인한 계정의 `google_sub`를 운영자가 독립적으로 확인한다. 첫 가입자나 같은 이메일이라고 자동 인정하지 않는다.
 3. 이전 작업에만 SaaS Worker에 원본 D1의 `LEGACY_DB` 바인딩과 `LEGACY_OWNER_GOOGLE_SUB`, `LEGACY_BACKUP_SHA256`, `LEGACY_HISTORY_KEY` secrets를 추가한다. 기본 배포에는 원본 바인딩이 없다.
 4. 해당 계정으로 `/api/migration/owner`에 Origin/계정 헤더를 포함해 POST한다. 빈 대상 계정에만 원자적으로 복사하며 기존 SaaS 기록이 있거나 이미 이전한 경우 거부한다. 개인 Gemini API 키/설정은 가져오지 않는다. 대화 복호화 실패 시 전체 이전을 중단한다.
@@ -253,13 +253,13 @@ Worker를 먼저 실행하는 경로는 API와 빌드에서 생성한 R2 매니�
 
 운영 배포는 `SAAS_RELEASE_APPROVED=true`로 명시해야 한다. 무료 베타 workflow는 사용자가 수동 실행할 때 이를 지정하고 두 유료 기능은 끈다. 현 전환 배포 스크립트는 운영에서도 결제를 켤 때 테스트 키만 허용한다. 실제 결제 전환은 별도 출시 변경으로 `PAYMENTS_ENABLED=true`, `PAYMENTS_MODE=live`, `LIVE_PAYMENTS_ENABLED=true`, 운영 `live_ck_`/`live_sk_` 키를 함께 적용한다. 스테이징은 활성화된 결제 기능에 live 키를 거부한다.
 
-무료 베타 배포기는 운영 설정에만 아래 route를 추가한다. Cloudflare의 **Workers & Pages → 운영 Worker → Settings → Domains & Routes**에서 연결 결과를 확인한다. 개인용 CNAME은 수정하지 않는다.
+무료 베타 배포기는 운영 설정에만 아래 route를 추가한다. Cloudflare의 **Workers & Pages → 운영 Worker → Settings → Domains & Routes**에서 연결 결과를 확인한다.
 
 ```json
 { "routes": [{ "pattern": "bigbungi.com", "custom_domain": true }] }
 ```
 
-운영 HTTPS `/`, `/api/health`, 콘텐츠 인덱스, 로그인 콜백, R2 경로와 두 계정 격리를 다시 확인한다. D1 백업, 배포 버전, 암호화 키를 보관하고 결제 갱신 오류/미확정 주문을 감시한다. 문제가 생기면 결제 승인 건을 토스 조회 결과와 대조한 뒤 호환되는 이전 Worker와 유지된 R2 해시로 복구한다. 개인용 주소는 이전과 검증이 끝날 때까지 유지한다.
+운영 HTTPS `/`, `/api/health`, 콘텐츠 인덱스, 로그인 콜백, R2 경로와 두 계정 격리를 다시 확인한다. D1 백업, 배포 버전, 암호화 키를 보관하고 결제 갱신 오류/미확정 주문을 감시한다. 문제가 생기면 결제 승인 건을 토스 조회 결과와 대조한 뒤 호환되는 이전 Worker와 유지된 R2 해시로 복구한다.
 
 참고: [Cloudflare Static Assets](https://developers.cloudflare.com/workers/static-assets/binding/) · [Workers 자산 한도](https://developers.cloudflare.com/workers/platform/limits/) · [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) · [토스 자동결제](https://docs.tosspayments.com/guides/v2/billing) · [토스 API](https://docs.tosspayments.com/reference)
 

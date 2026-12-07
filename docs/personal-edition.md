@@ -1,34 +1,10 @@
-# BigBunGi 개인용 버전 운영 안내
+# BigBunGi 개인용 버전 기록
 
-기존 학습 사이트는 https://bigbungi.junununseo.com/ 에서 제공됩니다. 이 문서는 개인 비밀번호로 연결하는 동기화 서버, 개인 Gemini 키, GitHub Pages 배포를 관리할 때 사용합니다. 명령과 파일 경로는 저장소 루트를 기준으로 합니다. 새 SaaS의 운영 주소와 배포 절차는 별도 문서에 있습니다. [SaaS 도메인과 출시 절차](saas-deployment.md)
+개인용 연습실 운영은 종료했습니다. 이 문서는 기존 기록 복구에 필요한 저장 구조와 당시의 사용 흐름을 설명합니다. 현재 연습실은 bigbungi.com에서 이용할 수 있습니다. [BigBunGi](https://bigbungi.com/) · [개인용 기록 이전](saas-deployment.md#개인용-owner-기록-이전)
 
 ## 개인용 비밀번호 로그인 / 기기 간 동기화
 
-**Cloudflare 최초 연결을 완료하기 전에는 기존 브라우저 저장 모드로 동작합니다.** 비밀번호 창만 띄워 놓고 서버에 저장되는 것처럼 표시하지 않습니다. GitHub Pages는 화면·문제·데이터를 계속 제공하고, Cloudflare Worker와 D1이 개인용 로그인과 기록 저장을 담당합니다.
-
-[저장소 Actions secrets](https://github.com/jha68/BigBunGi/settings/secrets/actions)에 다음 세 값을 등록합니다. 비밀번호와 토큰을 채팅·소스 코드·일반 repository variables에 입력하지 마세요.
-
-| Secret 이름 | 등록할 값 |
-| --- | --- |
-| `CLOUDFLARE_ACCOUNT_ID` | `junununseo.com`을 관리하는 Cloudflare 계정의 Account ID |
-| `CLOUDFLARE_API_TOKEN` | 해당 계정의 Workers Scripts 편집·D1 편집·Account Settings 조회, 해당 도메인의 Zone 조회·Workers Routes 편집·DNS 편집 권한이 있는 토큰 |
-| `SYNC_PASSWORD` | 앱에 로그인할 개인용 비밀번호. 10–128자. |
-
-토큰은 [Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens)에서 만들고, 리소스는 해당 계정과 `junununseo.com`으로 제한합니다. Account ID는 Cloudflare 도메인 Overview에서 확인합니다. 토큰은 서버와 데이터베이스를 생성하기 위한 관리 권한이며, 웹앱 방문자에게 전달되지 않습니다.
-
-이 기능은 **Workers/D1 Free 플랜 전용**으로 운영합니다. Cloudflare 대시보드에서 Workers 플랜이 Free인지 확인한 다음, [저장소 Actions variables](https://github.com/jha68/BigBunGi/settings/variables/actions)에 `SYNC_FREE_PLAN_CONFIRMED` = `true`를 등록합니다. 계정이 이미 Workers Paid이면 등록하지 마세요. 무료 확인 표시가 없으면 secret을 모두 등록해도 서버 리소스를 만들지 않습니다. 이 표시는 사용자가 대시보드에서 확인했다는 뜻이며, 청구 정보를 API로 자동 판정하는 기능은 아닙니다. 스크립트는 플랜 업그레이드·유료 구독·결제 등록을 수행하지 않습니다. Free 플랜의 한도를 넘으면 Cloudflare의 무료 한도 제한에 따라 동기화가 실패할 수 있으며, 브라우저 기록은 남습니다. 기존 Gemini API 요청의 모델별 요금은 별도입니다.
-
-등록 후 [Actions](https://github.com/jha68/BigBunGi/actions/workflows/pages.yml) → **Run workflow**를 실행합니다. 기존 배포 절차가 다음을 자동으로 수행합니다.
-
-1. 서버·화면 테스트 실행.
-2. `bigbungi-sync` D1 데이터베이스를 생성하거나 기존 데이터베이스 재사용. 기존 기록은 삭제하지 않음.
-3. `bigbungi-sync` Worker와 `bigbungi-api.junununseo.com` 사용자 지정 도메인 연결. Cloudflare가 API 도메인의 DNS를 관리하며, 기존 앱 도메인의 레코드는 유지.
-4. 비밀번호를 계정별 salt와 PBKDF2-SHA256으로 해시하여 Worker secret으로 배포. 원문 비밀번호·관리 토큰은 화면 파일에 포함하지 않음.
-5. 실제 HTTPS 로그인과 인증된 기록 조회를 확인한 후, 로그인 화면이 활성화된 GitHub Pages 빌드 배포. 관리 권한·도메인 연결 검증에 실패하면 활성화하지 않음.
-
-이후에는 일반 작업 재배포 시 서버와 화면을 함께 갱신합니다. 비밀번호를 바꾸려면 `SYNC_PASSWORD` secret을 수정하고 다시 배포합니다. 이전 비밀번호로 발급한 세션은 새 비밀번호에서 무효가 됩니다. 세 secret 중 일부만 있는 경우에는 불완전한 설정으로 보고 배포를 중단합니다. 모두 없을 때는 기존 브라우저 저장 모드가 유지됩니다. **활성화 후 secret 세 개를 모두 삭제하면 다음 배포는 브라우저 저장 모드로 전환되므로, 로그인 유지가 필요하다면 삭제하지 마세요.**
-
-사용 흐름은 다음과 같습니다.
+개인용 GitHub Pages는 화면과 문제를 제공했고, `bigbungi-sync` Worker와 동명의 D1 데이터베이스가 개인용 로그인과 기록 저장을 담당했습니다. 비밀번호는 계정별 salt와 PBKDF2-SHA256으로 해시하여 Worker secret에 저장했습니다. 기존 학습 기록을 복구할 때는 D1과 기존 암호화 키가 필요합니다.
 
 - 비밀번호로 로그인하면 서버에 저장한 코드·입력 답안·풀이 노트·형광펜·문제별 통과 여부와 진행도를 복원합니다. Gemini API 키와 선택 모델, 문제별·홈 AI 대화도 별도 암호화 저장소에서 자동 복원합니다.
 - 모의시험의 제출 결과와 다시 풀기 표시는 계정에 저장됩니다. 기존 브라우저의 제출 결과도 로그인하면 가져오며, 회차 목록의 **최근 결과**에서 확인할 수 있습니다. 응시 중인 시험은 시작한 브라우저에서 이어서 풉니다.
@@ -37,7 +13,7 @@
 - 네트워크 오류·세션 만료 시 브라우저 기록을 유지합니다. 다시 저장하거나 로그인 후 이어갈 수 있습니다. 기기를 바꾸기 전에는 저장 완료를 확인하세요.
 - 두 기기가 같은 서버 버전에서 수정한 경우, 나중 저장은 충돌로 처리하며 자동으로 덮어쓰지 않습니다. 현재 기록 백업, 서버 기록 선택, 명시적인 서버 덮어쓰기를 지원합니다. 열린 다른 기기에 변경 사항을 실시간 반영하지는 않습니다.
 - 서버 세션은 HttpOnly·Secure·SameSite=Strict 쿠키로 관리하며 7일 후 만료됩니다. 로그아웃하면 서버 세션과 Gemini 메모리 상태를 지웁니다. 브라우저 백업은 보존되며, 공용 기기에서는 사용 후 브라우저 사이트 데이터도 지워 주세요.
-- GitHub Pages의 문제·데이터 파일은 공개 상태를 유지합니다. 비밀번호는 학습 기록 API 접근을 보호하며, 정적 파일 자체를 비공개로 바꾸지는 않습니다.
+- 운영 당시 GitHub Pages의 문제·데이터 파일은 공개 상태였습니다. 비밀번호는 학습 기록 API 접근을 보호하며, 정적 파일 자체를 비공개로 바꾸지는 않습니다.
 
 서버 테스트: `cd sync && npm ci && npm test`. 실제 Worker 런타임과 로컬 D1에서 인증·충돌·로그아웃·만료·로그인 시도 제한을 검사합니다. 두 브라우저 통합 테스트는 `VITE_SYNC_API_URL=https://bigbungi-api.junununseo.com npm run build --prefix web` 후 `web/dist`를 4195번 포트로 제공하고, `node sync/test-server.mjs`와 `.venv/bin/python tests/browser_sync.py`를 실행합니다. 외부 Cloudflare 계정이나 실제 비밀번호를 사용하지 않습니다.
 
@@ -78,20 +54,3 @@ API 키·모델은 로그인 비밀번호에서 파생된 서버 비밀값으로
 모델 목록은 공식 요금표에서 무료 플랜 지원이 확인되었거나 기본 입력·출력 단가 중 하나라도 USD/100만 토큰당 $1 미만인 모델을 포함합니다. 키로 조회 가능한 텍스트 생성 모델 중에서 입력 단가, 출력 단가 순으로 정렬하고 가격 미확인 무료 모델은 마지막에 표시합니다.
 
 무료 플랜 지원 표시는 배포 시 Google 공식 가격표에서 입력·출력 무료 구간을 확인해 생성합니다(`python -m bigbungi.model_access`). 조회 실패나 미등록 모델은 미확인으로 표시합니다. 공개 무료 지원 여부는 실제 API 키의 과금 등급·지역·잔여 한도를 보장하지 않으며, 모델 목록 조회 성공만으로 무료라고 판정하지 않습니다.
-
-## GitHub Pages / 도메인
-
-`main`에 push하면 `.github/workflows/pages.yml`이 다음을 수행합니다.
-
-1. 고정 버전 Python·Node 환경에서 원본 데이터와 정답 생성.
-2. Python 문제·모델 검증 및 JavaScript 채점 검증.
-3. Vite 빌드 후 GitHub Pages 아티팩트 배포.
-4. Pages의 도메인 설정을 확인하고, 공개 HTTPS 주소의 HTML·스크립트·Python worker·50문제 카탈로그를 실제 요청으로 검증.
-
-Cloudflare DNS 레코드는 다음과 같습니다. DNS 레코드를 직접 설정한 경우 Cloudflare API 토큰은 필요하지 않습니다.
-
-| 종류 | 이름 | 대상 | 프록시 |
-|---|---|---|---|
-| CNAME | `bigbungi` | `jha68.github.io` | DNS 전용 |
-
-저장소 관리자는 Settings → Pages에서 Source를 GitHub Actions로 선택하고 Custom domain에 `bigbungi.junununseo.com`을 저장합니다. 이 관리 설정은 GitHub 기본 배포 토큰으로 수정할 수 없습니다. 인증서 발급 후 Enforce HTTPS를 활성화합니다. DNS 전파와 인증서 발급은 별도로 시간이 걸릴 수 있습니다. 상대 경로로 빌드하므로 기본 주소 `https://jha68.github.io/BigBunGi/`와 사용자 지정 도메인에서 모두 실행할 수 있습니다.
