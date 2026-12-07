@@ -5,13 +5,13 @@ import { deploymentConfig, deploymentSecrets } from "./deploy.mjs";
 // Provision only the free beta's dedicated resources. Never copy staging or
 // personal records, and never retrieve or print stored Worker secrets.
 export async function prepareProduction(vars, { fetcher = fetch } = {}) {
-  deploymentConfig("production", {
+  const { vars: config } = deploymentConfig("production", {
     ...vars,
     SAAS_D1_ID: "11111111-1111-1111-1111-111111111111",
   });
   deploymentSecrets(vars);
-  if ([vars.SAAS_AI_ENABLED, vars.SAAS_PAYMENTS_ENABLED].some((v) => v === "true"))
-    throw new Error("The free beta release requires AI and payments to be disabled.");
+  if (config.PAYMENTS_ENABLED === "true" || (config.AI_ENABLED === "true" && config.AI_PROVIDER !== "workers-ai"))
+    throw new Error("The free beta release supports Workers AI for problem practice and requires payments to be disabled.");
 
   const name = "bigbungi-saas-production", bucket = name + "-runtime";
   async function api(path, data, allowMissing = false) {

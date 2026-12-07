@@ -11,6 +11,10 @@ on:
         description: Enable home AI when OPENAI_API_KEY is configured
         type: boolean
         default: true
+      practice_ai:
+        description: Enable problem questions and notes with Cloudflare Workers AI
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -26,7 +30,8 @@ jobs:
     env:
       SAAS_RELEASE_APPROVED: 'true'
       SAAS_APP_ORIGIN: https://bigbungi.com
-      SAAS_AI_ENABLED: 'false'
+      SAAS_AI_ENABLED: ${{ inputs.practice_ai && 'true' || 'false' }}
+      SAAS_AI_PROVIDER: workers-ai
       SAAS_PAYMENTS_ENABLED: 'false'
     steps:
       - uses: actions/checkout@v4

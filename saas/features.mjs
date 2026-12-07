@@ -1,6 +1,10 @@
 // Explicit switches also keep retained Worker secrets inactive after redeployment.
-export function aiEnabled(env) {
-  return env.AI_ENABLED === "true" && !!env.GEMINI_API_KEY?.trim();
+export function practiceAiProvider(env) {
+  if (env.AI_ENABLED !== "true") return null;
+  const provider = env.AI_PROVIDER || "gemini";
+  if (provider === "workers-ai" && typeof env.PRACTICE_AI?.run === "function") return provider;
+  if (provider === "gemini" && env.GEMINI_API_KEY?.trim()) return provider;
+  return null;
 }
 
 export function homeAiEnabled(env) {
@@ -23,5 +27,9 @@ export function paymentsEnabled(env) {
 }
 
 export function features(env) {
-  return { ai: aiEnabled(env), payments: paymentsEnabled(env), ...(homeAiEnabled(env) ? { homeAI: true } : {}) };
+  const provider = practiceAiProvider(env);
+  return {
+    ai: !!provider, payments: paymentsEnabled(env), ...(homeAiEnabled(env) ? { homeAI: true } : {}),
+    ...(provider === "workers-ai" ? { practiceAiProvider: provider } : {}),
+  };
 }

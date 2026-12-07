@@ -46,6 +46,12 @@ test("releases reuse production resources without choosing staging or personal d
   assert.ok(api.calls.every((call) => call.method === "GET"));
 });
 
+test("free beta can enable the Workers AI binding using the existing production resources", async () => {
+  const api = fakeApi(({ path }) => path === "/d1/database" ? [{ name, uuid: id }] : { name: name + "-runtime" });
+  assert.equal(await prepareProduction({ ...vars, SAAS_AI_ENABLED: "true", SAAS_AI_PROVIDER: "workers-ai" }, api), id);
+  assert.ok(api.calls.every(({ method }) => method === "GET"));
+});
+
 test("first release creates only the dedicated production database and missing runtime bucket", async () => {
   const api = fakeApi(({ path, method }) => {
     if (path === "/d1/database") return method === "GET" ? [] : { name, uuid: id };

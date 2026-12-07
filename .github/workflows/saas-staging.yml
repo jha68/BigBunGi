@@ -48,6 +48,7 @@ jobs:
           SAAS_D1_ID: ${{ vars.SAAS_D1_ID }}
           SAAS_APP_ORIGIN: ${{ vars.SAAS_APP_ORIGIN }}
           SAAS_AI_ENABLED: ${{ vars.SAAS_AI_ENABLED || 'false' }}
+          SAAS_AI_PROVIDER: ${{ vars.SAAS_AI_PROVIDER || 'gemini' }}
           SAAS_HOME_AI_ENABLED: ${{ vars.SAAS_HOME_AI_ENABLED || 'false' }}
           SAAS_PAYMENTS_ENABLED: ${{ vars.SAAS_PAYMENTS_ENABLED || 'false' }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}

@@ -1,7 +1,8 @@
 import { now, stmt, sha256, fail, json, body } from "./common.mjs";
-import { aiEnabled, homeAiEnabled } from "./features.mjs";
+import { practiceAiProvider, homeAiEnabled } from "./features.mjs";
 import { AI_RECOVERY_SECONDS, validConversationId, storedAI, unavailableAI } from "./ai-responses.mjs";
 import { homeAnswer, makeHomeAnswer } from "./home-ai.mjs";
+import { workersAiAnswer } from "./practice-ai.mjs";
 import {
   makeRequest,
   makeNoteRequest,
@@ -75,7 +76,8 @@ export async function cancelAI(env, userId, id) {
 }
 
 export async function generate(request, env, userId) {
-  if (!aiEnabled(env) && !homeAiEnabled(env))
+  const practice = practiceAiProvider(env), homeReady = homeAiEnabled(env);
+  if (!practice && !homeReady)
     fail(503, "AI 서비스를 준비 중입니다. 횟수는 차감되지 않습니다.");
   const input = await body(request, 256 * 1024);
   const {
@@ -87,21 +89,22 @@ export async function generate(request, env, userId) {
     question,
     history = [],
     instructions = "",
-  } = input;
+  } = input || {};
   const home = task === "study-filtered";
-  if (!(home ? homeAiEnabled(env) : aiEnabled(env)))
+  if (!(home ? homeReady : practice) || (task === "study" && practice !== "gemini"))
     fail(503, "AI 서비스를 준비 중입니다. 횟수는 차감되지 않습니다.");
   if (
     !/^[a-zA-Z0-9_-]{8,120}$/.test(requestId || "") ||
     !validConversationId(conversationId) || !Number.isSafeInteger(epoch) || epoch < 0 ||
     !["chat", "study", "study-filtered", "notes"].includes(task) ||
     (home && conversationId !== "home") ||
+    (practice === "workers-ai" && !home && conversationId === "home") ||
     !Array.isArray(history) ||
     history.length > 200
   )
     fail(400, "AI 요청 형식을 확인해 주세요.");
   const model = env.GEMINI_MODEL || "gemini-2.5-flash";
-  if (!home && !/^gemini-[a-zA-Z0-9._-]+$/.test(model))
+  if (!home && practice === "gemini" && !/^gemini-[a-zA-Z0-9._-]+$/.test(model))
     fail(503, "AI 모델 설정을 확인해 주세요.");
   let payload;
   try {
@@ -198,7 +201,9 @@ export async function generate(request, env, userId) {
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(90000)]);
     const text = home
       ? await homeAnswer(env.OPENAI_API_KEY, payload, signal)
-      : await geminiAnswer(env.GEMINI_API_KEY, model, payload, signal);
+      : practice === "workers-ai"
+        ? await workersAiAnswer(env.PRACTICE_AI, payload, signal)
+        : await geminiAnswer(env.GEMINI_API_KEY, model, payload, signal);
     if (request.signal.aborted) throw new Error("aborted");
     const output = JSON.stringify({ text, truncated: false, requestId });
     const completed = await stmt(

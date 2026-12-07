@@ -159,7 +159,7 @@ function Signup() {
 
 function Terms() {
   return <><p>시행일·버전: {POLICY_VERSION}</p>
-    <h2>무료 베타 이용</h2><p>빅분기는 빅데이터분석기사 실기 학습을 위한 문제·모의시험·브라우저 Python 실행·채점·수동 노트를 무료로 제공합니다. 홈 AI가 연결된 경우 답변 생성이 정상 완료되면 가입 시 제공한 AI 횟수에서 1회를 사용합니다. 결제는 준비 중입니다.</p>
+    <h2>무료 베타 이용</h2><p>빅분기는 빅데이터분석기사 실기 학습을 위한 문제·모의시험·브라우저 Python 실행·채점·수동 노트를 무료로 제공합니다. AI 질문과 복습 노트 생성이 정상 완료되면 가입 시 제공한 AI 횟수에서 각각 1회를 사용합니다. 결제는 준비 중입니다.</p>
     <h2>계정과 기록</h2><p>계정 기능은 만 14세 이상에게 제공합니다. Google 계정 접근 권한은 이용자가 관리합니다. 비회원 기록은 사용하는 브라우저에, 로그인한 학습 기록은 계정별로 보관됩니다. 브라우저 데이터 삭제 시 비회원 기록은 사라질 수 있습니다.</p>
     <h2>학습 자료의 범위</h2><p>이 서비스는 공식 시험 주관기관의 서비스가 아닙니다. 문제·데이터·연습 채점은 학습용이며 실제 시험 문제·채점 결과·합격을 보장하지 않습니다. 문제 오류는 문제 번호와 함께 신고해 주세요.</p>
     <h2>이용자의 권리와 이용 제한</h2><p>타인의 계정 이용, 다른 이용자의 정보 침해, 서비스 방해나 취약점 악용은 금지합니다. 제한이 필요한 경우 사유와 문의 방법을 안내하며, 긴급한 보호 조치가 필요하면 먼저 제한한 뒤 설명할 수 있습니다. 운영자의 책임은 관계 법령에 따릅니다.</p>
@@ -187,6 +187,7 @@ function Privacy() {
     <p>Cloudflare, Inc.(미국)에 웹 서비스 제공과 계정별 기록의 보관을 위탁합니다. 접속·로그인·저장 시 계정·학습 정보와 IP 주소·요청 정보가 암호화된 통신으로 전달됩니다. 국내 전용 저장을 보장하지 않으며, 처리 위치는 Cloudflare의 글로벌 네트워크와 데이터 배치에 따릅니다. 계정·학습 정보는 위 보유 기간과 아래 복구용 사본 기간을 적용합니다. <a href="https://www.cloudflare.com/network/" target="_blank" rel="noreferrer">네트워크 국가 목록</a> · <a href="https://developers.cloudflare.com/d1/configuration/data-location/" target="_blank" rel="noreferrer">데이터 배치 안내</a> · <a href="https://www.cloudflare.com/ko-kr/privacypolicy/" target="_blank" rel="noreferrer">Cloudflare 처리방침</a> · 개인정보 문의: privacyquestions@cloudflare.com</p>
     <p>Google LLC(미국)의 로그인 서비스와 Gmail 문의 메일을 이용합니다. 로그인할 때 인증 요청 정보가, 문의 이메일을 보낼 때 발신 주소·본문·첨부 자료가 Google을 통해 처리됩니다. Google 계정 비밀번호는 빅분기가 받지 않습니다. Google 자체 서비스의 처리 국가·보유 기간과 권리 행사는 <a href="https://policies.google.com/privacy?hl=ko" target="_blank" rel="noreferrer">Google 개인정보처리방침</a>을 확인해 주세요. 운영자가 수신한 문의 메일은 위 문의 보유 기간에 따라 직접 삭제합니다.</p>
     <p>연결된 홈 AI에서 질문을 보내면 범위 판별을 위해 질문 문장을 OpenAI(미국)의 API로 전송합니다. 답변 생성이 필요한 경우 질문과 선택한 범위의 문제 제목·노트·형광펜·과거 AI 문답 중 필요한 자료를 전송합니다. 답변 API의 응답 저장 옵션은 끄며, API 데이터의 모델 학습과 보안 로그 보유는 OpenAI API 데이터 처리 정책을 따릅니다. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noreferrer">OpenAI API 데이터 처리 정책</a></p>
+    <p>문제 화면에서 AI에게 질문하거나 복습 노트를 생성하면 Cloudflare Workers AI가 답변을 생성합니다. 질문에 포함된 문제·코드·선택한 실행 결과와 문제별 AI 대화, 또는 노트 생성에 필요한 문답과 요청 사항을 처리합니다. 모델 응답 저장 옵션은 끕니다. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" target="_blank" rel="noreferrer">Workers AI 데이터 처리 안내</a></p>
     <p>계정 제공에 필요한 위탁·보관은 계약 체결·이행을 위해 처리합니다. 계정 정보의 국외 보관을 원하지 않으면 계정을 만들지 않고 학습하거나 탈퇴·처리정지를 요청할 수 있습니다. 비회원도 웹페이지 제공에 필요한 Cloudflare 전송은 발생합니다.</p>
     <h2>삭제와 복구용 사본</h2><p>무료 베타 계정을 탈퇴하면 계정 정보, 학습 기록, 저장된 AI 대화·응답, 가입 사용권과 모든 로그인 세션을 운영 데이터베이스에서 삭제합니다. 현재 브라우저의 해당 계정 저장소도 정리합니다. 다른 기기의 브라우저 사본은 해당 기기에서 직접 삭제할 수 있습니다. 비회원 기록과 별도 개인용 사이트의 기록은 계정 탈퇴 대상에 포함되지 않습니다.</p>
     <p>Cloudflare D1의 복구용 사본은 요금제에 따라 7일 또는 최대 30일까지 남을 수 있습니다. 복구 작업 시 삭제 내역을 먼저 보존하고 다시 적용합니다. <a href="https://developers.cloudflare.com/d1/reference/time-travel/" target="_blank" rel="noreferrer">복구용 사본 안내</a></p>

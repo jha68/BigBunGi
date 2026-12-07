@@ -739,7 +739,9 @@ export function GeminiNoteGenerator({
         <small>AI 노트 생성은 준비 중입니다. 수동 노트는 계속 작성할 수 있습니다.</small>
       ) : ready ? (
         <small>
-          {tutor.saas ? '정상 완료 시 AI 1회 사용' : <>AI 질문과 동일한 모델:{" "}
+          {tutor.saas ? (tutor.saas.features?.practiceAiProvider === "workers-ai"
+            ? "문답을 Cloudflare Workers AI로 전송합니다. 정상 완료 시 AI 1회 사용"
+            : "정상 완료 시 AI 1회 사용") : <>AI 질문과 동일한 모델:{" "}
           {tutor.models.find((item) => item.name === tutor.model)?.label} · 같은
           API 키의 할당량·요금 적용</>}
         </small>
@@ -816,7 +818,8 @@ export function GeminiTutor({
 }) {
   const tutor = useContext(TutorContext);
   const isStudy = !!studyData;
-  const scopedStudy = isStudy && !!tutor.saas && (!tutor.saas.features?.ai || !!tutor.saas.features?.homeAI);
+  const worksWithCloudflare = tutor.saas?.features?.practiceAiProvider === "workers-ai";
+  const scopedStudy = isStudy && !!tutor.saas && (worksWithCloudflare || !tutor.saas.features?.ai || !!tutor.saas.features?.homeAI);
   const [studyFilters, setStudyFilters] = useState({}), [studyConflict, setStudyConflict] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false),
     [contextOpen, setContextOpen] = useState(false);
@@ -1448,7 +1451,10 @@ export function GeminiTutor({
           )}
         </div>
         <div className="gemini-composer-note">
-          <span>{aiUnavailable ? "AI 기능은 아직 연결되지 않았습니다." : scopedStudy ? "질문과 참고 범위에 포함된 자료는 OpenAI로 전송됩니다." : "질문·첨부 내용은 Google Gemini로 전송됩니다."}</span>
+          <span>{aiUnavailable ? "AI 기능은 아직 연결되지 않았습니다." : scopedStudy
+            ? "질문과 참고 범위에 포함된 자료는 OpenAI로 전송됩니다." : worksWithCloudflare
+              ? "질문·첨부 내용은 Cloudflare Workers AI로 전송됩니다."
+              : "질문·첨부 내용은 Google Gemini로 전송됩니다."}</span>
           <span>Enter 전송 · Shift+Enter 줄바꿈</span>
         </div>
       </form>

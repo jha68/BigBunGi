@@ -218,14 +218,18 @@ GitHub Actions의 **Deploy BigBunGi free beta** (`saas-production.yml`)를 `main
 
 - Worker: `bigbungi-saas-production`, Custom Domain: `bigbungi.com`.
 - D1: `bigbungi-saas-production`, R2: `bigbungi-saas-production-runtime`. 없으면 생성하고 이후 배포는 같은 자원을 재사용한다. 스테이징과 개인용 DB는 복사하거나 변경하지 않는다.
-- `APP_ORIGIN=https://bigbungi.com`, `AI_ENABLED=false`, `PAYMENTS_ENABLED=false`, `PAYMENTS_MODE=disabled`, `LIVE_PAYMENTS_ENABLED=false`. Gemini·토스 secrets는 읽지 않는다.
+- `APP_ORIGIN=https://bigbungi.com`, `PAYMENTS_ENABLED=false`, `PAYMENTS_MODE=disabled`, `LIVE_PAYMENTS_ENABLED=false`. 문제별 AI와 홈 AI는 각각 배포 입력으로 제어한다.
 - `workers_dev=false`, `preview_urls=false`. 운영 도메인만 사용하고 기존 스테이징 Worker는 계속 유지한다.
 
 ### 홈 AI 연결
 
 배포에서 선택할 GitHub environment 또는 저장소의 Actions secrets에 OpenAI 프로젝트 API 키를 `OPENAI_API_KEY`로 저장한다. 기본 `credentials_environment`는 `saas-staging`이다. `home_ai`를 선택한 상태에서 운영 workflow를 실행하면 실제 사용자 데이터가 없는 예시로 GPT-6 Luna의 Decisions와 Responses를 한 번씩 확인한 뒤 Worker secret으로 등록한다. 값이 없으면 배포는 계속하며 학습 기록 바로 조회를 제공한다. 키를 연결한 뒤 `https://bigbungi.com/api/health`의 `features.homeAI`와 로그인한 홈 질문을 확인한다. 운영에서 홈 AI를 끄려면 `home_ai`를 해제하고 다시 배포한다. 스테이징에만 활성화하려면 `SAAS_HOME_AI_ENABLED=true` 변수와 키를 설정한다.
 
-홈에 직접 입력한 질문은 질문 문장으로만 범위를 판별한다. 필터 선택과 판별 결과가 충돌하면 자료를 읽기 전에 확인한다. 빠른 조회 버튼은 제공자를 호출하지 않는다. 생성용 자료의 일반 입력 목표는 약 4,000토큰이며, 전체를 요청한 긴 자료는 나눠 요약한다. 제출 가능한 전체 입력은 추정 36,000토큰까지다. 답변을 정상 저장한 경우에만 기존 사용권 원장에서 1회를 차감한다. 문제별 질문과 노트 생성은 기존 `AI_ENABLED` 스위치를 따른다.
+홈에 직접 입력한 질문은 질문 문장으로만 범위를 판별한다. 필터 선택과 판별 결과가 충돌하면 자료를 읽기 전에 확인한다. 빠른 조회 버튼은 제공자를 호출하지 않는다. 생성용 자료의 일반 입력 목표는 약 4,000토큰이며, 전체를 요청한 긴 자료는 나눠 요약한다. 제출 가능한 전체 입력은 추정 36,000토큰까지다. 답변을 정상 저장한 경우에만 기존 사용권 원장에서 1회를 차감한다.
+
+### 문제별 질문과 복습 노트
+
+운영 workflow의 `practice_ai`를 사용하면 Workers AI `PRACTICE_AI` 바인딩으로 Gemma 4 26B A4B 모델을 호출한다. 바인딩은 별도의 모델 API 키 없이 현재 Cloudflare 계정에서 실행한다. Workers Free에서는 계정 전체에 하루 10,000 Neurons가 제공되고 한도를 소진하면 요청이 실패한다. 배포 과정은 임시 테스트 세션으로 운영 문제 질문과 노트 생성을 검증하고 테스트 계정과 사용권 기록을 정리한다. 스테이징에서는 `SAAS_AI_ENABLED=true`, `SAAS_AI_PROVIDER=workers-ai` 변수를 사용한다. [Workers AI 요금 안내](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 
 Google OAuth의 **기존 웹 클라이언트 → 승인된 리디렉션 URI**에 `https://bigbungi.com/api/auth/google/callback`을 추가한다. 스테이징 callback은 유지한다. 별도 운영 OAuth 클라이언트를 준비했다면 위 네 secrets 중 Google 두 값을 운영 GitHub environment에 등록하면 된다. callback 미등록 시 Google이 `redirect_uri_mismatch`를 반환하며, 비회원 학습과 별개로 실제 계정 로그인이 막힌다.
 

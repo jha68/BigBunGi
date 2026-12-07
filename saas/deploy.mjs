@@ -8,6 +8,7 @@ import { GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import { ensureLoginWaf } from "./login-waf.mjs";
 import { assertServiceContact } from "../shared/service-policy.mjs";
 import { HOME_AI_RATE, verifyHomeAI } from "./home-ai.mjs";
+import { verifyPracticeAI } from "./verify-practice-ai.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
 function enabled(vars, name) {
   const value = vars[name] || "false";
@@ -16,9 +17,15 @@ function enabled(vars, name) {
   return value === "true";
 }
 
+function configuredAiProvider(vars) {
+  const provider = vars.SAAS_AI_PROVIDER || "gemini";
+  if (!["gemini", "workers-ai"].includes(provider)) throw new Error("SAAS_AI_PROVIDER must be gemini or workers-ai.");
+  return provider;
+}
+
 export function deploymentSecrets(vars) {
   const names = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];
-  if (enabled(vars, "SAAS_AI_ENABLED")) names.push("GEMINI_API_KEY");
+  if (enabled(vars, "SAAS_AI_ENABLED") && configuredAiProvider(vars) === "gemini") names.push("GEMINI_API_KEY");
   if (enabled(vars, "SAAS_HOME_AI_ENABLED")) names.push("OPENAI_API_KEY");
   if (enabled(vars, "SAAS_PAYMENTS_ENABLED"))
     names.push(
@@ -71,6 +78,7 @@ export function deploymentConfig(environment, vars, r2Manifest = {}) {
   )
     throw new Error("Staging must use a separate hostname.");
   const name = "bigbungi-saas-" + environment;
+  const practiceEnabled = enabled(vars, "SAAS_AI_ENABLED"), practiceProvider = configuredAiProvider(vars);
   return {
     name,
     main: "worker.mjs",
@@ -78,6 +86,7 @@ export function deploymentConfig(environment, vars, r2Manifest = {}) {
     account_id: vars.CLOUDFLARE_ACCOUNT_ID,
     workers_dev: environment === "staging",
     preview_urls: false,
+    ...(practiceEnabled && practiceProvider === "workers-ai" ? { ai: { binding: "PRACTICE_AI" } } : {}),
     ratelimits: [
       {
         name: "GOOGLE_LOGIN_LIMITER",
@@ -102,7 +111,8 @@ export function deploymentConfig(environment, vars, r2Manifest = {}) {
     vars: {
       ENVIRONMENT: environment,
       APP_ORIGIN: origin.origin,
-      AI_ENABLED: String(enabled(vars, "SAAS_AI_ENABLED")),
+      AI_ENABLED: String(practiceEnabled),
+      AI_PROVIDER: practiceProvider,
       HOME_AI_ENABLED: String(enabled(vars, "SAAS_HOME_AI_ENABLED")),
       PAYMENTS_ENABLED: String(enabled(vars, "SAAS_PAYMENTS_ENABLED")),
       PAYMENTS_MODE: enabled(vars, "SAAS_PAYMENTS_ENABLED") ? "test" : "disabled",
@@ -178,6 +188,11 @@ async function deploy(environment) {
       // A newly attached domain also needs DNS and its managed certificate.
       attempts: environment === "production" ? 36 : 12,
     });
+    if (config.ai) {
+      await verifyPracticeAI(config.vars.APP_ORIGIN, (sql) =>
+        wrangler(["d1", "execute", "DB", "--remote", "--config", path, "--command", sql]));
+      console.log("Workers AI problem questions, notes and successful credit debits verified.");
+    }
     if (environment === "production") {
       try {
         await ensureLoginWaf(process.env);

@@ -115,6 +115,10 @@ test("deployment keeps resources separate and only connects the approved product
   assert.equal(production.vars.LIVE_PAYMENTS_ENABLED, "false");
   assert.equal(production.d1_databases[0].database_name, "bigbungi-saas-production");
   assert.equal(production.r2_buckets[0].bucket_name, "bigbungi-saas-production-runtime");
+  const withPractice = deploymentConfig("production", { ...productionVars, SAAS_AI_ENABLED: "true", SAAS_AI_PROVIDER: "workers-ai" });
+  assert.deepEqual(withPractice.ai, { binding: "PRACTICE_AI" });
+  assert.equal(withPractice.vars.AI_PROVIDER, "workers-ai");
+  assert.equal(production.ai, undefined);
   assert.throws(() => deploymentConfig("production", {
     ...productionVars, SAAS_APP_ORIGIN: vars.SAAS_APP_ORIGIN,
   }), /Production must use/);
@@ -153,6 +157,7 @@ test("basic staging requires only Google secrets; optional providers must be exp
   assert.deepEqual(deploymentSecrets(home), google);
   assert.deepEqual(deploymentSecrets({ ...home, SAAS_HOME_AI_ENABLED: "true" }), home);
   assert.throws(() => deploymentSecrets({ ...google, SAAS_HOME_AI_ENABLED: "true" }), /OPENAI_API_KEY/);
+  assert.deepEqual(deploymentSecrets({ ...home, SAAS_AI_ENABLED: "true", SAAS_AI_PROVIDER: "workers-ai" }), google);
   for (const flag of ["SAAS_AI_ENABLED", "SAAS_HOME_AI_ENABLED", "SAAS_PAYMENTS_ENABLED"])
     assert.throws(() => deploymentSecrets({ ...google, [flag]: "yes" }), /true or false/);
 });
