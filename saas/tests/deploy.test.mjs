@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { splitAssets } from "../build.mjs";
-import { deploymentConfig, deploymentSecrets } from "../deploy.mjs";
+import { deploymentConfig, deploymentSecrets, prepareReleaseSecrets } from "../deploy.mjs";
 test("large Pyodide assets retain public paths and hashes while leaving personal build unchanged", async () => {
   const temp = await mkdtemp(join(tmpdir(), "bigbungi-assets-"));
   try {
@@ -160,4 +160,34 @@ test("basic staging requires only Google secrets; optional providers must be exp
   assert.deepEqual(deploymentSecrets({ ...home, SAAS_AI_ENABLED: "true", SAAS_AI_PROVIDER: "workers-ai" }), google);
   for (const flag of ["SAAS_AI_ENABLED", "SAAS_HOME_AI_ENABLED", "SAAS_PAYMENTS_ENABLED"])
     assert.throws(() => deploymentSecrets({ ...google, [flag]: "yes" }), /true or false/);
+});
+
+test("routine releases keep the live Home AI binding and do not upload a candidate key", async () => {
+  const config = { vars: { ENVIRONMENT: "production", APP_ORIGIN: "https://bigbungi.com", HOME_AI_ENABLED: "true" } };
+  const google = { GOOGLE_CLIENT_ID: "google-id", GOOGLE_CLIENT_SECRET: "google-secret" };
+  const vars = { ...google, SAAS_HOME_AI_KEY_MODE: "reuse-active", OPENAI_API_KEY: "unverified" };
+  const active = async () => Response.json({ ok: true, environment: "production", features: { homeAI: true } });
+  const unexpected = async () => assert.fail("unexpected provider request");
+  const kept = structuredClone(config);
+  assert.deepEqual(await prepareReleaseSecrets(kept, vars, { fetcher: active, verify: unexpected }), google);
+  assert.deepEqual(kept.secrets.required, ["OPENAI_API_KEY"]);
+  assert.equal(kept.vars.HOME_AI_ENABLED, "true");
+
+  const inactive = async () => Response.json({ ok: true, environment: "production", features: { homeAI: false } });
+  const verify = async key => { assert.equal(key, "unverified"); throw new Error("rejected by provider"); };
+  await assert.rejects(prepareReleaseSecrets(config, vars, { fetcher: inactive, verify }), /rejected by provider/);
+  await assert.rejects(prepareReleaseSecrets(config, { ...vars, SAAS_HOME_AI_KEY_MODE: "verify-and-install" },
+    { fetcher: unexpected, verify }), /rejected by provider/);
+  await assert.rejects(prepareReleaseSecrets(config, vars, {
+    fetcher: async () => new Response(null, { status: 503 }), verify: unexpected,
+  }), /HTTP 503/);
+  const newKey = await prepareReleaseSecrets(config, vars, {
+    fetcher: inactive, verify: async key => assert.equal(key, "unverified"),
+  });
+  assert.equal(newKey.OPENAI_API_KEY, vars.OPENAI_API_KEY);
+  const initial = structuredClone(config);
+  assert.deepEqual(await prepareReleaseSecrets(initial, { ...vars, OPENAI_API_KEY: "" }, {
+    fetcher: inactive, verify: unexpected,
+  }), google);
+  assert.equal(initial.vars.HOME_AI_ENABLED, "false");
 });

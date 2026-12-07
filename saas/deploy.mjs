@@ -142,6 +142,36 @@ function wrangler(args, input) {
   if (result.status !== 0)
     throw new Error("Wrangler command failed: " + args.slice(0, 2).join(" "));
 }
+// On a routine production release, inherit the existing Worker binding. Only verified
+// candidates are ever placed in the secret bulk upload, including on first activation.
+export async function prepareReleaseSecrets(config, vars, { fetcher = fetch, verify = verifyHomeAI } = {}) {
+  let uploadHomeKey = config.vars.HOME_AI_ENABLED === "true";
+  if (uploadHomeKey && config.vars.ENVIRONMENT === "production" && vars.SAAS_HOME_AI_KEY_MODE === "reuse-active") {
+    const response = await fetcher(config.vars.APP_ORIGIN + "/api/health", {
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok && response.status !== 404)
+      throw new Error(`Cannot check the current production Home AI configuration (HTTP ${response.status}).`);
+    const health = response.ok ? await response.json() : null;
+    if (response.ok && (health?.ok !== true || health.environment !== "production" || !health.features))
+      throw new Error("Cannot verify the current production Home AI configuration.");
+    if (health?.features.homeAI === true) {
+      config.secrets = { required: ["OPENAI_API_KEY"] };
+      uploadHomeKey = false;
+      console.log("Home AI will inherit the active production Worker secret.");
+    } else if (!vars.OPENAI_API_KEY?.trim()) {
+      config.vars.HOME_AI_ENABLED = "false";
+      uploadHomeKey = false;
+      console.warn("::warning title=Home AI::No active or configured key. Home AI will remain disabled.");
+    }
+  }
+  const secrets = deploymentSecrets({ ...vars, SAAS_HOME_AI_ENABLED: String(uploadHomeKey) });
+  if (secrets.OPENAI_API_KEY) {
+    await verify(secrets.OPENAI_API_KEY);
+    console.log("GPT-6 Luna Decisions and Responses verified with a synthetic question.");
+  }
+  return secrets;
+}
 async function deploy(environment) {
   if (environment === "production") assertServiceContact();
   const manifest = JSON.parse(
@@ -149,11 +179,7 @@ async function deploy(environment) {
   );
   const config = deploymentConfig(environment, process.env, manifest),
     path = resolve(root, ".deploy-" + environment + ".json");
-  const secrets = deploymentSecrets(process.env);
-  if (secrets.OPENAI_API_KEY) {
-    await verifyHomeAI(secrets.OPENAI_API_KEY);
-    console.log("GPT-6 Luna Decisions and Responses verified with a synthetic question.");
-  }
+  const secrets = await prepareReleaseSecrets(config, process.env);
   await writeFile(path, JSON.stringify(config, null, 2));
   try {
     wrangler(["d1", "migrations", "apply", "DB", "--remote", "--config", path]);
