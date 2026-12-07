@@ -1,5 +1,5 @@
 // Public service information shared by the browser and the OAuth handler.
-export const POLICY_VERSION = "2026-12-03.2";
+export const POLICY_VERSION = "2026-12-07.1";
 // Public contact supplied by the operator; keep policy and support in sync.
 export const SERVICE_CONTACT = {
   operator: "운영자",

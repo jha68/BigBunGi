@@ -46,6 +46,7 @@ export async function verifyDeployment(config, manifest, {
       if (!health.ok || health.environment !== config.vars.ENVIRONMENT ||
           health.payments !== config.vars.PAYMENTS_MODE ||
           health.features?.ai !== (config.vars.AI_ENABLED === "true") ||
+          !!health.features?.homeAI !== (config.vars.HOME_AI_ENABLED === "true") ||
           health.features?.payments !== (config.vars.PAYMENTS_ENABLED === "true"))
         throw new Error(`GET ${origin}/api/health: deployed feature settings do not match`);
       if ((await json("/edition.json")).edition !== "saas")

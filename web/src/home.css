@@ -158,6 +158,97 @@
   max-width: 90%;
   margin-left: auto;
 }
+.home-ai-panel:has(.study-filters[open]) {
+  height: max(840px, calc(100dvh - 170px));
+}
+.study-controls {
+  padding: 10px 16px;
+  border-bottom: 1px solid light-dark(#dce6ef, var(--dark-border));
+  font-size: 12px;
+}
+.study-shortcuts, .study-conflict > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.study-shortcuts button, .study-filter-options > button, .study-conflict button {
+  border: 1px solid light-dark(#cedce8, var(--dark-border));
+  background: light-dark(#f5f9fc, var(--theme-surface));
+  color: light-dark(#31516a, var(--dark-blue));
+  border-radius: 6px;
+  padding: 5px 9px;
+}
+.study-shortcuts button:hover:not(:disabled), .study-conflict button:hover:not(:disabled) {
+  border-color: light-dark(#588b9c, var(--dark-blue));
+}
+.study-filters > summary {
+  cursor: pointer;
+  padding: 9px 0 2px;
+  font-weight: 650;
+}
+.study-filters > summary svg {
+  vertical-align: -2px;
+  margin-right: 3px;
+}
+.study-filters > summary span {
+  margin-left: 5px;
+  color: light-dark(#53728c, var(--dark-blue));
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.study-filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 7px;
+  padding: 7px 0 0;
+}
+.study-filter-options fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 7px 7px;
+  border: 1px solid light-dark(#dce6ef, var(--dark-border));
+  border-radius: 6px;
+}
+.study-filter-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.study-filter-options input {
+  margin: 0;
+}
+.study-filter-options select {
+  min-width: 0;
+  padding: 2px;
+  font: inherit;
+  color: inherit;
+  background: var(--theme-surface);
+  border: 1px solid light-dark(#dce6ef, var(--dark-border));
+  border-radius: 4px;
+}
+.study-specific {
+  max-width: 100%;
+  padding-top: 4px;
+  white-space: nowrap;
+}
+.study-conflict {
+  padding: 9px;
+  margin: 0 0 8px;
+  border: 1px solid light-dark(#e7ca85, var(--dark-amber-border));
+  border-radius: 6px;
+  background: light-dark(#fffbef, var(--dark-amber-surface));
+  color: light-dark(#51401d, var(--dark-amber));
+  font-size: 12px;
+}
+.study-conflict p {
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
 .gemini-study-coverage {
   font-size: 10px;
   color: light-dark(#668298, var(--dark-blue));

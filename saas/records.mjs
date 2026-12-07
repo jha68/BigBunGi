@@ -5,19 +5,21 @@ import {
   decryptSettings,
 } from "../sync/worker.js";
 import { conversationEpoch } from "./ai-responses.mjs";
+import { studyProblemId, validStudyScope } from "../shared/study-filters.mjs";
 
 const validId = (id) => /^(home|t[123]-\d{2}|r\d{2}-\d{2})$/.test(id);
-const validTurns = (turns) =>
+const validTurns = (turns, pid) =>
   Array.isArray(turns) &&
   turns.every(
     (turn) =>
       (!turn?.aiRequestId || /^[a-zA-Z0-9_-]{8,120}$/.test(turn.aiRequestId)) &&
-      (turn?.aiTerminal === undefined || typeof turn.aiTerminal === "boolean"),
+      (turn?.aiTerminal === undefined || typeof turn.aiTerminal === "boolean") &&
+      (turn?.studyScope === undefined || (pid === "home" && validStudyScope(turn.studyScope))),
   ) &&
   validConversation(
     turns.map((turn) => {
       if (!turn || typeof turn !== "object") return turn;
-      const { aiRequestId, aiTerminal, aiUnavailable, ...value } = turn;
+      const { aiRequestId, aiTerminal, aiUnavailable, studyScope, ...value } = turn;
       if (aiUnavailable !== undefined && !["deleted", "expired"].includes(aiUnavailable)) return null;
       return value.model === "server"
         ? { ...value, model: "models/gemini-server" }
@@ -26,11 +28,22 @@ const validTurns = (turns) =>
   );
 export async function recordRoute(request, env, userId, path) {
   if (path === "/conversations" && request.method === "GET") {
+    const search = new URL(request.url).searchParams;
+    const view = search.get("view"), ids = search.get("ids")?.split(",");
+    if ((view && !["index", "qa"].includes(view)) ||
+        (ids && (ids.length > 200 || !ids.every(studyProblemId))))
+      fail(400, "조회할 문제와 기록 종류를 확인해 주세요.");
+    const scope = search.get("scope") === "all" ? "all" : "practice";
+    const kinds = scope === "all"
+      ? "(kind LIKE 'conversation:t%' OR kind LIKE 'conversation:r%')"
+      : "kind LIKE 'conversation:t%'";
+    const selected = ids ? " AND kind IN (SELECT 'conversation:' || value FROM json_each(?))" : "";
     const rows = (
       await stmt(
         env,
-        "SELECT kind,data,updated_at FROM records WHERE user_id=? AND kind LIKE 'conversation:t%'",
+        "SELECT kind,data,updated_at FROM records WHERE user_id=? AND " + kinds + selected,
         userId,
+        ...(ids ? [JSON.stringify(ids)] : []),
       ).all()
     ).results;
     return json({
@@ -40,14 +53,16 @@ export async function recordRoute(request, env, userId, path) {
           id: row.kind.slice(13),
           turnIds: turns.map((x) => x.id),
           updatedAt: row.updated_at,
-          questions: turns
-            .slice(-5)
-            .map(({ id, question, answer, status }) => ({
-              id,
-              question: question.slice(0, 1000),
-              answer: answer.slice(0, 1500),
-              status,
-            })),
+          ...(view !== "index" ? {
+            questions: (view === "qa" ? turns.filter((turn) => turn.status === "complete" && !!turn.answer) : turns)
+              .slice(-5)
+              .map(({ id, question, answer, status }) => ({
+                id,
+                question: question.slice(0, 1000),
+                answer: answer.slice(0, 1500),
+                status,
+              })),
+          } : {}),
         };
       }),
       unavailable: [],
@@ -84,7 +99,7 @@ export async function recordRoute(request, env, userId, path) {
   if (
     !Number.isSafeInteger(value.revision) ||
     value.revision < 0 ||
-    !(field === "state" ? validState(value[field]) : validTurns(value[field]))
+    !(field === "state" ? validState(value[field]) : validTurns(value[field], pid))
   )
     fail(400, "저장할 기록을 확인해 주세요.");
   const result =
@@ -167,7 +182,7 @@ export async function importOwner(env, user) {
         "기존 대화 복호화 키를 확인해 주세요. 원본은 변경되지 않았습니다.",
       );
     }
-    if (!validTurns(turns)) fail(422, "기존 대화 형식을 확인해 주세요.");
+    if (!validTurns(turns, row.id)) fail(422, "기존 대화 형식을 확인해 주세요.");
     rows.push(["conversation:" + row.id, turns]);
   }
   // A concurrent import or destination write fails this whole D1 transaction.

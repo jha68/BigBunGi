@@ -1,6 +1,7 @@
 import { now, stmt, sha256, fail, json, body } from "./common.mjs";
-import { aiEnabled } from "./features.mjs";
+import { aiEnabled, homeAiEnabled } from "./features.mjs";
 import { AI_RECOVERY_SECONDS, validConversationId, storedAI, unavailableAI } from "./ai-responses.mjs";
+import { homeAnswer, makeHomeAnswer } from "./home-ai.mjs";
 import {
   makeRequest,
   makeNoteRequest,
@@ -74,7 +75,7 @@ export async function cancelAI(env, userId, id) {
 }
 
 export async function generate(request, env, userId) {
-  if (!aiEnabled(env))
+  if (!aiEnabled(env) && !homeAiEnabled(env))
     fail(503, "AI 서비스를 준비 중입니다. 횟수는 차감되지 않습니다.");
   const input = await body(request, 256 * 1024);
   const {
@@ -87,26 +88,31 @@ export async function generate(request, env, userId) {
     history = [],
     instructions = "",
   } = input;
+  const home = task === "study-filtered";
+  if (!(home ? homeAiEnabled(env) : aiEnabled(env)))
+    fail(503, "AI 서비스를 준비 중입니다. 횟수는 차감되지 않습니다.");
   if (
     !/^[a-zA-Z0-9_-]{8,120}$/.test(requestId || "") ||
     !validConversationId(conversationId) || !Number.isSafeInteger(epoch) || epoch < 0 ||
-    !["chat", "study", "notes"].includes(task) ||
+    !["chat", "study", "study-filtered", "notes"].includes(task) ||
+    (home && conversationId !== "home") ||
     !Array.isArray(history) ||
     history.length > 200
   )
     fail(400, "AI 요청 형식을 확인해 주세요.");
   const model = env.GEMINI_MODEL || "gemini-2.5-flash";
-  if (!/^gemini-[a-zA-Z0-9._-]+$/.test(model))
+  if (!home && !/^gemini-[a-zA-Z0-9._-]+$/.test(model))
     fail(503, "AI 모델 설정을 확인해 주세요.");
   let payload;
   try {
     payload =
-      task === "notes"
+      home ? makeHomeAnswer(question, context) : task === "notes"
         ? makeNoteRequest({ history, instructions })
         : task === "study"
           ? makeStudyRequest({ context, question, history })
           : makeRequest({ context, question, history });
-  } catch {
+  } catch (error) {
+    if (error.status) throw error;
     fail(400, "질문·컨텍스트·노트 생성 요청을 확인해 주세요.");
   }
   const fingerprint = await sha256(JSON.stringify({ task, payload, conversationId, epoch }));
@@ -189,34 +195,11 @@ export async function generate(request, env, userId) {
   }
   try {
     if (request.signal.aborted) throw new Error("aborted");
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": env.GEMINI_API_KEY,
-        },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(90000)]),
-      },
-    );
-    if (!response.ok) throw new Error("provider");
-    const result = await response.json(),
-      candidate = result.candidates?.[0];
-    const text = candidate?.content?.parts
-      ?.filter((x) => !x.thought && typeof x.text === "string")
-      .map((x) => x.text)
-      .join("\n");
-    // Partial output, safety blocks and MAX_TOKENS are not a successful completed answer.
-    if (
-      candidate?.finishReason !== "STOP" ||
-      result.promptFeedback?.blockReason ||
-      !text?.trim() ||
-      text.length > 60000 ||
-      request.signal.aborted
-    )
-      throw new Error("incomplete");
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(90000)]);
+    const text = home
+      ? await homeAnswer(env.OPENAI_API_KEY, payload, signal)
+      : await geminiAnswer(env.GEMINI_API_KEY, model, payload, signal);
+    if (request.signal.aborted) throw new Error("aborted");
     const output = JSON.stringify({ text, truncated: false, requestId });
     const completed = await stmt(
       env,
@@ -251,4 +234,24 @@ export async function generate(request, env, userId) {
       502,
     );
   }
+}
+
+async function geminiAnswer(apiKey, model, payload, signal) {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  if (!response.ok) throw new Error("provider");
+  const result = await response.json(), candidate = result.candidates?.[0];
+  const text = candidate?.content?.parts
+    ?.filter((x) => !x.thought && typeof x.text === "string")
+    .map((x) => x.text).join("\n");
+  if (candidate?.finishReason !== "STOP" || result.promptFeedback?.blockReason ||
+      !text?.trim() || text.length > 60000) throw new Error("incomplete");
+  return text;
 }

@@ -149,6 +149,10 @@ test("basic staging requires only Google secrets; optional providers must be exp
     ["TOSS_PAYMENT_CLIENT_KEY", "test_gck_widget"],
     ["BILLING_ENCRYPTION_KEY", "short"],
   ]) assert.throws(() => deploymentSecrets({ ...all, [key]: value }), new RegExp(key));
-  for (const flag of ["SAAS_AI_ENABLED", "SAAS_PAYMENTS_ENABLED"])
+  const home = { ...google, OPENAI_API_KEY: "server-only-openai" };
+  assert.deepEqual(deploymentSecrets(home), google);
+  assert.deepEqual(deploymentSecrets({ ...home, SAAS_HOME_AI_ENABLED: "true" }), home);
+  assert.throws(() => deploymentSecrets({ ...google, SAAS_HOME_AI_ENABLED: "true" }), /OPENAI_API_KEY/);
+  for (const flag of ["SAAS_AI_ENABLED", "SAAS_HOME_AI_ENABLED", "SAAS_PAYMENTS_ENABLED"])
     assert.throws(() => deploymentSecrets({ ...google, [flag]: "yes" }), /true or false/);
 });

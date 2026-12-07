@@ -632,7 +632,9 @@ function Plans({ onClose }) {
       {!saas.features.payments ? (
         <p className="saas-test">결제 서비스는 준비 중입니다. 무료 학습과 계정 저장을 이용할 수 있습니다.</p>
       ) : saas.testMode && <p className="saas-test">테스트 결제 환경입니다.</p>}
-      {!saas.features.ai && <p className="saas-test">AI 서비스는 준비 중입니다. 가입 시 받은 AI 10회는 보관되며, 서비스 연결 후 사용할 수 있습니다.</p>}
+      {!saas.features.ai && <p className="saas-test">{saas.features.homeAI
+        ? "가입 시 받은 AI 10회는 홈의 전체 학습 AI에서 사용할 수 있습니다."
+        : "AI 서비스는 준비 중입니다. 가입 시 받은 AI 10회는 보관되며, 서비스 연결 후 사용할 수 있습니다."}</p>}
       {saas.user ? (
         <p>
           AI 잔여: 월 구독 {r?.monthly || 0}회 + 가입·구매 {r?.permanent || 0}회

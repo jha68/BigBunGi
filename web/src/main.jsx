@@ -90,6 +90,14 @@ async function jsonFile(path) {
     );
   return r.json();
 }
+const studyMockFiles = new Map();
+function studyMockFile(path) {
+  if (!studyMockFiles.has(path)) studyMockFiles.set(path, jsonFile(path).catch((error) => {
+    studyMockFiles.delete(path);
+    throw error;
+  }));
+  return studyMockFiles.get(path);
+}
 
 function Badge({ children, tone = "" }) {
   return <span className={`badge ${tone}`}>{children}</span>;
@@ -425,8 +433,8 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     setHomeMode("overview");
     select("home");
   }
-  function navigateMockExam(mode, round) {
-    setMockExamView(mode ? { mode, round } : null);
+  function navigateMockExam(mode, round, problemId) {
+    setMockExamView(mode ? { mode, round, problemId } : null);
     window.scrollTo({ top: 0 });
   }
   function selectMockExam(mode) {
@@ -835,6 +843,9 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
         ) : selected === "home" ? (
           <HomeScreen
             syncStatus={syncControls?.status || "local"}
+            managed={SAAS_ENABLED}
+            mockExam={mockExam.saved}
+            loadMock={studyMockFile}
             catalog={catalog}
             notes={notes}
             highlights={highlights}
@@ -844,8 +855,13 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
             onMockExam={() => selectMockExam()}
             onSelectType={selectType}
             onSelect={(id) => {
-              if (catalog.some((entry) => entry.id === id)) select(id);
-              else notify("문제 목록에서 찾을 수 없는 문제입니다.");
+              if (catalog.some((entry) => entry.id === id)) return select(id);
+              const match = /^r(0[2-9]|1[0-2])-\d{2}$/.exec(id);
+              if (match) {
+                const round = Number(match[1]);
+                select("mock-exam");
+                navigateMockExam(mockExam.saved.completed[round] ? "result" : "prepare", round, id);
+              } else notify("문제 목록에서 찾을 수 없는 문제입니다.");
             }}
           />
         ) : !problem ? (

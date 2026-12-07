@@ -3,6 +3,10 @@ export function aiEnabled(env) {
   return env.AI_ENABLED === "true" && !!env.GEMINI_API_KEY?.trim();
 }
 
+export function homeAiEnabled(env) {
+  return env.HOME_AI_ENABLED === "true" && !!env.OPENAI_API_KEY?.trim();
+}
+
 export function paymentsEnabled(env) {
   if (env.PAYMENTS_ENABLED !== "true") return false;
   const prefix = env.PAYMENTS_MODE === "test"
@@ -19,5 +23,5 @@ export function paymentsEnabled(env) {
 }
 
 export function features(env) {
-  return { ai: aiEnabled(env), payments: paymentsEnabled(env) };
+  return { ai: aiEnabled(env), payments: paymentsEnabled(env), ...(homeAiEnabled(env) ? { homeAI: true } : {}) };
 }

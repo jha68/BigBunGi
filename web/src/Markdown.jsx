@@ -43,7 +43,7 @@ export default memo(function Markdown({ text, onSelectProblem }) {
     ? {
         ...components,
         a({ href, children }) {
-          const match = /^#(t[123]-\d{2})$/.exec(href || "");
+          const match = /^#((?:t[123]|r(?:0[2-9]|1[0-2]))-\d{2})$/.exec(href || "");
           return match ? (
             <a
               href={href}

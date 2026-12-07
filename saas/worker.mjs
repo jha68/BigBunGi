@@ -9,6 +9,7 @@ import { features, paymentsEnabled } from "./features.mjs";
 import { GOOGLE_LOGIN_PATH, GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import largeAssets from "./generated/r2-manifest.json";
 import { storedAI, expireResponses } from "./ai-responses.mjs";
+import { routeHomeQuestion } from "./home-ai.mjs";
 
 export default {
   async fetch(request, env) {
@@ -69,6 +70,8 @@ export default {
           return json({ ok: true }, 200, {
             "Set-Cookie": await logout(request, env),
           });
+        if (path === "/api/ai/study/route" && request.method === "POST")
+          return await routeHomeQuestion(request, env, user.id);
         if (path === "/api/ai" && request.method === "POST")
           return await generate(request, env, user.id);
         const aiResult = /^\/api\/ai\/([a-zA-Z0-9_-]{8,120})$/.exec(path);

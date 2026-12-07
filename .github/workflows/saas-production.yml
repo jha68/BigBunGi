@@ -7,6 +7,10 @@ on:
         type: environment
         default: saas-staging
         required: true
+      home_ai:
+        description: Enable home AI when OPENAI_API_KEY is configured
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -63,7 +67,11 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       - name: Deploy free beta to bigbungi.com and verify HTTPS/R2
-        run: npm run deploy:production
+        run: |
+          if [[ "$HOME_AI_REQUESTED" == 'true' && "$SAAS_HOME_AI_ENABLED" == 'false' ]]; then
+            echo '::warning title=Home AI::Configure the OPENAI_API_KEY Actions secret to enable typed home questions.'
+          fi
+          npm run deploy:production
         working-directory: saas
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.SAAS_CLOUDFLARE_API_TOKEN }}
@@ -71,3 +79,6 @@ jobs:
           SAAS_D1_ID: ${{ steps.resources.outputs.database_id }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          HOME_AI_REQUESTED: ${{ inputs.home_ai }}
+          SAAS_HOME_AI_ENABLED: ${{ inputs.home_ai && secrets.OPENAI_API_KEY != '' && 'true' || 'false' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

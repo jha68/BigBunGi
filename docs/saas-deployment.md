@@ -221,6 +221,12 @@ GitHub Actions의 **Deploy BigBunGi free beta** (`saas-production.yml`)를 `main
 - `APP_ORIGIN=https://bigbungi.com`, `AI_ENABLED=false`, `PAYMENTS_ENABLED=false`, `PAYMENTS_MODE=disabled`, `LIVE_PAYMENTS_ENABLED=false`. Gemini·토스 secrets는 읽지 않는다.
 - `workers_dev=false`, `preview_urls=false`. 운영 도메인만 사용하고 기존 스테이징 Worker는 계속 유지한다.
 
+### 홈 AI 연결
+
+배포에서 선택할 GitHub environment 또는 저장소의 Actions secrets에 OpenAI 프로젝트 API 키를 `OPENAI_API_KEY`로 저장한다. 기본 `credentials_environment`는 `saas-staging`이다. `home_ai`를 선택한 상태에서 운영 workflow를 실행하면 실제 사용자 데이터가 없는 예시로 GPT-6 Luna의 Decisions와 Responses를 한 번씩 확인한 뒤 Worker secret으로 등록한다. 값이 없으면 배포는 계속하며 학습 기록 바로 조회를 제공한다. 키를 연결한 뒤 `https://bigbungi.com/api/health`의 `features.homeAI`와 로그인한 홈 질문을 확인한다. 운영에서 홈 AI를 끄려면 `home_ai`를 해제하고 다시 배포한다. 스테이징에만 활성화하려면 `SAAS_HOME_AI_ENABLED=true` 변수와 키를 설정한다.
+
+홈에 직접 입력한 질문은 질문 문장으로만 범위를 판별한다. 필터 선택과 판별 결과가 충돌하면 자료를 읽기 전에 확인한다. 빠른 조회 버튼은 제공자를 호출하지 않는다. 생성용 자료의 일반 입력 목표는 약 4,000토큰이며, 전체를 요청한 긴 자료는 나눠 요약한다. 제출 가능한 전체 입력은 추정 36,000토큰까지다. 답변을 정상 저장한 경우에만 기존 사용권 원장에서 1회를 차감한다. 문제별 질문과 노트 생성은 기존 `AI_ENABLED` 스위치를 따른다.
+
 Google OAuth의 **기존 웹 클라이언트 → 승인된 리디렉션 URI**에 `https://bigbungi.com/api/auth/google/callback`을 추가한다. 스테이징 callback은 유지한다. 별도 운영 OAuth 클라이언트를 준비했다면 위 네 secrets 중 Google 두 값을 운영 GitHub environment에 등록하면 된다. callback 미등록 시 Google이 `redirect_uri_mismatch`를 반환하며, 비회원 학습과 별개로 실제 계정 로그인이 막힌다.
 
 Cloudflare 토큰에는 운영 자원에 대한 Workers Scripts/D1/R2 권한과 `bigbungi.com` Custom Domain을 연결할 권한이 필요하다. 영역은 Active 상태여야 한다. 도메인 단계에서 권한 오류가 나면 해당 SaaS 토큰의 Zone Read/Workers Routes Edit 범위에 `bigbungi.com`을 포함하고 다시 실행한다. 토큰을 교체하면 선택한 GitHub environment의 `SAAS_CLOUDFLARE_API_TOKEN`도 갱신한다. 비밀값을 로그나 저장소에 넣지 않는다.

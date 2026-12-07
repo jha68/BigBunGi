@@ -339,9 +339,9 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
 
 function ExamResults({
   exam, attempt, load, noteRecords, runner, updateRetry,
-  markedIds, showMarked, onToggleRetryMark, adsEligible,
+  markedIds, showMarked, onToggleRetryMark, adsEligible, initialProblemId,
 }) {
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = useState(initialProblemId || null);
   const [markedOnly, setMarkedOnly] = useState(showMarked);
   const markFilter = useRef(null);
   const retryPrefix = "mock-review:" + attempt.id + ":";
@@ -552,7 +552,7 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
             if (submitted) {
               return (
                 <ExamResults
-                  key={submitted.id}
+                  key={submitted.id + ":" + (view.problemId || "")}
                   exam={exam}
                   attempt={submitted}
                   load={load}
@@ -561,6 +561,7 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
                   updateRetry={(problemId, change) => updateRetry(submitted, problemId, change)}
                   markedIds={saved.retryMarks?.[exam.round] ?? []}
                   showMarked={view.mode === "marked"}
+                  initialProblemId={view.problemId}
                   onToggleRetryMark={(problemId) => toggleRetryMark(exam.round, problemId)}
                   adsEligible={!saved.active}
                 />

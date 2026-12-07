@@ -7,6 +7,7 @@ import { verifyDeployment } from "./verify-deployment.mjs";
 import { GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import { ensureLoginWaf } from "./login-waf.mjs";
 import { assertServiceContact } from "../shared/service-policy.mjs";
+import { HOME_AI_RATE, verifyHomeAI } from "./home-ai.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
 function enabled(vars, name) {
   const value = vars[name] || "false";
@@ -18,6 +19,7 @@ function enabled(vars, name) {
 export function deploymentSecrets(vars) {
   const names = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];
   if (enabled(vars, "SAAS_AI_ENABLED")) names.push("GEMINI_API_KEY");
+  if (enabled(vars, "SAAS_HOME_AI_ENABLED")) names.push("OPENAI_API_KEY");
   if (enabled(vars, "SAAS_PAYMENTS_ENABLED"))
     names.push(
       "TOSS_PAYMENT_CLIENT_KEY", "TOSS_PAYMENT_SECRET_KEY",
@@ -76,11 +78,18 @@ export function deploymentConfig(environment, vars, r2Manifest = {}) {
     account_id: vars.CLOUDFLARE_ACCOUNT_ID,
     workers_dev: environment === "staging",
     preview_urls: false,
-    ratelimits: [{
-      name: "GOOGLE_LOGIN_LIMITER",
-      namespace_id: environment === "production" ? "1652078102" : "1652078101",
-      simple: GOOGLE_LOGIN_RATE,
-    }],
+    ratelimits: [
+      {
+        name: "GOOGLE_LOGIN_LIMITER",
+        namespace_id: environment === "production" ? "1652078102" : "1652078101",
+        simple: GOOGLE_LOGIN_RATE,
+      },
+      {
+        name: "HOME_AI_LIMITER",
+        namespace_id: environment === "production" ? "1652078104" : "1652078103",
+        simple: HOME_AI_RATE,
+      },
+    ],
     ...(environment === "production"
       ? { routes: [{ pattern: "bigbungi.com", custom_domain: true }] }
       : {}),
@@ -94,6 +103,7 @@ export function deploymentConfig(environment, vars, r2Manifest = {}) {
       ENVIRONMENT: environment,
       APP_ORIGIN: origin.origin,
       AI_ENABLED: String(enabled(vars, "SAAS_AI_ENABLED")),
+      HOME_AI_ENABLED: String(enabled(vars, "SAAS_HOME_AI_ENABLED")),
       PAYMENTS_ENABLED: String(enabled(vars, "SAAS_PAYMENTS_ENABLED")),
       PAYMENTS_MODE: enabled(vars, "SAAS_PAYMENTS_ENABLED") ? "test" : "disabled",
       LIVE_PAYMENTS_ENABLED: "false",
@@ -130,6 +140,10 @@ async function deploy(environment) {
   const config = deploymentConfig(environment, process.env, manifest),
     path = resolve(root, ".deploy-" + environment + ".json");
   const secrets = deploymentSecrets(process.env);
+  if (secrets.OPENAI_API_KEY) {
+    await verifyHomeAI(secrets.OPENAI_API_KEY);
+    console.log("GPT-6 Luna Decisions and Responses verified with a synthetic question.");
+  }
   await writeFile(path, JSON.stringify(config, null, 2));
   try {
     wrangler(["d1", "migrations", "apply", "DB", "--remote", "--config", path]);

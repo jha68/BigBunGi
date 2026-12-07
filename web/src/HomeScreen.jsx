@@ -45,8 +45,11 @@ export default function HomeScreen({
   onSelectType,
   onMockExam,
   syncStatus,
+  mockExam,
+  loadMock,
+  managed,
 }) {
-  const studyData = { catalog, notes, highlights, progress, syncStatus };
+  const studyData = { catalog, notes, highlights, progress, syncStatus, mockExam, loadMock };
   const noteCount = catalog.filter(({ id }) => notes[id]?.trim()).length;
   const highlightCount = catalog.reduce(
     (sum, { id }) =>
@@ -145,7 +148,7 @@ export default function HomeScreen({
                 복습하세요.
               </p>
               <small>
-                문제별 AI와 같은 키·모델을 사용하고 대화는 별도로 저장합니다.
+                {managed ? "참고할 유형, 문제 조건, 학습 자료를 선택할 수 있습니다." : "문제별 AI와 같은 키·모델을 사용하고 대화는 별도로 저장합니다."}
               </small>
             </div>
             <ArrowRight size={21} />
