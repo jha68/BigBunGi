@@ -396,28 +396,33 @@
   margin-bottom: 0;
 }
 .gemini-question {
-  border: 1px solid var(--info-border);
-  border-radius: 9px 9px 2px 9px;
-  padding: 10px 12px;
-  background: var(--info-surface);
-  margin-left: 21px;
+  width: fit-content;
+  max-width: 80%;
+  margin-left: auto;
+  padding: 12px 16px;
+  background: var(--theme-hover);
+  border: 1px solid var(--theme-border);
+  border-radius: 12px;
 }
 .gemini-question p {
-  font-size: 11px;
-  line-height: 1.85;
-  color: var(--info);
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-default);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
 }
 .gemini-question small {
-  color: var(--info);
-  font-size: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
   display: block;
-  margin-top: 5px;
+  margin-top: 4px;
 }
 .gemini-answer {
   margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--theme-surface);
 }
 .gemini-answer-label {
   display: flex;
@@ -436,9 +441,9 @@
   color: var(--text-muted);
 }
 .gemini-markdown {
-  font-size: 11px;
+  font-size: 15px;
   color: var(--text-default);
-  line-height: 1.9;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .gemini-markdown p {
@@ -534,7 +539,7 @@
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-family: "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   max-height: 360px;
   overflow-y: auto;
 }
@@ -571,8 +576,8 @@
   gap: 6px;
 }
 .gemini-input-wrap:focus-within {
-  border-color: var(--info);
-  box-shadow: 0 0 0 2px var(--theme-raised);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-surface);
 }
 .gemini-input-wrap textarea {
   flex: 1;
@@ -582,8 +587,8 @@
   border: 0;
   background: transparent;
   color: var(--text-highlighted);
-  line-height: 1.8;
-  font-size: 11px;
+  line-height: 1.6;
+  font-size: 14px;
   padding: 0;
   outline: none;
 }
@@ -635,7 +640,7 @@
   color: var(--danger);
 }
 .gemini-api-error {
-  font-family: "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 360px;

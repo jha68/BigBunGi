@@ -1,5 +1,6 @@
 :root {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01";
   color: var(--text-default);
   background: var(--theme-canvas);
   font-synthesis: none;
@@ -44,7 +45,7 @@ a {
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 input:focus,
 textarea:focus {
@@ -59,9 +60,6 @@ button {
 }
 button svg {
   flex-shrink: 0;
-}
-button:hover:not(:disabled) {
-  filter: brightness(0.98);
 }
 code,
 pre,
@@ -106,7 +104,7 @@ svg {
   padding: 0 13px 32px;
   color: var(--text-highlighted);
   font-size: 29px;
-  font-weight: 850;
+  font-weight: 600;
   letter-spacing: -1.3px;
   line-height: 1;
 }
@@ -116,20 +114,22 @@ svg {
 .brand small {
   display: block;
   color: var(--text-muted);
-  letter-spacing: 1.2px;
-  font-size: 8px;
+  font-family: var(--font-mono);
+  letter-spacing: .08em;
+  font-size: 10px;
   font-weight: 500;
-  margin-top: 11px;
+  margin-top: 6px;
 }
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 32px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--card-radius);
-  color: var(--accent);
-  background: var(--accent-surface);
+  width: 36px;
+  height: 36px;
+  border-radius: var(--button-radius);
+  color: var(--action-ink);
+  background: var(--action-bg);
+  font: italic 400 32px/1 var(--font-serif);
+  letter-spacing: -.04em;
 }
 .sidebar-label {
   font-size: 11px;
@@ -165,12 +165,12 @@ svg {
   color: var(--accent);
 }
 .badge.type2 {
-  background: var(--theme-raised);
-  color: var(--info);
+  background: var(--accent-surface);
+  color: var(--accent);
 }
 .badge.type3 {
-  background: var(--warning-surface);
-  color: var(--warning);
+  background: var(--accent-surface);
+  color: var(--accent);
 }
 .badge.amber {
   background: var(--warning-surface);
@@ -462,7 +462,7 @@ svg {
 .topbar {
   min-height: 65px;
   border-bottom: 1px solid var(--theme-border);
-  background: var(--theme-surface);
+  background: var(--theme-sidebar);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -487,6 +487,7 @@ svg {
 }
 .topbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 24px;
   min-width: 0;
@@ -522,7 +523,7 @@ svg {
 .sidebar-toggle:focus-visible,
 .sidebar-close:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 h1 {
   font-size: 26px;
@@ -548,7 +549,7 @@ h1 > span {
   border-radius: var(--card-radius);
   overflow: hidden;
   background: var(--theme-surface);
-  box-shadow: 0 3px 12px var(--shadow);
+  box-shadow: var(--card-shadow);
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1006,7 +1007,7 @@ h1 > span {
   font-size: 12px;
   letter-spacing: 0.1px;
   padding: 10px 14px;
-  border-radius: var(--card-radius);
+  border-radius: var(--button-radius);
   background: var(--action-bg);
   color: var(--action-ink);
   font-weight: 700;
@@ -1022,8 +1023,9 @@ h1 > span {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: #aa514f;
-  color: #fff;
+  background: var(--danger-surface);
+  color: var(--danger);
+  border: 1px solid var(--danger-border);
   padding: 10px 15px;
   border-radius: 5px;
   font-size: 10px;
@@ -1168,7 +1170,7 @@ h1 > span {
   background: var(--theme-surface);
   color: var(--accent);
   border: 1px solid var(--accent-border);
-  border-radius: var(--card-radius);
+  border-radius: var(--button-radius);
   padding: 8px 15px;
   font-size: 12px;
   font-weight: 600;

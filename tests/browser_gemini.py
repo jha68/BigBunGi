@@ -24,7 +24,7 @@ async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH", "/usr/bin/chromium"), headless=True,
             proxy={"server": os.environ["HTTPS_PROXY"], "bypass": "localhost,127.0.0.1"} if os.environ.get("HTTPS_PROXY") else None)
-        context = await browser.new_context(viewport={"width": 1512, "height": 1080})
+        context = await browser.new_context(color_scheme="dark", viewport={"width": 1512, "height": 1080})
         # randomUUID is unavailable on an HTTP origin; IDs must still work.
         await context.add_init_script("Object.defineProperty(crypto, 'randomUUID', {value: undefined});")
         errors, requests = [], []
@@ -193,7 +193,7 @@ async def main():
         await page.wait_for_selector(".gemini-answer .gemini-markdown")
         sent = [r for r in requests if r["body"]][-1]
         assert "streamGenerateContent?alt=sse" in sent["url"]
-        assert await page.locator(".gemini-question").first.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(21, 35, 50)"
+        assert await page.locator(".gemini-question").first.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(26, 26, 28)"
         payload = sent["body"]
         raw = payload["contents"][-1]["parts"][0]["text"]
         snapshot = json.loads(raw[raw.index("{"):])

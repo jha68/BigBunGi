@@ -4,15 +4,37 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#0d1117" />
+    <meta name="theme-color" content="#0a0a0a" />
     <script>
-      try {
-        const theme = localStorage.getItem("bigbungi.theme");
-        if (theme === "light" || theme === "dark") {
-          document.documentElement.dataset.theme = theme;
-          if (theme === "light") document.querySelector('meta[name="theme-color"]').content = "#f5f7f4";
+      (() => {
+        const key = "bigbungi.theme";
+        const root = document.documentElement;
+        const chrome = document.querySelector('meta[name="theme-color"]');
+        const colors = { "editorial-dark": "#0a0a0a", bright: "#fafafa", "cool-blue": "#0b1120" };
+        const system = matchMedia("(prefers-color-scheme: light)");
+        function apply(value) {
+          if (value === "light") value = "bright";
+          if (value === "dark") value = "editorial-dark";
+          const theme = Object.hasOwn(colors, value) ? value : system.matches ? "bright" : "editorial-dark";
+          root.dataset.theme = theme;
+          chrome.content = colors[theme];
         }
-      } catch {}
+        function restore() {
+          let value;
+          try { value = localStorage.getItem(key); } catch {}
+          apply(value);
+        }
+        window.addEventListener("bigbungi:select-theme", ({ detail }) => {
+          if (!Object.hasOwn(colors, detail)) return;
+          apply(detail);
+          try { localStorage.setItem(key, detail); } catch {}
+        });
+        window.addEventListener("storage", event => {
+          if (event.key === key || event.key === null) restore();
+        });
+        system.addEventListener("change", restore);
+        restore();
+      })();
     </script>
     <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
     <meta

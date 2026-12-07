@@ -1,61 +1,29 @@
-import { useEffect, useState } from "react";
-import { Moon, Sun } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { Moon, Sun, Waves } from "lucide-react";
 import "./theme.css";
 
-const storageKey = "bigbungi.theme";
-const root = document.documentElement;
+const themes = [
+  { value: "editorial-dark", label: "다크 모드", icon: Moon },
+  { value: "bright", label: "라이트 모드", icon: Sun },
+  { value: "cool-blue", label: "쿨 블루 모드", icon: Waves },
+];
 
-function isDark() {
-  return root.dataset.theme !== "light";
+function subscribe(update) {
+  const observer = new MutationObserver(update);
+  observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  return () => observer.disconnect();
 }
 
 export default function ThemeToggle() {
-  const [dark, setDark] = useState(isDark);
-
-  useEffect(() => {
-    function updateFromStorage(event) {
-      if (event.storageArea !== window.localStorage) return;
-      if (event.key !== storageKey && event.key !== null) return;
-      const theme = event.newValue;
-      if (theme === "light" || theme === "dark") root.dataset.theme = theme;
-      else delete root.dataset.theme;
-      setDark(isDark());
-    }
-
-    window.addEventListener("storage", updateFromStorage);
-    return () => {
-      window.removeEventListener("storage", updateFromStorage);
-    };
-  }, []);
-
-  useEffect(() => {
-    document.querySelector('meta[name="theme-color"]').content =
-      getComputedStyle(root).getPropertyValue("--theme-canvas").trim();
-  }, [dark]);
-
-  function toggle() {
-    const theme = isDark() ? "light" : "dark";
-    root.dataset.theme = theme;
-    setDark(theme === "dark");
-    try {
-      localStorage.setItem(storageKey, theme);
-    } catch {}
-  }
-
+  const current = useSyncExternalStore(subscribe, () => document.documentElement.dataset.theme);
   return (
-    <button
-      type="button"
-      className="theme-toggle"
-      aria-label="다크 모드"
-      aria-pressed={dark}
-      title={dark ? "라이트 모드로 전환" : "다크 모드로 전환"}
-      onClick={toggle}
-    >
-      {dark ? (
-        <Sun size={18} aria-hidden="true" />
-      ) : (
-        <Moon size={18} aria-hidden="true" />
-      )}
-    </button>
+    <div className="theme-toggle" role="group" aria-label="화면 테마">
+      {themes.map(({ value, label, icon: Icon }) => (
+        <button key={value} type="button" title={label} aria-label={label} aria-pressed={current === value}
+          onClick={() => window.dispatchEvent(new CustomEvent("bigbungi:select-theme", { detail: value }))}>
+          <Icon size={16} aria-hidden="true" />
+        </button>
+      ))}
+    </div>
   );
 }

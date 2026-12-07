@@ -41,6 +41,7 @@ import {
 import CodeEditor from "./CodeEditor.jsx";
 import { GeminiProvider, GeminiTutor } from "./GeminiTutor.jsx";
 import PracticeNotes from "./PracticeNotes.jsx";
+import DataTable from "./DataTable.jsx";
 import HomeScreen from "./HomeScreen.jsx";
 import MockExam from "./MockExam.jsx";
 import { mockRecords, readMockExam } from "./mock-records.js";
@@ -55,6 +56,8 @@ import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./Servic
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
 import { createPythonRunner } from "./python-runner.js";
 import { createPracticeWriter } from "./practice-storage.js";
+import "@fontsource-variable/inter";
+import "@fontsource/instrument-serif/latin-400-italic.css";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles.css";
 
@@ -114,37 +117,6 @@ function Empty({ icon: Icon = Terminal, title, children }) {
     </div>
   );
 }
-function DataTable({ columns, rows }) {
-  return (
-    <div className="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((c) => (
-              <th key={c}>{c}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i}>
-              {columns.map((c, j) => (
-                <td key={c}>
-                  {(Array.isArray(row) ? row[j] : row[c]) == null ? (
-                    <span className="null-value">NaN</span>
-                  ) : (
-                    String(Array.isArray(row) ? row[j] : row[c])
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function RetryProblemDialog({ problem, onContinue, onReset }) {
   const dialog = useRef(null);
   useEffect(() => {
@@ -611,7 +583,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
           }}
           aria-label="빅분기 홈"
         >
-          <span className="brand-mark" aria-hidden="true"><Terminal size={22} /></span>
+          <span className="brand-mark" aria-hidden="true">B</span>
           <span>
             빅분기<span className="brand-dot">.</span>
             <small>BigBunGi</small>
@@ -841,8 +813,8 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
           </div>
         ) : selected === "home" ? (
           <HomeScreen
+            load={jsonFile}
             syncStatus={syncControls?.status || "local"}
-            managed={SAAS_ENABLED}
             mockExam={mockExam.saved}
             loadMock={studyMockFile}
             catalog={catalog}

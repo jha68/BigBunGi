@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,14 +7,14 @@ import {
   ClipboardList,
   BookOpen,
   Sparkles,
-  Terminal,
+  Clock3,
+  FileSpreadsheet,
   ArrowUpRight,
-  Play,
 } from "lucide-react";
 import { GeminiTutor } from "./GeminiTutor.jsx";
 import { HOME_PROBLEM } from "./study-context.js";
 import { activeHighlights } from "./note-highlights.js";
-import TerminalIllustration from "./TerminalIllustration.jsx";
+import DataTable from "./DataTable.jsx";
 import "./home.css";
 
 const TYPES = [
@@ -37,7 +38,36 @@ const TYPES = [
   },
 ];
 
+function ProblemPreview({ problem, load }) {
+  const [detail, setDetail] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    load(`content/problems/${problem.id}.json`).then(
+      data => { if (active) setDetail(data); },
+      () => { if (active) setFailed(true); },
+    );
+    return () => { active = false; };
+  }, [load, problem.id]);
+
+  const file = detail?.files[0];
+  return (
+    <section className="problem-preview" aria-label="다음 문제 미리보기">
+      <header><span className="home-label">문제 미리보기</span><code>{problem.id.toUpperCase()}</code></header>
+      <h2>{problem.title}</h2>
+      {file ? (
+        <figure className="preview-file">
+          <figcaption><FileSpreadsheet size={15} aria-hidden="true" /> {file.name}<span>{file.rows.toLocaleString("ko-KR")}행</span></figcaption>
+          <DataTable columns={file.columns.slice(0, 4).map(column => column.name)} rows={file.preview.slice(0, 3)} />
+        </figure>
+      ) : <p className="preview-status" role="status">{failed ? "데이터 미리보기를 불러오지 못했어요." : "데이터를 불러오는 중…"}</p>}
+      <footer><span>작업형 {problem.type}유형</span><span><Clock3 size={13} /> 권장 {problem.minutes}분</span></footer>
+    </section>
+  );
+}
+
 export default function HomeScreen({
+  load,
   catalog,
   notes,
   highlights,
@@ -50,7 +80,6 @@ export default function HomeScreen({
   syncStatus,
   mockExam,
   loadMock,
-  managed,
 }) {
   const studyData = { catalog, notes, highlights, progress, syncStatus, mockExam, loadMock };
   const noteCount = catalog.filter(({ id }) => notes[id]?.trim()).length;
@@ -90,75 +119,54 @@ export default function HomeScreen({
         <>
           <div className="home-overview">
             <div className="home-intro">
-              <div className="home-path"><Terminal size={16} aria-hidden="true" /> ~/bigbungi</div>
-              <h1>빅데이터분석기사<br /><em>실기 연습실</em><i className="terminal-cursor" aria-hidden="true" /></h1>
-              <p>파이썬으로 데이터를 분석하고, 코드를 실행해<br className="home-copy-break" /> 답안을 바로 채점하세요.</p>
-              <button className="home-start" disabled={!nextProblem} onClick={() => onSelect(nextProblem.id)}>
-                <Play size={15} aria-hidden="true" /> {solved === 0 ? "첫 문제 풀기" : solved === catalog.length ? "다시 연습하기" : "다음 문제 풀기"}
-              </button>
-            </div>
-            <div className="home-progress" role="group" aria-label="학습 기록">
-              <div className="terminal-titlebar">
-                <span><Terminal size={14} aria-hidden="true" /> study.log</span>
-                <i aria-hidden="true" />
-              </div>
-              <div className="terminal-display">
-                <TerminalIllustration />
-                <dl className="home-records">
-                  <div><dt>완료한 문제</dt><dd>{solved} <span>/ {catalog.length}</span></dd></div>
-                  <div><dt>작성한 노트</dt><dd>{noteCount}</dd></div>
-                  <div><dt>강조한 내용</dt><dd>{highlightCount}</dd></div>
-                </dl>
-              </div>
-              <div className="home-progress-line">
-                <span>학습 진행률</span>
-                <progress aria-label="학습 진행률" value={solved} max={catalog.length || 1} />
-                <strong>{catalog.length ? Math.round(solved / catalog.length * 100) : 0}%</strong>
+              <span className="home-label">빅데이터분석기사</span>
+              <h1><em>Python</em><br />실기 연습실</h1>
+              <p>유형별 실기 문제를 풀고, 작성한 코드를 바로 실행하고 채점하세요.</p>
+              <div className="home-actions">
+                <button className="home-start" disabled={!nextProblem} onClick={() => onSelect(nextProblem.id)}>
+                  {solved === 0 ? "첫 문제 풀기" : solved === catalog.length ? "다시 연습하기" : "다음 문제 풀기"}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+                <button className="home-ai-card" onClick={() => onModeChange("ai")}>
+                  <Sparkles size={16} aria-hidden="true" /> AI 질문하기
+                </button>
               </div>
             </div>
+            {nextProblem && <ProblemPreview key={nextProblem.id} problem={nextProblem} load={load} />}
           </div>
-          <div className="home-library">
-            <section className="home-practice" aria-labelledby="home-practice-title">
-              <div className="home-section-heading">
-                <h2 id="home-practice-title">작업형 연습</h2>
-                <span>총 {catalog.length}문제</span>
+          <section className="home-practice" aria-labelledby="home-practice-title">
+            <div className="home-section-heading"><h2 id="home-practice-title">작업형 연습</h2><span>총 {catalog.length}문제</span></div>
+            <div className="home-types">
+              {TYPES.map(({ type, title, icon: Icon, description }) => {
+                const count = catalog.filter(problem => problem.type === type).length;
+                return (
+                  <button key={type} onClick={() => onSelectType(type)} disabled={!count}>
+                    <span className="home-type-meta"><Icon size={18} aria-hidden="true" />작업형 {type}유형</span>
+                    <strong>{title}</strong>
+                    <span className="home-description">{description}</span>
+                    <span className="home-type-action">{count}문제<ArrowRight size={16} aria-hidden="true" /></span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+          <div className="home-tools">
+            <section className="home-progress" aria-labelledby="home-record-title">
+              <div className="home-section-heading"><h2 id="home-record-title">학습 기록</h2>
+                <span>진행률 <b>{catalog.length ? Math.round(solved / catalog.length * 100) : 0}%</b></span>
               </div>
-              <div className="home-types">
-                {TYPES.map(({ type, title, icon: Icon, description }) => {
-                  const count = catalog.filter((problem) => problem.type === type).length;
-                  return (
-                    <button key={type} onClick={() => onSelectType(type)} disabled={!count}>
-                      <span className="home-type-icon"><Icon size={19} aria-hidden="true" /></span>
-                      <span className="home-entry">
-                        <span className="home-entry-title"><small>{type}유형</small> <strong>{title}</strong></span>
-                        <span className="home-description">{description}</span>
-                      </span>
-                      <span className="home-item-count">{count}문제</span>
-                      <ArrowRight size={16} aria-hidden="true" />
-                    </button>
-                  );
-                })}
-              </div>
+              <progress aria-label="학습 진행률" value={solved} max={catalog.length || 1} />
+              <dl className="home-records">
+                <div><dt>완료한 문제</dt><dd>{solved} <small>/ {catalog.length}</small></dd></div>
+                <div><dt>작성한 노트</dt><dd>{noteCount}</dd></div>
+                <div><dt>강조한 내용</dt><dd>{highlightCount}</dd></div>
+              </dl>
             </section>
-            <section className="home-tools" aria-labelledby="home-tools-title">
-              <div className="home-section-heading"><h2 id="home-tools-title">학습 도구</h2></div>
-              <button className="home-mock-card" onClick={onMockExam}>
-                <ClipboardList size={18} aria-hidden="true" />
-                <span className="home-entry">
-                  <strong>모의시험 연습하기</strong>
-                  <span className="home-description">180분 동안 회차별 기출 복원 문제 풀기</span>
-                </span>
-                <ArrowUpRight size={16} aria-hidden="true" />
-              </button>
-              <button className="home-ai-card" onClick={() => onModeChange("ai")}>
-                <Sparkles size={18} aria-hidden="true" />
-                <span className="home-entry">
-                  <strong>AI 질문하기</strong>
-                  <span className="home-description">{managed ? "문제와 노트를 골라 AI와 함께 복습하기" : "설정한 키·모델로 전체 학습 기록 복습하기"}</span>
-                </span>
-                <ArrowUpRight size={16} aria-hidden="true" />
-              </button>
-            </section>
+            <button className="home-mock-card" onClick={onMockExam}>
+              <ClipboardList size={18} aria-hidden="true" />
+              <span><strong>모의시험 연습하기</strong><span className="home-description">180분 동안 회차별 기출 복원 문제 풀기</span></span>
+              <ArrowUpRight size={18} aria-hidden="true" />
+            </button>
           </div>
         </>
       )}

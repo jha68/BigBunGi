@@ -19,7 +19,7 @@ async def main():
         errors = []
 
         async def open_page(platform):
-            context = await browser.new_context(viewport={"width": 1512, "height": 1080})
+            context = await browser.new_context(color_scheme="dark", viewport={"width": 1512, "height": 1080})
             await context.add_init_script(
                 f"Object.defineProperty(navigator, 'platform', {{get: () => {platform!r}}});"
             )
@@ -206,13 +206,13 @@ async def main():
         focused = await page.locator(".code-editor .cm-selectionBackground").first.evaluate(
             "e => ({background: getComputedStyle(e).backgroundColor, outline: getComputedStyle(e).boxShadow})"
         )
-        assert focused["background"] == "rgb(47, 83, 57)", focused
+        assert focused["background"] == "rgba(198, 244, 50, 0.3)", focused
         assert focused["outline"] != "none", focused
         await page.screenshot(path="/tmp/bigbungi-code-selection.png", full_page=True)
         await page.get_by_role("button", name="코드 글자 크기 키우기").click()
         await page.wait_for_function("!document.querySelector('.code-editor .cm-editor').classList.contains('cm-focused')")
         blurred = await page.locator(".code-editor .cm-selectionBackground").first.evaluate("e => getComputedStyle(e).backgroundColor")
-        assert blurred == "rgb(36, 61, 43)", blurred
+        assert blurred == "rgba(198, 244, 50, 0.17)", blurred
         print("PASS: mouse-drag selection stays clearly highlighted while focused and after blur.", flush=True)
 
         await page.get_by_role("button", name="해설 보기", exact=True).click()

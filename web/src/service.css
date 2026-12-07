@@ -17,12 +17,12 @@
 .service-form label.service-check { display: flex; align-items: flex-start; gap: 10px; }
 .service-check input { width: 18px; height: 18px; margin-top: 5px; flex-shrink: 0; }
 .service-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 18px 0; }
-.service-page button, .service-dialog button, .account-dialog button { cursor: pointer; padding: 10px 14px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--theme-surface); color: inherit; font: inherit; }
+.service-page button:not(.theme-toggle button), .service-dialog button, .account-dialog button { cursor: pointer; padding: 10px 14px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--theme-surface); color: inherit; font: inherit; }
 .service-primary, .service-page .service-primary, .service-dialog .service-primary {
   display: inline-block;
   padding: 10px 16px;
   border: 0;
-  border-radius: var(--card-radius);
+  border-radius: var(--button-radius);
   background: var(--action-bg);
   color: var(--action-ink);
   text-decoration: none;
@@ -66,6 +66,7 @@
   flex-direction: column;
 }
 .service-dialog::backdrop {
+  backdrop-filter: blur(4px);
   background: var(--scrim);
 }
 .service-dialog > header {

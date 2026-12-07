@@ -18,7 +18,9 @@
   margin-bottom: 25px;
 }
 .mock-intro h1, .mock-ready h1, .mock-result-header h1 {
-  font-size: clamp(26px, 3.4vw, 40px);
+  font-size: clamp(32px, 3.4vw, 48px);
+  font-weight: 500;
+  line-height: 1.1;
   letter-spacing: -.025em;
 }
 .mock-intro p, .mock-ready > p, .mock-result-header p {
