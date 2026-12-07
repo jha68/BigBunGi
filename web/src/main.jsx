@@ -52,6 +52,7 @@ import ThemeToggle from "./ThemeToggle.jsx";
 import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
 import { createPythonRunner } from "./python-runner.js";
+import { createIsolatedPythonWorker } from "./isolated-python-worker.js";
 import { createPracticeWriter } from "./practice-storage.js";
 import "@fontsource-variable/inter";
 import "@fontsource/instrument-serif/latin-400-italic.css";
@@ -347,7 +348,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
 
   const runner = useMemo(() => createPythonRunner({
     base: BASE,
-    createWorker: () => new Worker(BASE + "python-worker.js?v=" + __PYTHON_WORKER_VERSION__),
+    createWorker: () => createIsolatedPythonWorker(BASE, __PYTHON_WORKER_VERSION__),
     onRuntime: setRuntime,
     onRunning: setRunning,
     onResult({ id, submissionName }, result) {

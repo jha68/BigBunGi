@@ -37,6 +37,13 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: saas
+      - name: Exercise isolated Python in Chromium
+        run: |
+          node saas/test-server.mjs &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused --output /dev/null http://127.0.0.1:3000/api/health
+          CHROMIUM_PATH="$(command -v google-chrome)" python tests/browser_saas_runner.py
       - name: Deploy isolated staging and verify HTTPS/R2 hashes
         run: npm run deploy:staging
         working-directory: saas

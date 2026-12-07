@@ -80,12 +80,13 @@ node saas/test-server.mjs
 ```sh
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas.py
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas_availability.py
+APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas_runner.py
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_smoke.py
 ```
 
 AI·결제가 없는 기본 배포를 로컬에서 확인하려면 서버를 `SAAS_TEST_BASIC=true node saas/test-server.mjs`로 실행하고, 브라우저 검사도 `SAAS_TEST_BASIC=true APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas.py`로 실행한다. 이 모드에는 Gemini·토스 키와 모의 응답도 없으며, Google 로그인만 테스트 세션으로 대체한다. 기존 대화 읽기·격리 검사에는 저장된 대화 fixture를 사용한다. `browser_smoke.py`도 같은 기본 서버에서 그대로 실행할 수 있다.
 
-`test-server.mjs`는 **127.0.0.1에만** 열리는 테스트 서버다. 실제 Worker 코드와 D1/R2 에뮬레이터를 사용하고 Google/Gemini/토스 응답만 모의 처리한다. 테스트 로그인 경로는 Worker에 포함되지 않는다. OAuth 단위 테스트는 서명한 RSA ID 토큰·PKCE·nonce·단일 사용 state를 검증한다. 이는 Google 실제 로그인이나 토스 테스트 결제를 실행했다는 뜻이 아니다.
+`test-server.mjs`는 **127.0.0.1에만** 열리는 테스트 서버다. 계정 앱은 `127.0.0.1:3000`, Python 실행기는 `localhost:3001`에서 연다. 계정 Worker와 D1 에뮬레이터, 로컬에 패키징한 런타임 파일을 사용하고 Google/Gemini/토스 응답만 모의 처리한다. 테스트 로그인 경로는 Worker에 포함되지 않는다. OAuth 단위 테스트는 서명한 RSA ID 토큰·PKCE·nonce·단일 사용 state를 검증한다. 이는 Google 실제 로그인이나 토스 테스트 결제를 실행했다는 뜻이 아니다.
 
 ## 계정과 저장
 
@@ -168,7 +169,9 @@ GitHub `saas-staging` environment는 스테이징 Worker, D1, R2에 연결한다
 
 활성화한 기능의 키가 누락되거나 잘못되면 배포는 자원 변경 전에 중단된다. 기능 설정 변경 후에는 workflow를 다시 실행한다. Worker에 남은 비밀값은 자동으로 지우지 않으며, 기능을 끈다고 가입 횟수나 결제 이력을 삭제하지 않는다.
 
-배포기는 D1 마이그레이션, R2 업로드, Worker secret 등록, Static Assets/Worker 배포와 HTTPS 검증을 수행한다. Pyodide 런타임 빌드 단계가 원본·캐시를 SHA-256으로 검증하고, `build.mjs`가 25MiB 초과 파일을 다시 검증해 `sha256/<해시>/<파일명>`에 보관한다. Worker는 빌드에 고정된 매핑으로 **기존** `/pyodide/0.27.7/<파일명>`을 제공한다. 배포 후 해당 URL을 다운로드해 SHA-256을 재확인한다. 기존 Pyodide lockfile/클라이언트 무결성 검증을 유지한다. 예전 해시의 R2 객체는 롤백을 위해 삭제하지 않는다.
+배포기는 계정의 Workers 하위 도메인을 조회해 `bigbungi-python-<환경>.<계정>.workers.dev`에 전용 실행기를 먼저 올린다. 실행기에는 정적 파일과 해당 환경의 런타임 R2 버킷만 연결한다. 프레임은 등록한 앱에서만 열 수 있고 Python은 실행기 출처에서만 파일을 가져올 수 있다. 배포기는 실제 HTTPS 응답의 보안 정책, 실행기에 계정 API가 없다는 점, 25MiB를 넘는 패키지의 SHA-256을 확인한 뒤 앱을 배포한다. 앱은 정적 파일 `/python-runner.json`에서 실행기 주소를 읽는다. 실행기 장애 시 편집기에서 코드를 보존하고 다시 시작할 수 있다.
+
+대형 패키지는 빌드에 고정된 `sha256/<해시>/<파일명>`으로 R2에 저장하고 실행기에서 `/pyodide/0.27.7/<파일명>`으로 제공한다. 롤백에 필요한 이전 해시 객체도 보존한다.
 
 Worker 업로드 성공 직후에도 공개 주소가 준비되는 동안 HTTP 오류가 날 수 있다. HTTPS 검증은 실패하면 5초 간격으로 최대 12회 전체 검사를 다시 수행하며, 요청별 제한 시간은 일반 URL 15초/R2 30초다. 최종 실패에는 대상 URL·HTTP 상태·가능한 경우 CF-Ray를 기록한다. 리디렉션은 성공으로 간주하지 않으며, 매번 SaaS 버전·기능 설정·50문제·11회차·R2 크기/해시가 모두 맞아야 통과한다. 버전별 Preview URL은 `preview_urls=false`로 끄고 등록된 스테이징 주소만 사용한다.
 
@@ -216,7 +219,7 @@ Google 로그인 시작은 Cloudflare 위치별로 IP당 10초에 30회를 허�
 
 SaaS 정적 자산에는 `Cache-Control: public, max-age=0, must-revalidate, no-transform`을 적용한다. Custom Domain의 Cloudflare Web Analytics가 외부 beacon 스크립트를 자동 삽입하는 것을 막고, 기존 브라우저 학습의 외부 HTTP 요청 0개 조건을 유지한다. Worker가 직접 제공하는 R2 파일은 immutable 캐시를 사용한다. [Cloudflare 자동 삽입과 no-transform 안내](https://developers.cloudflare.com/web-analytics/faq/)
 
-Worker를 먼저 실행하는 경로는 API와 빌드에서 생성한 R2 매니페스트의 개별 파일 경로다. 기본 Pyodide 실행 환경과 NumPy·pandas는 정적 자산에서 제공되므로 Worker 요청 한도가 차도 내려받을 수 있다. R2에 들어가는 대형 패키지는 Worker 한도의 영향을 받는다. [Cloudflare 정적 자산과 요청 한도](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/#billing)
+계정 앱은 API와 이전 실행기 경로를 Worker에서 처리한다. 실행기 사이트는 프레임과 기본 패키지를 정적으로 제공하고 R2 매니페스트에 있는 파일을 Worker에서 읽는다. 기본 Pyodide 실행 환경과 NumPy·pandas는 정적 자산에서 제공되므로 Worker 요청 한도가 차도 내려받을 수 있다. R2에 들어가는 대형 패키지는 Worker 한도의 영향을 받는다. [Cloudflare 정적 자산과 요청 한도](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/#billing)
 
 운영에서 실제 Google 두 계정의 로그인·저장·격리를 다시 확인한다. 다른 도메인의 브라우저 저장소와 스테이징 DB 자료는 자동 이전되지 않는다. 개인정보 안내·계정 삭제 창구·요청 빈도 및 저장량 제한·백업 복구/사용량 알림은 별도 공개 준비 항목이다.
 

@@ -1,4 +1,4 @@
-"""Run real browser/WASM exercises with all cross-origin HTTP requests blocked."""
+"""Run real browser/WASM exercises restricted to the app and its Python service."""
 import asyncio
 import json
 import os
@@ -31,10 +31,13 @@ async def main():
         context=await browser.new_context(viewport={'width':1512,'height':1080},service_workers='block')
         base=os.environ.get('APP_URL','http://127.0.0.1:5173')
         origin=urlsplit(base).netloc
+        config=await context.request.get(urljoin(base, '/python-runner.json'))
+        runner=urlsplit((await config.json())['origin']).netloc
+        assert runner!=origin
         foreign_requests=[]
         async def same_origin_only(route):
             url=urlsplit(route.request.url)
-            if url.scheme in ('http','https') and url.netloc!=origin:
+            if url.scheme in ('http','https') and url.netloc not in (origin,runner):
                 foreign_requests.append(route.request.url)
                 await route.abort()
             else:

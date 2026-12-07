@@ -5,6 +5,9 @@ let runtime;
 const executor = String.raw`
 import ast, io, json, contextlib, traceback, os, shutil, csv, math, sys, base64
 
+# The worker renders PNGs without a browser document.
+os.environ.setdefault("MPLBACKEND", "Agg")
+
 class _BoundedOutput(io.StringIO):
     def write(self, value):
         remaining = 40000-self.tell()
@@ -68,7 +71,7 @@ def _run_source(source, submission_name):
     return json.dumps(_clean(result), ensure_ascii=False, allow_nan=False)
 `;
 
-async function initialize() {
+async function initialize(postMessage) {
   postMessage({ type: "status", message: "Python 실행 환경 준비 중…" });
   importScripts(PYODIDE_URL + "pyodide.js");
   runtime = await loadPyodide({
@@ -86,20 +89,7 @@ async function initialize() {
   });
 }
 
-self.onmessage = async ({ data }) => {
-  if (data.type === "init") {
-    try {
-      await initialize();
-    } catch (error) {
-      postMessage({
-        type: "fatal",
-        message:
-          "Python을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 실행 환경을 다시 시작하세요. " +
-          error.message,
-      });
-    }
-    return;
-  }
+async function run(data, postMessage) {
   if (data.type !== "run" || !runtime) return;
   const { id, code, files, submissionName = "submission.csv" } = data;
   try {
@@ -142,4 +132,17 @@ self.onmessage = async ({ data }) => {
       duration: 0,
     });
   }
+}
+
+self.onmessage = ({ data, ports }) => {
+  if (data?.type !== "init" || ports.length !== 1) return;
+  // The frame listens only on this private port. Bind the sender before loading learner code.
+  self.onmessage = null;
+  const [channel] = ports;
+  const send = channel.postMessage.bind(channel);
+  channel.onmessage = ({ data }) => run(data, send);
+  initialize(send).catch(error => send({
+    type: "fatal",
+    message: "Python을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 실행 환경을 다시 시작하세요. " + error.message,
+  }));
 };

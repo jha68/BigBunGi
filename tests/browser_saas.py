@@ -13,7 +13,16 @@ async def main():
         page = await context.new_page()
         errors, external = [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.on('request', lambda request: external.append(request.url) if request.url.startswith('http') and not request.url.startswith(BASE) and (BASIC or request.url != 'https://js.tosspayments.com/v2/standard') else None)
+        runner_origin = (await (await context.request.get(BASE + '/python-runner.json')).json())['origin']
+        page.on('request', lambda request: external.append(request.url) if request.url.startswith('http') and not request.url.startswith((BASE.rstrip('/') + '/', runner_origin + '/')) and (BASIC or request.url != 'https://js.tosspayments.com/v2/standard') else None)
+        if not BASIC:
+            # The SDK navigation is a fixture; approval/entitlement code is the real Worker.
+            await page.route('https://js.tosspayments.com/v2/standard', lambda route: route.fulfill(content_type='text/javascript', body="""
+              window.TossPayments = () => ({payment: ({customerKey}) => ({
+                requestPayment: async o => { const u=new URL(o.successUrl); u.searchParams.set('paymentKey','pay_'+o.orderId); u.searchParams.set('orderId',o.orderId); u.searchParams.set('amount',o.amount.value); location.assign(u); },
+                requestBillingAuth: async o => { const u=new URL(o.successUrl); u.searchParams.set('authKey','test-ui-auth'); u.searchParams.set('customerKey',customerKey); location.assign(u); }
+              })});
+            """))
         await page.goto(BASE)
         await expect(page.get_by_text('비회원 무료 학습', exact=True)).to_be_visible()
         home = page.get_by_role('region', name='학습 홈', exact=True)
@@ -175,13 +184,6 @@ async def main():
         await page.get_by_role('button', name='이용권 닫기').click()
         await other.close()
         if not BASIC:
-            # The SDK navigation is a fixture; approval/entitlement code is the real Worker.
-            await page.route('https://js.tosspayments.com/v2/standard', lambda route: route.fulfill(content_type='text/javascript', body="""
-              window.TossPayments = () => ({payment: ({customerKey}) => ({
-                requestPayment: async o => { const u=new URL(o.successUrl); u.searchParams.set('paymentKey','pay_'+o.orderId); u.searchParams.set('orderId',o.orderId); u.searchParams.set('amount',o.amount.value); location.assign(u); },
-                requestBillingAuth: async o => { const u=new URL(o.successUrl); u.searchParams.set('authKey','test-ui-auth'); u.searchParams.set('customerKey',customerKey); location.assign(u); }
-              })});
-            """))
             await page.get_by_role('button', name='이용권', exact=True).click()
             await page.get_by_role('button', name='일회 구매', exact=True).click()
             await expect(page.locator('.saas-payment-result')).to_contain_text('결제가 완료됐습니다.')

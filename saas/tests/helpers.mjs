@@ -1,6 +1,6 @@
 import { Miniflare, createFetchMock } from "miniflare";
 import { build } from "esbuild";
-import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { GOOGLE_LOGIN_RATE } from "../login-rate-limit.mjs";
 import { HOME_AI_RATE } from "../home-ai.mjs";
@@ -27,16 +27,6 @@ export const turn = {
   at: new Date().toISOString(),
 };
 export async function fixture(overrides = {}, options = {}) {
-  await mkdir(new URL("../generated/", import.meta.url), { recursive: true });
-  // Tests work even before a complete asset build.
-  try {
-    await readFile(new URL("../generated/r2-manifest.json", import.meta.url));
-  } catch {
-    await writeFile(
-      new URL("../generated/r2-manifest.json", import.meta.url),
-      "{}",
-    );
-  }
   const bundle = await build({
     entryPoints: [new URL("../worker.mjs", import.meta.url).pathname],
     bundle: true,
@@ -68,7 +58,6 @@ export async function fixture(overrides = {}, options = {}) {
     compatibilityDate: "2026-07-01",
     cf: false,
     d1Databases: ["DB"],
-    r2Buckets: ["PYODIDE_R2"],
     ratelimits: {
       GOOGLE_LOGIN_LIMITER: { namespace_id: "1652078101", simple: GOOGLE_LOGIN_RATE },
       HOME_AI_LIMITER: { namespace_id: "1652078103", simple: HOME_AI_RATE },

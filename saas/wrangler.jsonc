@@ -3,7 +3,7 @@
   "name": "bigbungi-saas",
   "main": "worker.mjs",
   "compatibility_date": "2026-07-01",
-  "assets": { "directory": "dist/assets", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api", "/api/*"] },
+  "assets": { "directory": "dist/assets", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api", "/api/*", "/python-worker.js", "/pyodide/*"] },
   "env": {
     "staging": {
       "name": "bigbungi-saas-staging",
@@ -15,7 +15,6 @@
       ],
       "vars": { "ENVIRONMENT": "staging", "APP_ORIGIN": "http://localhost:8787", "AI_ENABLED": "false", "PAYMENTS_ENABLED": "false", "PAYMENTS_MODE": "disabled", "LIVE_PAYMENTS_ENABLED": "false", "GEMINI_MODEL": "gemini-2.5-flash" },
       "d1_databases": [{ "binding": "DB", "database_name": "bigbungi-saas-staging", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
-      "r2_buckets": [{ "binding": "PYODIDE_R2", "bucket_name": "bigbungi-saas-staging-runtime" }],
       "triggers": { "crons": ["*/15 * * * *"] }
     },
     "production": {
@@ -27,8 +26,7 @@
         { "name": "HOME_AI_LIMITER", "namespace_id": "1652078104", "simple": { "limit": 15, "period": 60 } }
       ],
       "vars": { "ENVIRONMENT": "production", "APP_ORIGIN": "https://bigbungi.com", "AI_ENABLED": "false", "PAYMENTS_ENABLED": "false", "PAYMENTS_MODE": "disabled", "LIVE_PAYMENTS_ENABLED": "false", "GEMINI_MODEL": "gemini-2.5-flash" },
-      "d1_databases": [{ "binding": "DB", "database_name": "bigbungi-saas-production", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
-      "r2_buckets": [{ "binding": "PYODIDE_R2", "bucket_name": "bigbungi-saas-production-runtime" }]
+      "d1_databases": [{ "binding": "DB", "database_name": "bigbungi-saas-production", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }]
     }
   }
 }

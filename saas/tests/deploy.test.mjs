@@ -12,8 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { splitAssets } from "../build.mjs";
-import { deploymentConfig, deploymentSecrets, prepareReleaseSecrets } from "../deploy.mjs";
-test("large Pyodide assets retain public paths and hashes without modifying the source build", async () => {
+import { deploymentConfig, deploymentSecrets, prepareReleaseSecrets, runnerDeployment } from "../deploy.mjs";
+test("only the runner serves Pyodide assets and preserves public paths and hashes", async () => {
   const temp = await mkdtemp(join(tmpdir(), "bigbungi-assets-"));
   try {
     const source = join(temp, "source"),
@@ -21,6 +21,7 @@ test("large Pyodide assets retain public paths and hashes without modifying the 
       generated = join(temp, "generated");
     await mkdir(join(source, "pyodide/0.27.7"), { recursive: true });
     await writeFile(join(source, "pyodide/0.27.7/pyodide.js"), "static loader");
+    await writeFile(join(source, "python-worker.js"), "worker");
     await writeFile(
       join(source, "edition.json"),
       JSON.stringify({ edition: "unexpected" }),
@@ -45,7 +46,7 @@ test("large Pyodide assets retain public paths and hashes without modifying the 
     assert.equal(asset.sha256, sha256);
     assert.equal(asset.size, bytes.length);
     assert.equal(
-      await readFile(join(target, "assets/pyodide/0.27.7/pyodide.js"), "utf8"),
+      await readFile(join(target, "runner/pyodide/0.27.7/pyodide.js"), "utf8"),
       "static loader",
     );
     assert.equal(
@@ -56,7 +57,11 @@ test("large Pyodide assets retain public paths and hashes without modifying the 
       (await readFile(join(target, "r2", asset.key))).length,
       bytes.length,
     );
-    await assert.rejects(stat(join(target, "assets/pyodide/0.27.7/large.whl")));
+    await assert.rejects(stat(join(target, "runner/pyodide/0.27.7/large.whl")));
+    await assert.rejects(stat(join(target, "assets/pyodide")));
+    await assert.rejects(stat(join(target, "assets/python-worker.js")));
+    assert.equal(await readFile(join(target, "runner/python-worker.js"), "utf8"), "worker");
+    await assert.rejects(stat(join(target, "runner/edition.json")));
     assert.match(await readFile(join(target, "assets/_headers"), "utf8"), /Cache-Control: public, max-age=0, must-revalidate, no-transform/);
     await assert.rejects(stat(join(source, "_headers")));
     await writeFile(
@@ -98,17 +103,25 @@ test("deployment keeps resources separate and only connects the approved product
   const productionVars = {
     ...vars, SAAS_RELEASE_APPROVED: "true", SAAS_APP_ORIGIN: "https://bigbungi.com",
   };
-  const largePath = "/pyodide/0.27.7/large.whl";
-  const production = deploymentConfig("production", productionVars, { [largePath]: {} });
-  assert.deepEqual(config.assets.run_worker_first, ["/api", "/api/*"]);
-  assert.deepEqual(production.assets.run_worker_first, ["/api", "/api/*", largePath]);
+  const production = deploymentConfig("production", productionVars);
+  assert.deepEqual(production.assets.run_worker_first, ["/api", "/api/*", "/python-worker.js", "/pyodide/*"]);
   assert.deepEqual(production.routes, [{ pattern: "bigbungi.com", custom_domain: true }]);
   assert.equal(production.workers_dev, false);
   assert.equal(production.preview_urls, false);
   assert.equal(production.vars.PAYMENTS_MODE, "disabled");
   assert.equal(production.vars.LIVE_PAYMENTS_ENABLED, "false");
   assert.equal(production.d1_databases[0].database_name, "bigbungi-saas-production");
-  assert.equal(production.r2_buckets[0].bucket_name, "bigbungi-saas-production-runtime");
+  assert.equal(production.r2_buckets, undefined);
+  const wheelPath = "/pyodide/0.27.7/package.whl";
+  const runner = runnerDeployment(production, "example", { [wheelPath]: {} });
+  assert.equal(runner.origin, "https://bigbungi-python-production.example.workers.dev");
+  assert.deepEqual(runner.config.vars, { APP_ORIGIN: productionVars.SAAS_APP_ORIGIN });
+  assert.deepEqual(runner.config.assets.run_worker_first, ["/api", "/api/*", wheelPath]);
+  assert.equal(runner.config.d1_databases, undefined);
+  assert.equal(runner.config.secrets, undefined);
+  assert.equal(runner.config.ai, undefined);
+  assert.equal(runner.config.r2_buckets[0].bucket_name, "bigbungi-saas-production-runtime");
+  assert.throws(() => runnerDeployment(production, "example.net/path"), /subdomain/);
   const withPractice = deploymentConfig("production", { ...productionVars, SAAS_AI_ENABLED: "true", SAAS_AI_PROVIDER: "workers-ai" });
   assert.deepEqual(withPractice.ai, { binding: "PRACTICE_AI" });
   assert.equal(withPractice.vars.AI_PROVIDER, "workers-ai");

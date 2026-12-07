@@ -19,6 +19,8 @@ after(async () => {
 
 test("guest access is public; account records, cookies and stale tabs are isolated", async () => {
   assert.equal((await (await f.call("/session")).json()).user, null);
+  for (const headers of [{ Origin: "https://runner.example" }, { "Sec-Fetch-Site": "same-site" }, { "Sec-Fetch-Site": "cross-site" }])
+    assert.equal((await f.call("/session", { headers })).status, 403);
   assert.equal((await f.call("/state")).status, 401);
   const a = await f.user(),
     b = await f.user();

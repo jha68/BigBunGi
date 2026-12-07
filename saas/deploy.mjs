@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { verifyDeployment } from "./verify-deployment.mjs";
+import { verifyDeployment, verifyRunner } from "./verify-deployment.mjs";
+import { configureRunnerAssets } from "./build.mjs";
 import { GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import { ensureLoginWaf } from "./login-waf.mjs";
 import { assertServiceContact } from "../shared/service-policy.mjs";
@@ -48,7 +49,7 @@ export function deploymentSecrets(vars) {
   return secrets;
 }
 
-export function deploymentConfig(environment, vars, r2Manifest = {}) {
+export function deploymentConfig(environment, vars) {
   if (!["staging", "production"].includes(environment))
     throw new Error("Choose staging or production.");
   if (environment === "production" && vars.SAAS_RELEASE_APPROVED !== "true")
@@ -103,7 +104,7 @@ export function deploymentConfig(environment, vars, r2Manifest = {}) {
       directory: "dist/assets",
       binding: "ASSETS",
       not_found_handling: "single-page-application",
-      run_worker_first: ["/api", "/api/*", ...Object.keys(r2Manifest)],
+      run_worker_first: ["/api", "/api/*", "/python-worker.js", "/pyodide/*"],
     },
     vars: {
       ENVIRONMENT: environment,
@@ -124,9 +125,29 @@ export function deploymentConfig(environment, vars, r2Manifest = {}) {
         migrations_dir: "migrations",
       },
     ],
-    r2_buckets: [{ binding: "PYODIDE_R2", bucket_name: name + "-runtime" }],
     triggers: { crons: ["*/15 * * * *"] },
   };
+}
+export function runnerDeployment(app, subdomain, manifest = {}) {
+  if (typeof subdomain !== "string" || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain))
+    throw new Error("Invalid Cloudflare workers.dev account subdomain.");
+  const name = "bigbungi-python-" + app.vars.ENVIRONMENT;
+  const origin = `https://${name}.${subdomain}.workers.dev`;
+  if (origin === app.vars.APP_ORIGIN) throw new Error("The Python runner needs a separate origin.");
+  return { origin, config: {
+    name, main: "runner/worker.mjs", compatibility_date: app.compatibility_date,
+    account_id: app.account_id, workers_dev: true, preview_urls: false,
+    assets: { directory: "dist/runner", binding: "ASSETS", run_worker_first: ["/api", "/api/*", ...Object.keys(manifest)], not_found_handling: "none" },
+    vars: { APP_ORIGIN: app.vars.APP_ORIGIN },
+    r2_buckets: [{ binding: "PYODIDE_R2", bucket_name: app.name + "-runtime" }],
+  } };
+}
+async function workersSubdomain(vars) {
+  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(vars.CLOUDFLARE_ACCOUNT_ID)}/workers/subdomain`;
+  const response = await fetch(url, { headers: { Authorization: "Bearer " + vars.CLOUDFLARE_API_TOKEN },
+    redirect: "error", signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(`Cannot read the account workers.dev subdomain (HTTP ${response.status}).`);
+  return (await response.json()).result?.subdomain;
 }
 function wrangler(args, input) {
   const result = spawnSync(resolve(root, "node_modules/.bin/wrangler"), args, {
@@ -174,12 +195,15 @@ async function deploy(environment) {
   const manifest = JSON.parse(
     await readFile(resolve(root, "generated/r2-manifest.json")),
   );
-  const config = deploymentConfig(environment, process.env, manifest),
+  const config = deploymentConfig(environment, process.env),
     path = resolve(root, ".deploy-" + environment + ".json");
+  const runner = runnerDeployment(config, await workersSubdomain(process.env), manifest);
+  const runnerPath = resolve(root, ".deploy-python-" + environment + ".json");
   const secrets = await prepareReleaseSecrets(config, process.env);
   await writeFile(path, JSON.stringify(config, null, 2));
   try {
-    wrangler(["d1", "migrations", "apply", "DB", "--remote", "--config", path]);
+    await configureRunnerAssets(resolve(root, "dist"), config.vars.APP_ORIGIN, runner.origin);
+    await writeFile(runnerPath, JSON.stringify(runner.config, null, 2));
     for (const asset of Object.values(manifest)) {
       const file = resolve(root, "dist/r2", asset.key),
         bytes = await readFile(file);
@@ -192,7 +216,7 @@ async function deploy(environment) {
         "r2",
         "object",
         "put",
-        config.r2_buckets[0].bucket_name + "/" + asset.key,
+        runner.config.r2_buckets[0].bucket_name + "/" + asset.key,
         "--file",
         file,
         "--remote",
@@ -201,13 +225,16 @@ async function deploy(environment) {
         "--cache-control",
         "public, max-age=31536000, immutable",
         "--config",
-        path,
+        runnerPath,
       ]);
     }
+    wrangler(["deploy", "--config", runnerPath]);
+    await verifyRunner(runner.origin, config.vars.APP_ORIGIN, manifest);
+    wrangler(["d1", "migrations", "apply", "DB", "--remote", "--config", path]);
     // Upload secrets before exposing this version. Wrangler creates a draft Worker if necessary.
     wrangler(["secret", "bulk", "--config", path], JSON.stringify(secrets));
     wrangler(["deploy", "--config", path]);
-    await verifyDeployment(config, manifest, {
+    await verifyDeployment(config, runner.origin, {
       // A newly attached domain also needs DNS and its managed certificate.
       attempts: environment === "production" ? 36 : 12,
     });
@@ -226,6 +253,7 @@ async function deploy(environment) {
     }
   } finally {
     await rm(path, { force: true });
+    await rm(runnerPath, { force: true });
   }
 }
 if (process.argv[1] === fileURLToPath(import.meta.url))

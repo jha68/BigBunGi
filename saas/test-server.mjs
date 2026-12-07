@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fixture, gemini, tossProvider } from "./tests/helpers.mjs";
+import { startLocalRunner } from "./runner/local.mjs";
 const port = Number(process.env.SAAS_TEST_PORT || 3000),
   origin = "http://127.0.0.1:" + port;
 const root = fileURLToPath(new URL("./dist/assets/", import.meta.url));
@@ -42,6 +43,7 @@ const f = await fixture(
         }
         return new Response(request.method === "HEAD" ? null : bytes, {
           headers: {
+            "Content-Security-Policy": "worker-src 'none'",
             "content-type":
               types[name.slice(name.lastIndexOf("."))] ||
               "application/octet-stream",
@@ -59,15 +61,7 @@ const users = {
   A: await f.user("test-account-A"),
   B: await f.user("test-account-B"),
 };
-const bucket = await f.mf.getR2Bucket("PYODIDE_R2");
-const manifest = JSON.parse(
-  await readFile(new URL("./generated/r2-manifest.json", import.meta.url)),
-);
-for (const asset of Object.values(manifest))
-  await bucket.put(
-    asset.key,
-    await readFile(new URL("./dist/r2/" + asset.key, import.meta.url)),
-  );
+const runnerServer = await startLocalRunner(origin);
 const server = createServer(async (request, response) => {
   try {
     if (request.url.startsWith("/__test__/login/")) {
@@ -114,6 +108,7 @@ server.listen(port, "127.0.0.1", () =>
 );
 async function stop() {
   server.close();
+  runnerServer.close();
   await f.close();
   process.exit();
 }

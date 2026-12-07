@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createPythonRunner } from "../src/python-runner.js";
+import { runnerOrigin } from "../src/isolated-python-worker.js";
+
+test("SaaS accepts only its configured isolated HTTPS service or two different loopback hosts", () => {
+  const app = "https://bigbungi.com", runner = "https://bigbungi-python-production.example.workers.dev";
+  assert.equal(runnerOrigin(runner, app), runner);
+  assert.equal(runnerOrigin("http://localhost:3001", "http://127.0.0.1:3000"), "http://localhost:3001");
+  for (const value of [app, app + ":3001", "https://python.bigbungi.com", "http://localhost:3001", runner + "/frame", runner.replace("https:", "http:")])
+    assert.throws(() => runnerOrigin(value, app));
+  assert.throws(() => runnerOrigin("http://localhost:3001", "http://localhost:3000"));
+});
 
 function setup(t, fetchFile) {
   const workers = [], timers = [], runtime = [], running = [], results = [];

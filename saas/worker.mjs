@@ -7,7 +7,6 @@ import { recordRoute } from "./records.mjs";
 import { billingRoute, webhook, renewSubscriptions } from "./billing.mjs";
 import { features, paymentsEnabled } from "./features.mjs";
 import { GOOGLE_LOGIN_PATH, GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
-import largeAssets from "./generated/r2-manifest.json";
 import { storedAI, expireResponses } from "./ai-responses.mjs";
 import { routeHomeQuestion } from "./home-ai.mjs";
 
@@ -51,6 +50,10 @@ export default {
           return await callback(request, env);
         if (path === "/api/billing/webhook" && request.method === "POST")
           return await webhook(request, env);
+        const source = request.headers.get("Origin");
+        if ((source !== null && source !== env.APP_ORIGIN) ||
+            ["cross-site", "same-site"].includes(request.headers.get("Sec-Fetch-Site")))
+          fail(403, "계정 API는 서비스 화면에서만 이용할 수 있습니다.");
         const user = await session(request, env);
         if (path === "/api/session" && request.method === "GET")
           return json({
@@ -86,23 +89,8 @@ export default {
           (await billingRoute(request, env, user, path.slice(4)));
         return response || json({ error: "API를 찾을 수 없습니다." }, 404);
       }
-      const asset = largeAssets[path];
-      if (asset) {
-        if (!["GET", "HEAD"].includes(request.method))
-          return new Response(null, { status: 405 });
-        const object = await env.PYODIDE_R2.get(asset.key);
-        if (!object || object.size !== asset.size)
-          return new Response("Runtime asset unavailable", { status: 503 });
-        return new Response(request.method === "HEAD" ? null : object.body, {
-          headers: {
-            "Content-Type": "application/octet-stream",
-            "Content-Length": String(asset.size),
-            ETag: '"' + asset.sha256 + '"',
-            "Cache-Control": "public, max-age=31536000, immutable",
-            "X-Content-Type-Options": "nosniff",
-          },
-        });
-      }
+      if (path === "/python-worker.js" || path.startsWith("/pyodide/"))
+        return new Response(null, { status: 410, headers: { "X-Content-Type-Options": "nosniff" } });
       return await env.ASSETS.fetch(request);
     } catch (error) {
       if (path === "/api/auth/google/callback") {

@@ -40,7 +40,7 @@ AI 질문 답변이나 노트 생성이 정상 완료될 때 1회를 사용합�
 
 React, CodeMirror, Vite를 사용합니다. Python 3.12(Pyodide)는 브라우저의 Web Worker 안에서 실행되며, 풀이와 채점은 API 키 없이 작동합니다. Cloudflare Workers Static Assets로 화면을 제공하고, 같은 도메인의 `/api`에서 로그인·학습 기록·결제·AI 중계를 처리합니다. `saas/`에 Worker·D1 스키마·결제 원장을 두며, 정적 자산 한도를 넘는 파일은 R2에서 제공합니다.
 
-Python 런타임과 모든 기본 패키지는 현재 사이트의 `pyodide/0.27.7/`에서 제공합니다. pandas·NumPy는 초기화 때, scipy·scikit-learn·statsmodels·matplotlib는 코드의 import에 따라 같은 도메인에서 추가 로드됩니다. 실행 환경을 받기 위해 외부 CDN이나 PyPI에 접속하지 않습니다. 첫 실행에는 사이트 접속이 필요하며 이후 브라우저 캐시를 활용합니다. multiprocessing·임의의 네이티브 패키지·서버 파일 접근은 지원하지 않습니다. 각 실행은 새로운 풀이 네임스페이스와 새로운 `data/` 작업 폴더를 사용합니다.
+풀이용 Python은 계정 사이트와 다른 출처의 iframe 안에서 Web Worker로 실행됩니다. 앱은 현재 문제의 코드와 제공된 데이터 파일만 전달하고 출력·그래프·제출 답안을 받습니다. 실행기는 자체 `/pyodide/0.27.7/`에서 pandas·NumPy를 초기화하고 scipy·scikit-learn·statsmodels·matplotlib를 필요할 때 불러옵니다. 브라우저 보안 정책으로 외부 데이터 요청을 차단합니다. 실행 환경을 받기 위해 외부 CDN이나 PyPI에 접속하지 않습니다. 첫 실행에는 사이트 접속이 필요하며 이후 브라우저 캐시를 활용합니다. multiprocessing·임의의 네이티브 패키지·서버 파일 접근은 지원하지 않습니다. 각 실행은 새로운 풀이 네임스페이스와 새로운 `data/` 작업 폴더를 사용합니다.
 
 데이터와 문제는 고정 시드로 직접 생성한 합성 자료이며 실제 응시자의 정보나 원본 기출 데이터는 포함하지 않습니다. 공개된 최근 기출 복원 자료의 유형·문제 형식만 참고했습니다. 공식 기출문제나 공식 채점 시스템이 아닙니다.
 
@@ -86,7 +86,7 @@ APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python 
 APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_saas.py
 ```
 
-실제 WebAssembly Python에서 50개 기준 풀이를 실행하고 채점하며 오류·DataFrame·그래프·중지·자동 저장·모바일 탐색을 검증합니다. `browser_smoke.py`는 다른 도메인의 HTTP 요청을 모두 차단하고, 실행 중 외부 요청이 없었는지도 검사합니다. 패키지 다운로드는 사이트 자체에서 이루어지고, 빌드와 Pyodide 런타임의 해시 검증을 유지합니다.
+실제 WebAssembly Python에서 50개 기준 풀이를 실행하고 채점하며 오류·DataFrame·그래프·중지·자동 저장·모바일 탐색을 검증합니다. `browser_smoke.py`는 앱과 전용 실행기 이외의 HTTP 요청을 차단하고, 실행 중 외부 요청이 없었는지도 검사합니다. 패키지 다운로드는 사이트 자체에서 이루어지고, 빌드와 Pyodide 런타임의 해시 검증을 유지합니다.
 
 ## 문제 풀이
 
