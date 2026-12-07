@@ -193,7 +193,7 @@ async def main():
         await page.wait_for_selector(".gemini-answer .gemini-markdown")
         sent = [r for r in requests if r["body"]][-1]
         assert "streamGenerateContent?alt=sse" in sent["url"]
-        assert await page.locator(".gemini-question").first.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(223, 242, 255)"
+        assert await page.locator(".gemini-question").first.evaluate("e=>getComputedStyle(e).backgroundColor") == "rgb(21, 35, 50)"
         payload = sent["body"]
         raw = payload["contents"][-1]["parts"][0]["text"]
         snapshot = json.loads(raw[raw.index("{"):])

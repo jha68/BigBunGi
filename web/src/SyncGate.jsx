@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { LockKeyhole, Loader2, Cloud, LogOut } from "lucide-react";
+import { LockKeyhole, SquareTerminal, Cloud, LogOut } from "lucide-react";
 import {
   SYNC_URL,
   syncRequest,
@@ -364,7 +364,7 @@ export default function SyncGate({
         <h1>나의 빅분기 연습실</h1>
         {mode === "checking" ? (
           <p>
-            <Loader2 className="spin" size={16} /> 저장된 기록을 확인하고
+            <SquareTerminal className="loading-prompt" size={16} /> 저장된 기록을 확인하고
             있어요…
           </p>
         ) : mode === "choose" ? (

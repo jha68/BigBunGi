@@ -28,6 +28,11 @@ export default function ThemeToggle() {
     };
   }, []);
 
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]').content =
+      getComputedStyle(root).getPropertyValue("--theme-canvas").trim();
+  }, [dark]);
+
   function toggle() {
     const theme = isDark() ? "light" : "dark";
     root.dataset.theme = theme;

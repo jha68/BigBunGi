@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Check, ChevronDown, ClipboardCheck,
-  Clock3, ExternalLink, FileSpreadsheet, Flag, Loader2, Minus, Play, Terminal,
+  Clock3, ExternalLink, FileSpreadsheet, Flag, SquareTerminal, Minus, Play, Terminal,
 } from "lucide-react";
 import CodeEditor from "./CodeEditor.jsx";
 import { ExamAnswerFields, ExamConsole, MockRunToolbar, TaskFiles } from "./MockExamControls.jsx";
@@ -66,7 +66,7 @@ function LoadState({ response, retry, children }) {
     );
   }
   if (!response) {
-    return <p className="mock-status" role="status"><Loader2 size={17} className="spin" /> 시험 자료 불러오는 중</p>;
+    return <p className="mock-status" role="status"><SquareTerminal size={17} className="loading-prompt" /> 시험 자료 불러오는 중</p>;
   }
   return children(response.data);
 }

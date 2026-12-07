@@ -22,7 +22,7 @@ import {
   FlaskConical,
   Home,
   Lightbulb,
-  Loader2,
+  SquareTerminal,
   Maximize2,
   Minus,
   PanelLeftClose,
@@ -55,7 +55,7 @@ import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./Servic
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
 import { createPythonRunner } from "./python-runner.js";
 import { createPracticeWriter } from "./practice-storage.js";
-import "@fontsource-variable/public-sans";
+import "@fontsource-variable/jetbrains-mono";
 import "./styles.css";
 
 const BASE = import.meta.env.BASE_URL;
@@ -611,15 +611,10 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
           }}
           aria-label="빅분기 홈"
         >
-          <span className="brand-mark">
-            <span />
-            <span />
-            <span />
-            <span />
-          </span>
+          <span className="brand-mark" aria-hidden="true"><Terminal size={22} /></span>
           <span>
             빅분기<span className="brand-dot">.</span>
-            <small>BIG DATA, BIG STEP</small>
+            <small>BigBunGi</small>
           </span>
         </a>
         <div className="sidebar-label">
@@ -870,7 +865,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
           />
         ) : !problem ? (
           <div className="page-loading">
-            <Loader2 className="spin" /> 문제를 불러오고 있어요
+            <SquareTerminal className="loading-prompt" /> 문제를 불러오고 있어요
           </div>
         ) : (
           <>
@@ -1205,7 +1200,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                       {runtime.ready ? (
                         <Play size={14} fill="currentColor" />
                       ) : (
-                        <Loader2 size={14} className="spin" />
+                        <SquareTerminal size={14} className="loading-prompt" />
                       )}
                       코드 실행
                     </button>
@@ -1256,7 +1251,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                     {bottomTab === "output" &&
                       (!result ? (
                         running?.id === selected ? (
-                          <Empty icon={Loader2} title={running.stage}>
+                          <Empty icon={SquareTerminal} title={running.stage}>
                             처음 사용하는 라이브러리는 준비에 시간이 걸릴 수
                             있어요.
                           </Empty>
@@ -1522,7 +1517,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                       onClick={grade}
                     >
                       {grading ? (
-                        <Loader2 size={14} className="spin" />
+                        <SquareTerminal size={14} className="loading-prompt" />
                       ) : (
                         <Check size={15} />
                       )}

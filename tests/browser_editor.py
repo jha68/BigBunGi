@@ -206,13 +206,13 @@ async def main():
         focused = await page.locator(".code-editor .cm-selectionBackground").first.evaluate(
             "e => ({background: getComputedStyle(e).backgroundColor, outline: getComputedStyle(e).boxShadow})"
         )
-        assert focused["background"] == "rgb(24, 86, 76)", focused
+        assert focused["background"] == "rgb(47, 83, 57)", focused
         assert focused["outline"] != "none", focused
         await page.screenshot(path="/tmp/bigbungi-code-selection.png", full_page=True)
         await page.get_by_role("button", name="코드 글자 크기 키우기").click()
         await page.wait_for_function("!document.querySelector('.code-editor .cm-editor').classList.contains('cm-focused')")
         blurred = await page.locator(".code-editor .cm-selectionBackground").first.evaluate("e => getComputedStyle(e).backgroundColor")
-        assert blurred == "rgb(23, 72, 63)", blurred
+        assert blurred == "rgb(36, 61, 43)", blurred
         print("PASS: mouse-drag selection stays clearly highlighted while focused and after blur.", flush=True)
 
         await page.get_by_role("button", name="해설 보기", exact=True).click()

@@ -36,7 +36,6 @@ export default defineConfig({
           editor: [
             "codemirror",
             "@codemirror/lang-python",
-            "@codemirror/theme-one-dark",
           ],
         },
       },

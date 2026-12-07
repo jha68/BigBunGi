@@ -23,6 +23,14 @@ async def main():
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_be_visible()
         assert await page.locator('[data-ad-slot]').count() == 0, 'Editor must have no ad'
         await expect(page.locator('.topbar a[href*="github.com"]')).to_have_count(0)
+        theme = page.get_by_role('button', name='다크 모드', exact=True)
+        await expect(theme).to_have_attribute('aria-pressed', 'true')
+        editor = page.locator('.code-editor .cm-editor')
+        await expect(editor).to_have_css('background-color', 'rgb(11, 16, 21)')
+        await theme.click()
+        await page.reload()
+        await expect(theme).to_have_attribute('aria-pressed', 'false')
+        await expect(editor).to_have_css('background-color', 'rgb(240, 244, 239)')
         problem_url = page.url
         service_links = page.get_by_role('navigation', name='서비스 안내')
         for title in ('이용약관', '개인정보 처리방침', '문의·오류 신고'):

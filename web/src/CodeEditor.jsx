@@ -8,7 +8,6 @@ import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/lang
 import { EditorState, Prec } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { python } from "@codemirror/lang-python";
-import { oneDarkTheme } from "@codemirror/theme-one-dark";
 import { tags } from "@lezer/highlight";
 import {
   completeComposedBracket,
@@ -16,11 +15,11 @@ import {
 } from "./bracket-completion.js";
 
 const pythonHighlighting = syntaxHighlighting(HighlightStyle.define([
-  { tag: [tags.keyword, tags.operatorKeyword], color: "var(--dark-blue)" },
-  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "var(--color-primary)" },
-  { tag: [tags.number, tags.bool, tags.atom, tags.escape], color: "var(--dark-amber)" },
-  { tag: [tags.function(tags.variableName), tags.className, tags.typeName], color: "var(--dark-heading)" },
-  { tag: [tags.comment, tags.meta, tags.operator, tags.punctuation], color: "var(--dark-muted)" },
+  { tag: [tags.keyword, tags.operatorKeyword], color: "var(--info)" },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "var(--accent)" },
+  { tag: [tags.number, tags.bool, tags.atom, tags.escape], color: "var(--warning)" },
+  { tag: [tags.function(tags.variableName), tags.className, tags.typeName], color: "var(--text-highlighted)" },
+  { tag: [tags.comment, tags.meta, tags.operator, tags.punctuation], color: "var(--text-muted)" },
 ]));
 
 export default function CodeEditor({
@@ -74,7 +73,6 @@ export default function CodeEditor({
         basicSetup,
         python(),
         pythonBracketConfig,
-        oneDarkTheme,
         pythonHighlighting,
         EditorView.domEventHandlers({
           compositionstart(_event, editor) {

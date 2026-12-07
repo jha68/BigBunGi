@@ -13,7 +13,7 @@ import {
   ChevronUp,
   ExternalLink,
   KeyRound,
-  Loader2,
+  SquareTerminal,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -705,7 +705,7 @@ export function GeminiNoteGenerator({
           onClick={() => tutor.generateNote({ problem, instructions })}
         >
           {generating ? (
-            <Loader2 size={13} className="spin" />
+            <SquareTerminal size={13} className="loading-prompt" />
           ) : (
             <Sparkles size={13} />
           )}
@@ -1000,7 +1000,7 @@ export function GeminiTutor({
               disabled={checking || busy || !tutor.keyDraft.trim()}
             >
               {checking ? (
-                <Loader2 size={13} className="spin" />
+                <SquareTerminal size={13} className="loading-prompt" />
               ) : ready ? (
                 <Check size={13} />
               ) : null}
@@ -1258,7 +1258,7 @@ export function GeminiTutor({
                 {turn.studyScope ? (turn.aiRequestId ? "GPT-6 Luna" : "학습 기록") : tutor.saas ? "BigBunGi AI" : "Gemini"}
                 {turn.status === "pending" && (
                   <span>
-                    <Loader2 size={11} className="spin" />
+                    <SquareTerminal size={11} className="loading-prompt" />
                     {tutor.pending?.id === turn.id && tutor.pending.retrying
                       ? `${tutor.pending.keyNumber}번 키로 재시도 중…`
                       : "답변 작성 중…"}
