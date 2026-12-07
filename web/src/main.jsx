@@ -50,13 +50,14 @@ import MockExam from "./MockExam.jsx";
 import useMockExam from "./useMockExam.js";
 import RetryMark from "./RetryMark.jsx";
 import { gradeNumeric, gradePrediction } from "./grading.js";
-import SaaSGate, { SaaSAccount, AdSlot } from "./SaaSGate.jsx";
+import SaaSGate, { SaaSProfile, AdSlot } from "./SaaSGate.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
 import { createPythonRunner } from "./python-runner.js";
 import { createIsolatedPythonWorker } from "./isolated-python-worker.js";
 import { createPracticeWriter } from "./practice-storage.js";
+import { resumePracticeId } from "./learning-state.js";
 import "@fontsource-variable/inter";
 import "@fontsource/instrument-serif/latin-400-italic.css";
 import "@fontsource-variable/jetbrains-mono";
@@ -130,9 +131,7 @@ function RetryProblemDialog({ problem, onContinue, onReset }) {
 
 function App({ initialState, onStateChange, syncControls, storageKey, mockStorageKey, restoreServer }) {
   const [catalogData, setCatalog] = useState(null),
-    [selected, setSelected] = useState(
-      location.hash.slice(1) || initialState.selected || "t1-01",
-    );
+    [selected, setSelected] = useState(() => location.hash.slice(1) || "home");
   const catalog = catalogData ?? [];
   const [problem, setProblem] = useState(null),
     [fetchError, setFetchError] = useState("");
@@ -142,6 +141,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     [highlights, setHighlights] = useState(initialState.highlights || {}),
     [progress, setProgress] = useState(initialState.progress || {});
   const [appliedState, setAppliedState] = useState(initialState);
+  const [lastPracticeId, setLastPracticeId] = useState(initialState.selected);
   if (initialState !== appliedState) {
     // The account accepted a newer revision while this editor was open.
     setAppliedState(initialState);
@@ -150,6 +150,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     setNotes(initialState.notes || {});
     setHighlights(initialState.highlights || {});
     setProgress(initialState.progress || {});
+    setLastPracticeId(initialState.selected);
   }
   const [workspacePane, setWorkspacePane] = useState("problem");
   const [leftTab, setLeftTab] = useState("problem"),
@@ -191,8 +192,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   const reviewFilter = useRef(null);
   const navVisible = smallScreen ? navOpen : !navCollapsed;
   const inMockExam = selected === "mock-exam";
-  const practiceSelection = useRef(initialState.selected || "t1-01");
-  if (!inMockExam) practiceSelection.current = selected;
+  const resumeIntent = useRef(null);
   useEffect(() => {
     const query = matchMedia("(max-width: 960px)");
     const changed = (event) => {
@@ -307,7 +307,10 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
       };
     jsonFile(`content/problems/${selected}.json`)
       .then((p) => {
-        if (live) setProblem(p);
+        if (live) {
+          setProblem(p);
+          setLastPracticeId(p.id);
+        }
       })
       .catch((e) => {
         if (live) setFetchError(e.message);
@@ -317,19 +320,20 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     };
   }, [selected]);
   useEffect(() => {
+    if (!problem) return;
+    if (resumeIntent.current === problem.id) {
+      resumeIntent.current = null;
+      return;
+    }
     // Re-entering a graded problem prompts once; grading the open problem does
     // not interrupt the current attempt. Saved drafts alone remain resumable.
-    if (
-      problem &&
-      (progress[problem.id]?.passed || progress[problem.id]?.attempts > 0)
-    )
+    if (progress[problem.id]?.passed || progress[problem.id]?.attempts > 0)
       setRetryProblem(problem);
   }, [problem?.id]);
-  const practiceSelected = practiceSelection.current;
   const practiceSnapshot = useMemo(() => ({
     drafts, answers, notes, highlights, progress,
-    selected: practiceSelected,
-  }), [drafts, answers, notes, highlights, progress, practiceSelected]);
+    selected: lastPracticeId,
+  }), [drafts, answers, notes, highlights, progress, lastPracticeId]);
   const writer = useMemo(() =>
     createPracticeWriter(storageKey, initialState, Boolean(syncControls.user)), [storageKey]);
   const writerLifetime = useRef(null);
@@ -387,11 +391,13 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     setSolutionLoading(false);
     setLeftTab(tab);
   }
-  function select(id) {
+  function select(id, { resume = false } = {}) {
+    resumeIntent.current = resume ? id : null;
     setNavOpen(false);
     setWorkspacePane("problem");
     if (id === selected) {
-      if (problem && (progress[id]?.passed || progress[id]?.attempts > 0))
+      if (problem?.id === id) setLastPracticeId(id);
+      if (!resume && problem && (progress[id]?.passed || progress[id]?.attempts > 0))
         setRetryProblem(problem);
       return;
     }
@@ -411,13 +417,13 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     setHomeMode("overview");
     select("home");
   }
-  function navigateMockExam(mode, round, problemId) {
-    setMockExamView(mode ? { mode, round, problemId } : null);
+  function navigateMockExam(mode, round) {
+    setMockExamView({ mode, round });
     window.scrollTo({ top: 0 });
   }
-  function selectMockExam(mode) {
+  function selectMockExam() {
     changeReviewFilter(false);
-    navigateMockExam(mode);
+    navigateMockExam("list");
     select("mock-exam");
   }
   function selectType(type) {
@@ -433,10 +439,9 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   function toggleRetryMark(id) {
     setProgress((previous) => {
       const record = previous[id];
-      if (!record?.passed) return previous;
       return {
         ...previous,
-        [id]: { ...record, retryMarked: record.retryMarked !== true },
+        [id]: { ...record, retryMarked: !record?.retryMarked },
       };
     });
   }
@@ -529,8 +534,8 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   }, [selected, bottomTab, gradeResult]);
   const solvedProblems = catalog.filter((p) => progress[p.id]?.passed);
   const solved = solvedProblems.length;
-  const reviewProblems = solvedProblems.filter(
-    (p) => progress[p.id].retryMarked === true,
+  const reviewProblems = catalog.filter(
+    (p) => progress[p.id]?.retryMarked === true,
   );
   const totalProblems = catalog.length;
   const typeCounts = Object.fromEntries(
@@ -593,141 +598,127 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
           <X size={19} />
         </button>
         <Brand onClick={selectHome} subtitle />
-        <div className="type-nav">
-          <button
-            className={`sidebar-home ${selected === "home" && !reviewOnly ? "active" : ""}`}
-            aria-current={selected === "home" && !reviewOnly ? "page" : undefined}
-            onClick={selectHome}
-          >
-            <Home size={17} /> 학습 홈
-          </button>
-          <button
-            className={`sidebar-home ${inMockExam ? "active" : ""}`}
-            aria-current={inMockExam ? "page" : undefined}
-            onClick={() => selectMockExam("list")}
-          >
-            <ClipboardList size={17} /> 모의시험 연습하기
-          </button>
-          {[1, 2, 3].map((type) => {
-            const Icon = TYPE_INFO[type].icon;
-            const passed = solvedProblems.filter((p) => p.type === type).length;
-            const active = !reviewOnly && selected !== "home" && !inMockExam && kind === type;
-            return (
-              <button
-                key={type}
-                className={`type-button ${active ? "active" : ""}`}
-                aria-current={active ? "true" : undefined}
-                onClick={() => selectType(type)}
-              >
-                <Icon size={18} />
-                <span>
-                  <strong>작업형 {type}유형</strong>
-                  <small>{TYPE_INFO[type].name}</small>
-                </span>
-                <span className="type-count">
-                  {passed}
-                  <em>/{typeCounts[type]}</em>
-                </span>
-              </button>
-            );
-          })}
-          <button
-            ref={reviewFilter}
-            className="review-filter"
-            aria-pressed={reviewOnly}
-            onClick={() => changeReviewFilter(!reviewOnly)}
-          >
-            <Bookmark size={16} aria-hidden="true" />
-            다시 풀 문제
-            <span className="review-count">{reviewProblems.length}</span>
-          </button>
-        </div>
-        {((selected !== "home" && !inMockExam) || reviewOnly) && (
-          <>
-            <div className="question-list-heading">
-              <span>{reviewOnly ? "다시 풀 문제 목록" : "문제 목록"}</span>
-              <span aria-live="polite">{query ? `검색 결과 ${visible.length}개` : `${listedProblems.length}문제`}</span>
-            </div>
-            <div className="search-field">
-              <Search size={14} />
-              <input
-                ref={searchInput}
-                aria-label="문제 검색"
-                placeholder="문제 번호·제목·키워드 검색"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search && (
-                <button aria-label="검색 지우기" onClick={clearSearch}>
-                  <X size={12} />
-                </button>
-              )}
-            </div>
-            <nav
-              className="question-list"
-              aria-label={reviewOnly ? "다시 풀 문제 목록" : "문제 목록"}
+        <div className="sidebar-navigation">
+          <div className="type-nav">
+            <button
+              className={`sidebar-home ${selected === "home" && !reviewOnly ? "active" : ""}`}
+              aria-current={selected === "home" && !reviewOnly ? "page" : undefined}
+              onClick={selectHome}
             >
-              {visible.map((p) => (
-                <div className="question-row" key={p.id}>
-                  <button
-                    onClick={() => select(p.id)}
-                    className={`question-link ${selected === p.id ? "selected" : ""}`}
-                    aria-current={selected === p.id ? "page" : undefined}
-                  >
-                    <span className="question-number">
-                      {reviewOnly && `${p.type}유형 `}
-                      {String(p.number).padStart(2, "0")}
-                    </span>
-                    <span className="question-name">{p.title}</span>
-                    {progress[p.id]?.passed ? (
-                      <CheckCircle2 size={14} className="solved-icon" />
-                    ) : selected === p.id ? (
-                      <span className="current-dot" />
-                    ) : (
-                      <Circle size={12} className="pending-icon" />
-                    )}
+              <Home size={17} /> 학습 홈
+            </button>
+            <button
+              className={`sidebar-home ${inMockExam ? "active" : ""}`}
+              aria-current={inMockExam ? "page" : undefined}
+              onClick={selectMockExam}
+            >
+              <ClipboardList size={17} /> 모의시험 연습하기
+            </button>
+            {[1, 2, 3].map((type) => {
+              const Icon = TYPE_INFO[type].icon;
+              const passed = solvedProblems.filter((p) => p.type === type).length;
+              const active = !reviewOnly && selected !== "home" && !inMockExam && kind === type;
+              return (
+                <button
+                  key={type}
+                  className={`type-button ${active ? "active" : ""}`}
+                  aria-current={active ? "true" : undefined}
+                  onClick={() => selectType(type)}
+                >
+                  <Icon size={18} />
+                  <span>
+                    <strong>작업형 {type}유형</strong>
+                    <small>{TYPE_INFO[type].name}</small>
+                  </span>
+                  <span className="type-count">
+                    {passed}
+                    <em>/{typeCounts[type]}</em>
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              ref={reviewFilter}
+              className="review-filter"
+              aria-pressed={reviewOnly}
+              onClick={() => changeReviewFilter(!reviewOnly)}
+            >
+              <Bookmark size={16} aria-hidden="true" />
+              다시 풀 문제
+              <span className="review-count">{reviewProblems.length}</span>
+            </button>
+          </div>
+          {((selected !== "home" && !inMockExam) || reviewOnly) && (
+            <>
+              <div className="question-list-heading">
+                <span>{reviewOnly ? "다시 풀 문제 목록" : "문제 목록"}</span>
+                <span aria-live="polite">{query ? `검색 결과 ${visible.length}개` : `${listedProblems.length}문제`}</span>
+              </div>
+              <div className="search-field">
+                <Search size={14} />
+                <input
+                  ref={searchInput}
+                  aria-label="문제 검색"
+                  placeholder="문제 번호·제목·키워드 검색"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {search && (
+                  <button aria-label="검색 지우기" onClick={clearSearch}>
+                    <X size={12} />
                   </button>
-                  {progress[p.id]?.passed && (
-                    <RetryMark
-                      compact
-                      problemTitle={p.title}
-                      marked={progress[p.id].retryMarked === true}
-                      onToggle={() => {
-                        if (reviewOnly) reviewFilter.current?.focus();
-                        toggleRetryMark(p.id);
-                      }}
-                    />
-                  )}
-                </div>
-              ))}
-              {!visible.length && (
-                <div className="no-search">
-                  {reviewOnly && !listedProblems.length ? <Bookmark size={18} /> : <Search size={18} />}
-                  <p>{reviewOnly && !listedProblems.length ? "다시 풀기 표시를 한 문제가 없습니다." : "검색 결과가 없습니다."}</p>
-                  {query && <button onClick={clearSearch}>검색 초기화</button>}
-                </div>
-              )}
-            </nav>
-          </>
-        )}
+                )}
+              </div>
+              <nav
+                className="question-list"
+                aria-label={reviewOnly ? "다시 풀 문제 목록" : "문제 목록"}
+              >
+                {visible.map((p) => (
+                  <div className="question-row" key={p.id}>
+                    <button
+                      onClick={() => select(p.id)}
+                      className={`question-link ${selected === p.id ? "selected" : ""}`}
+                      aria-current={selected === p.id ? "page" : undefined}
+                    >
+                      <span className="question-number">
+                        {reviewOnly && `${p.type}유형 `}
+                        {String(p.number).padStart(2, "0")}
+                      </span>
+                      <span className="question-name">{p.title}</span>
+                      {progress[p.id]?.passed ? (
+                        <CheckCircle2 size={14} className="solved-icon" />
+                      ) : selected === p.id ? (
+                        <span className="current-dot" />
+                      ) : (
+                        <Circle size={12} className="pending-icon" />
+                      )}
+                    </button>
+                    {(progress[p.id]?.passed || progress[p.id]?.retryMarked) && (
+                      <RetryMark
+                        compact
+                        problemTitle={p.title}
+                        marked={progress[p.id].retryMarked === true}
+                        onToggle={() => {
+                          if (reviewOnly) reviewFilter.current?.focus();
+                          toggleRetryMark(p.id);
+                        }}
+                      />
+                    )}
+                  </div>
+                ))}
+                {!visible.length && (
+                  <div className="no-search">
+                    {reviewOnly && !listedProblems.length ? <Bookmark size={18} /> : <Search size={18} />}
+                    <p>{reviewOnly && !listedProblems.length ? "다시 풀기 표시를 한 문제가 없습니다." : "검색 결과가 없습니다."}</p>
+                    {query && <button onClick={clearSearch}>검색 초기화</button>}
+                  </div>
+                )}
+              </nav>
+            </>
+          )}
+        </div>
         <div className="sidebar-bottom">
-          <div className="progress-caption">
-            <span>완료한 문제</span>
-            <strong>
-              {solved}
-              <span> / {totalProblems}</span>
-            </strong>
-          </div>
-          <div className="progress-track">
-            <i
-              style={{
-                width: `${(solved / Math.max(totalProblems, 1)) * 100}%`,
-              }}
-            />
-          </div>
-          <p>
-            <ShieldCheck size={13} /> {syncControls.user ? "학습 기록을 계정에 저장합니다" : "학습 기록을 이 브라우저에 저장합니다"}
-          </p>
+          <SaaSProfile solved={solved} total={totalProblems} />
         </div>
       </aside>
       {smallScreen && navOpen && (
@@ -772,13 +763,9 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                 : `작업형 ${kind}유형`}
             </strong>
           </div>
-          <div className="topbar-right">
-            <SaaSAccount />
-            <ThemeToggle />
-          </div>
+          <ThemeToggle />
         </header>
         {syncControls.error && <div className="sync-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
-        <AdSlot eligible={selected === 'home' && homeMode === 'overview' && !mockExam.saved.active} />
         {inMockExam ? (
           <MockExam
             load={jsonFile}
@@ -809,26 +796,18 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
           </div>
         ) : selected === "home" && catalogData ? (
           <HomeScreen
-            load={jsonFile}
-            syncStatus={syncControls.status}
-            mockExam={mockExam.saved}
-            loadMock={studyMockFile}
-            catalog={catalog}
-            notes={notes}
-            highlights={highlights}
-            progress={progress}
+            studyData={{
+              catalog, notes, highlights, progress,
+              syncStatus: syncControls.status,
+              mockExam: mockExam.saved,
+              loadMock: studyMockFile,
+            }}
+            resumeId={resumePracticeId(catalog, practiceSnapshot)}
             mode={homeMode}
             onModeChange={setHomeMode}
-            onMockExam={() => selectMockExam()}
-            onSelectType={selectType}
-            onSelect={(id) => {
-              if (catalog.some((entry) => entry.id === id)) return select(id);
-              const match = /^r(0[2-9]|1[0-2])-\d{2}$/.exec(id);
-              if (match) {
-                const round = Number(match[1]);
-                select("mock-exam");
-                navigateMockExam(mockExam.saved.completed[round] ? "result" : "prepare", round, id);
-              } else notify("문제 목록에서 찾을 수 없는 문제입니다.");
+            onStart={id => {
+              changeReviewFilter(false);
+              select(id, { resume: true });
             }}
           />
         ) : !problem ? (
@@ -855,17 +834,15 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                     <Badge tone={`type${kind}`}>작업형 {kind}유형</Badge>
                     <span>문제 {String(problem.number).padStart(2, "0")}</span>
                     {currentProgress?.passed && (
-                      <>
-                        <span className="solved-label">
-                          <CheckCheck size={14} />
-                          해결 완료
-                        </span>
-                        <RetryMark
-                          marked={currentProgress.retryMarked === true}
-                          onToggle={() => toggleRetryMark(problem.id)}
-                        />
-                      </>
+                      <span className="solved-label">
+                        <CheckCheck size={14} /> 해결 완료
+                      </span>
                     )}
+                    <RetryMark
+                      label={currentProgress?.retryMarked ? "다시 풀 문제 해제" : "다시 풀 문제 등록"}
+                      marked={currentProgress?.retryMarked === true}
+                      onToggle={() => toggleRetryMark(problem.id)}
+                    />
                   </div>
                   <h2>{problem.title}</h2>
                   <div className="problem-meta">
@@ -1537,6 +1514,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
             </div>
           </>
         )}
+        <AdSlot eligible={selected === "home" && homeMode === "overview" && !mockExam.saved.active} />
         <footer className="site-footer">
           <span>빅분기<span className="brand-dot">.</span></span>
           <ServiceLinks />

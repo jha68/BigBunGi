@@ -98,31 +98,18 @@
 }
 
 .theme-toggle {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: 2px;
-  border: 1px solid var(--theme-border);
-  border-radius: 999px;
-  padding: 3px;
-  background: var(--theme-inset);
-}
-.theme-toggle > button {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  flex: none;
+  width: var(--control-size);
+  height: var(--control-size);
   padding: 0;
-  border: 0;
+  border: 1px solid var(--control-border);
   border-radius: 50%;
-  color: var(--text-muted);
-  background: transparent;
+  color: var(--text-default);
+  background: var(--theme-inset);
 }
-.theme-toggle > button:hover { background: var(--theme-hover); }
-.theme-toggle > button[aria-pressed="true"] { background: var(--accent-surface); color: var(--accent); }
-@media (pointer: coarse) {
-  .theme-toggle > button { width: 44px; height: 44px; }
-}
+.theme-toggle:hover { background: var(--theme-hover); border-color: var(--accent-border); color: var(--accent); }
 
 :root {
   --font-caption: .75rem;

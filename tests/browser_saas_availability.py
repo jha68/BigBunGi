@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from browser_profile import expect_profile, open_profile
 from playwright.async_api import Error, async_playwright, expect
 
 BASE = os.environ.get("APP_URL", "http://127.0.0.1:3000").rstrip("/")
@@ -84,16 +85,19 @@ async def exercise_reconnect(browser):
         assert await page.evaluate("id => localStorage.getItem(`bigbungi.saas.${id}.practice`)", account) == "ACCOUNT_CACHE"
         assert await page.evaluate("localStorage.getItem('bigbungi.saas.account')") == account
 
-        reconnect = page.get_by_role("button", name="다시 연결", exact=True)
+        profile = await open_profile(page)
+        reconnect = profile.get_by_role("button", name="다시 연결", exact=True)
         mode = "state"
         await reconnect.click()
         await expect(page.get_by_role("alert")).to_contain_text("저장된 기록을 불러오지 못했습니다.")
+        await profile.get_by_role("button", name="프로필 닫기").click()
         await expect(editor).to_be_visible()
         await expect(page.get_by_label("풀이 노트", exact=True)).to_have_value(GUEST_NOTE)
         assert await page.evaluate("id => localStorage.getItem(`bigbungi.saas.${id}.practice`)", account) == "ACCOUNT_CACHE"
         assert not writes, writes
 
         mode = "healthy"
+        await open_profile(page)
         await reconnect.click()
         await expect(page.get_by_role("heading", name="이 브라우저의 변경분 가져오기")).to_be_visible()
         await page.get_by_role("button", name="이번에는 건너뛰기").click()
@@ -130,7 +134,7 @@ async def exercise_slow_session(browser):
         await guest.click()
         release.set()
         await asyncio.wait_for(finished.wait(), 5)
-        await expect(page.get_by_text("비회원 학습 중 · 이 브라우저에 저장", exact=True)).to_be_visible()
+        await expect_profile(page, "이 브라우저에 저장")
         await expect(page.get_by_role("region", name="학습 홈", exact=True)).to_be_visible()
         assert await page.evaluate("localStorage.getItem('bigbungi.saas.account')") is None
     finally:

@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { X } from "lucide-react";
+import { ChevronRight, CircleUserRound, LogIn, LogOut, Settings, Ticket, X } from "lucide-react";
 import Brand from "./Brand.jsx";
 import Dialog from "./Dialog.jsx";
 import { flushSync } from "react-dom";
@@ -481,56 +481,67 @@ function AccountDialog({ kind, user, busy, error, unsaved, onClose, onBackup, on
   </Dialog>;
 }
 
-export function SaaSAccount() {
+export function SaaSProfile({ solved, total }) {
   const saas = useSaaS();
-  if (!saas) return null;
-  if (saas.offline) {
-    const connecting = saas.connection.status === "checking" || saas.connection.status === "slow";
-    return (
-      <div className="saas-account">
-        <span role="status">비회원 학습 중 · 이 브라우저에 저장</span>
-        <button onClick={saas.connect} disabled={connecting}>
-          {connecting ? "계정 연결 중…" : "다시 연결"}
-        </button>
-        {(saas.connection.error || saas.error) && <small role="alert">{saas.connection.error || saas.error}</small>}
-      </div>
-    );
+  const [open, setOpen] = useState(false);
+  const status = saas.user ? {
+    saved: "서버 저장됨", saving: "저장 중…", pending: "저장 대기", error: "저장 실패", conflict: "기록 충돌",
+  }[saas.status] : "이 브라우저에 저장";
+  const connecting = ["checking", "slow"].includes(saas.connection.status);
+  function openAction(action) {
+    setOpen(false);
+    action();
   }
   return (
-    <div className="saas-account" data-member={Boolean(saas.user)}>
-      {saas.user && (
-        <small role="status">
-          {
-            {
-              saved: "서버 저장됨",
-              saving: "저장 중…",
-              pending: "저장 대기",
-              error: "저장 실패",
-              conflict: "기록 충돌",
-            }[saas.status]
-          }
-        </small>
+    <>
+      <button type="button" className="sidebar-profile-button" aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => setOpen(true)}>
+        <CircleUserRound size={24} aria-hidden="true" />
+        내 프로필
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <Dialog className="profile-dialog" aria-labelledby="profile-title" onDismiss={() => setOpen(false)}>
+          <header className="dialog-heading">
+            <h2 id="profile-title">내 프로필</h2>
+            <button className="dialog-close" aria-label="프로필 닫기" onClick={() => setOpen(false)}><X size={18} /></button>
+          </header>
+          <div className="dialog-body saas-account">
+            <div className="profile-identity">
+              <CircleUserRound size={36} strokeWidth={1.5} aria-hidden="true" />
+              <div>
+                <strong>{saas.user?.name || saas.user?.email || "비회원 무료 학습"}</strong>
+                <span role="status">{status}</span>
+              </div>
+            </div>
+            <dl className="profile-stats">
+              <div>
+                <dt>완료한 문제</dt>
+                <dd>{solved}<small> / {total}</small></dd>
+                <progress className="study-progress-bar" aria-label="완료한 문제" value={solved} max={total || 1} />
+              </div>
+              {saas.user && <div><dt>남은 AI 횟수</dt><dd>{saas.rights?.total ?? 0}<small>회</small></dd></div>}
+            </dl>
+            <div className="profile-actions">
+              {saas.offline ? (
+                <button onClick={saas.connect} disabled={connecting}>{connecting ? "계정 연결 중…" : "다시 연결"}</button>
+              ) : (
+                <>
+                  {!saas.user && <LoginLink className="account-login"><LogIn size={17} /> Google 로그인</LoginLink>}
+                  <button onClick={() => openAction(saas.openPlans)}><Ticket size={17} /> 이용권</button>
+                  {saas.user && <>
+                    <button onClick={() => openAction(saas.openAccount)}><Settings size={17} /> 계정 관리</button>
+                    <button disabled={saas.busy} onClick={() => openAction(saas.logout)}><LogOut size={17} /> 로그아웃</button>
+                  </>}
+                </>
+              )}
+            </div>
+            {saas.offline && (saas.connection.error || saas.error) &&
+              <p className="service-error" role="alert">{saas.connection.error || saas.error}</p>}
+          </div>
+        </Dialog>
       )}
-      {saas.user ? (
-        <>
-          <span className="account-summary">
-            <span className="account-name" title={saas.user.name || saas.user.email}>{saas.user.name || saas.user.email}</span>
-            <span>AI {saas.rights?.total ?? 0}회</span>
-          </span>
-          <button onClick={saas.openPlans}>이용권</button>
-          <button onClick={saas.openAccount}>계정 관리</button>
-          <button disabled={saas.busy} onClick={() => saas.logout()} aria-label="로그아웃">
-            로그아웃
-          </button>
-        </>
-      ) : (
-        <>
-          <span className="guest-status">비회원 무료 학습</span>
-          <LoginLink className="account-login">Google 로그인</LoginLink>
-          <button onClick={saas.openPlans}>이용권</button>
-        </>
-      )}
-    </div>
+    </>
   );
 }
 export function AdSlot({ eligible }) {

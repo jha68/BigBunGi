@@ -2,6 +2,7 @@
 import asyncio
 import os
 from urllib.parse import urlparse
+from browser_profile import expect_profile, profile_action
 from playwright.async_api import async_playwright, expect
 
 BASE=os.environ.get('APP_URL','http://127.0.0.1:3000')
@@ -21,7 +22,7 @@ async def login(context,page,name,suffix):
 
 async def mock_cache_import(browser,errors):
     context=await browser.new_context()
-    await context.add_init_script("""if(!localStorage.getItem('mock-fixture')) {
+    await context.add_init_script("""if (window === window.top && location.protocol === 'http:' && !localStorage.getItem('mock-fixture')) {
       localStorage.setItem('mock-fixture','yes');
       const attempt={id:'guest-old-attempt',round:2,startedAt:1000,deadline:3000,submittedAt:2000,
         answers:{},code:{},files:{},retries:{'r02-01':{code:'SELECTED_RETRY'},'r02-02':{code:'UNSELECTED_RETRY'}}};
@@ -39,7 +40,7 @@ async def mock_cache_import(browser,errors):
     await expect(page.get_by_role('button',name='선택한 1개 항목 가져오기',exact=True)).to_be_disabled()
     await page.get_by_role('checkbox',name='2회 · 완료한 모의시험 · 이전 기록',exact=True).check()
     await page.get_by_role('button',name='선택한 2개 항목 가져오기',exact=True).click()
-    await expect(page.locator('.saas-account')).to_contain_text('서버 저장됨')
+    await expect_profile(page, "서버 저장됨")
     merged=(await api(page,'/state',account=aid))['data']['state']['mockExam']['completed']['2']
     assert merged['id']=='guest-old-attempt' and merged['retries']['r02-01']['code']=='SELECTED_RETRY'
     assert 'r02-02' not in merged['retries']
@@ -52,12 +53,20 @@ async def main():
   async with async_playwright() as p:
     browser=await p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),headless=True)
     context=await browser.new_context(viewport={'width':1440,'height':1000})
-    await context.add_init_script("""if(!localStorage.getItem('seeded-fixture')) {
+    await context.add_init_script("""if (window === window.top && location.protocol === 'http:' && !localStorage.getItem('seeded-fixture')) {
       localStorage.setItem('seeded-fixture','yes');
       localStorage.setItem('bigbungi.saas.guest.practice',JSON.stringify({drafts:{'t1-03':'LEGACY_GUEST_CODE'},notes:{'t1-02':'OLD_GUEST_NOTE'}}));
     }""")
     page=await context.new_page(); errors=[]
     page.on('pageerror',lambda e: errors.append(str(e)))
+    sent=[]
+    lose_import_response=False
+    async def lose_response(route):
+      if not lose_import_response or route.request.method!='POST':await route.continue_();return
+      response=await route.fetch();assert response.status==200
+      sent.append(route.request.post_data_json)
+      await route.abort('failed')
+    await page.route('**/api/state/import',lose_response)
     await page.goto(BASE+'/start')
     a=await(await context.request.get(BASE+'/__test__/login/A')).json(); aid=a['id']
     server={'drafts':{'t1-01':'SERVER_CODE','t1-03':'KEEP_SERVER_THREE'},'notes':{'t1-01':'KEEP_SERVER_NOTE','t1-02':'ERASE_SERVER_NOTE'},'answers':{},'progress':{},'highlights':{}}
@@ -68,13 +77,13 @@ async def main():
     editor=page.get_by_role('textbox',name='Python 코드 편집기')
     await editor.click();await page.keyboard.press('Control+a');await page.keyboard.insert_text('print("GUEST_CHANGED_CODE")')
     # Navigation uses the app's journal flush before leaving the guest editor.
-    await page.get_by_role('link',name='Google 로그인',exact=True).click()
+    await profile_action(page, "Google 로그인", "link")
     await expect(page.get_by_role('heading',name='학습 기록을 계정에 보관하세요')).to_be_visible()
     await page.goto(BASE+'/?guest=note#t1-02')
     await page.get_by_role('tab',name='노트',exact=True).click()
     await page.get_by_role('button',name='노트 편집',exact=True).click()
     await page.get_by_label('풀이 노트',exact=True).fill('')
-    await page.get_by_role('link',name='Google 로그인',exact=True).click()
+    await profile_action(page, "Google 로그인", "link")
     await expect(page.get_by_role('heading',name='학습 기록을 계정에 보관하세요')).to_be_visible()
     await login(context,page,'A','import-a')
     await expect(page.get_by_role('heading',name='이 브라우저의 변경분 가져오기')).to_be_visible()
@@ -90,16 +99,10 @@ async def main():
     await api(page,'/state','PUT',remote,aid)
     await page.get_by_role('button',name='선택한 2개 항목 가져오기',exact=True).click()
     await expect(page.get_by_role('alert')).to_contain_text('계정 기록이 바뀌었습니다')
-    sent=[]
-    async def lose_response(route):
-      if route.request.method!='POST':await route.continue_();return
-      response=await route.fetch();assert response.status==200
-      sent.append(route.request.post_data_json)
-      await route.abort('failed')
-    await page.route('**/api/state/import',lose_response)
+    lose_import_response=True
     await page.get_by_role('button',name='선택한 2개 항목 가져오기',exact=True).click()
     await expect(page.get_by_role('alert')).to_contain_text('서버에 연결하지 못했습니다')
-    await page.unroute('**/api/state/import')
+    lose_import_response=False
     assert len(sent)==1
     # Pending import stays bound to A when Google account selection changes to B.
     bid=await login(context,page,'B','import-b')

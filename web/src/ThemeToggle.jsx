@@ -16,14 +16,14 @@ function subscribe(update) {
 
 export default function ThemeToggle() {
   const current = useSyncExternalStore(subscribe, () => document.documentElement.dataset.theme);
+  const index = Math.max(0, themes.findIndex(theme => theme.value === current));
+  const { label, icon: Icon } = themes[index];
+  const next = themes[(index + 1) % themes.length];
   return (
-    <div className="theme-toggle" role="group" aria-label="화면 테마">
-      {themes.map(({ value, label, icon: Icon }) => (
-        <button key={value} type="button" title={label} aria-label={label} aria-pressed={current === value}
-          onClick={() => window.dispatchEvent(new CustomEvent("bigbungi:select-theme", { detail: value }))}>
-          <Icon size={16} aria-hidden="true" />
-        </button>
-      ))}
-    </div>
+    <button className="theme-toggle" type="button" title={`${next.label}로 변경`}
+      aria-label={`화면 테마 변경, 현재 ${label}, 다음 ${next.label}`}
+      onClick={() => window.dispatchEvent(new CustomEvent("bigbungi:select-theme", { detail: next.value }))}>
+      <Icon size={18} aria-hidden="true" />
+    </button>
   );
 }

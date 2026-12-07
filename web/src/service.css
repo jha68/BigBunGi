@@ -16,7 +16,7 @@
 .service-form label.service-check { display: flex; align-items: flex-start; gap: 10px; }
 .service-check input { width: 18px; height: 18px; margin-top: 5px; flex-shrink: 0; }
 .service-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 18px 0; }
-:where(.service-page, .service-dialog, .account-dialog) button:not(:where(.theme-toggle button)) { cursor: pointer; padding: 10px 14px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--theme-surface); color: inherit; font: inherit; }
+:where(.service-page, .service-dialog, .account-dialog) button:not(:where(.theme-toggle)) { cursor: pointer; padding: 10px 14px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--theme-surface); color: inherit; font: inherit; }
 .service-primary, .service-page .service-primary, .service-dialog .service-primary {
   display: inline-block;
   padding: 10px 16px;
@@ -46,7 +46,7 @@
 .guest-import .service-check { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 600px) { .guest-import-values { grid-template-columns: 1fr; } }
 .saas-loading .service-links { justify-content: center; margin-top: 24px; }
-.service-dialog, .account-dialog, .saas-plans {
+:where(.service-dialog, .account-dialog, .profile-dialog, .saas-plans) {
   --dialog-padding: clamp(16px, 3vw, 28px);
   width: min(740px, calc(100% - 24px));
   max-height: min(820px, calc(100dvh - 24px));
@@ -60,7 +60,7 @@
   box-shadow: var(--card-shadow);
 }
 .account-dialog { width: min(560px, calc(100% - 24px)); }
-:is(.service-dialog, .account-dialog, .saas-plans)[open] { display: flex; flex-direction: column; }
+:is(.service-dialog, .account-dialog, .profile-dialog, .saas-plans)[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: var(--scrim); backdrop-filter: blur(4px); }
 .dialog-heading {
   flex: none;

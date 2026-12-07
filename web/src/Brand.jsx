@@ -1,3 +1,7 @@
+export function BrandMark() {
+  return <span className="brand-mark" aria-hidden="true">B</span>;
+}
+
 export default function Brand({ onClick, subtitle = false }) {
   return (
     <a className="brand" href={onClick ? "#home" : "/"} aria-label="빅분기 홈"
@@ -6,7 +10,7 @@ export default function Brand({ onClick, subtitle = false }) {
         event.preventDefault();
         onClick();
       })}>
-      <span className="brand-mark" aria-hidden="true">B</span>
+      <BrandMark />
       <span>빅분기<span className="brand-dot">.</span>{subtitle && <small>BigBunGi</small>}</span>
     </a>
   );

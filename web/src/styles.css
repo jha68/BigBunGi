@@ -355,50 +355,37 @@ svg {
   border-color: transparent;
   color: var(--warning);
 }
+.sidebar-navigation {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.sidebar-navigation > :not(.question-list) { flex: none; }
 .sidebar-bottom {
+  flex: none;
   border-top: 1px solid var(--theme-border);
-  padding: 14px 8px 0;
-  margin-top: auto;
-}
-.progress-caption {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--font-caption);
-  color: var(--text-muted);
-  align-items: center;
-}
-.progress-caption strong {
-  font-size: 15px;
-  color: var(--accent);
-  font-weight: 600;
-}
-.progress-caption strong span {
-  font-size: var(--font-caption);
-  font-weight: 400;
-  color: var(--text-muted);
-}
-.progress-track {
-  height: 4px;
-  background: var(--theme-border);
-  border-radius: 3px;
   margin-top: 12px;
-  overflow: hidden;
+  padding-top: 10px;
 }
-.progress-track i {
-  display: block;
-  background: var(--accent);
-  height: 100%;
-  border-radius: 3px;
-}
-.sidebar-bottom p {
-  font-size: var(--font-caption);
-  color: var(--text-muted);
+.sidebar-profile-button {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 10px 0 0;
-  line-height: 1.5;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--button-radius);
+  text-align: left;
+  font-size: .875rem;
+  font-weight: 550;
+  color: var(--text-default);
 }
+.sidebar-profile-button svg:first-child { color: var(--accent); }
+.sidebar-profile-button svg:last-child { margin-left: auto; color: var(--text-muted); }
+.sidebar-profile-button:hover { background: var(--theme-hover); }
 .main-shell {
   margin-left: 246px;
 }
@@ -435,14 +422,6 @@ svg {
   font-weight: 550;
 }
 .breadcrumb svg {
-  color: var(--text-muted);
-}
-.topbar-right {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
   color: var(--text-muted);
 }
 .sidebar-toggle {
@@ -506,8 +485,20 @@ h1 > span {
   font-size: var(--font-caption);
   color: var(--text-muted);
 }
-.solved-label {
+.problem-kicker .retry-mark {
   margin-left: auto;
+  min-height: var(--control-size);
+  padding: 5px 10px;
+  font-size: var(--font-ui);
+  font-weight: 550;
+}
+.problem-kicker .retry-mark[aria-pressed="false"] {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-surface);
+}
+.problem-kicker .retry-mark:hover { border-color: currentColor; }
+.solved-label {
   font-size: var(--font-caption);
   color: var(--accent);
   display: flex;
@@ -2001,8 +1992,7 @@ tr:nth-child(even) {
 }
 @media (max-height: 780px) {
   .sidebar {
-    padding-block: 22px 14px;
-    overflow-y: auto;
+    padding-block: 18px 10px;
   }
   .type-nav {
     gap: 4px;
@@ -2063,7 +2053,7 @@ html:has(dialog[open], .sidebar.open) { overflow: hidden; }
 }
 .skip-link:focus-visible { transform: none; }
 .main-shell:focus { outline: none; }
-.sidebar .brand { margin: 0 48px 24px 10px; }
+.sidebar .brand { flex: none; margin: 0 48px 24px 10px; }
 .breadcrumb .brand { flex: none; gap: 6px; font-size: 17px; white-space: nowrap; }
 .breadcrumb .brand-mark { width: 24px; height: 24px; font-size: 21px; border-radius: 6px; }
 .sidebar-home:hover, .workspace-footer button:hover:enabled, .problem-footer button:hover:enabled {
@@ -2174,9 +2164,6 @@ html:has(dialog[open], .sidebar.open) { overflow: hidden; }
   }
   .breadcrumb { gap: 4px; min-width: 0; }
   .breadcrumb > strong { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .topbar-right { display: contents; }
-  .topbar-right > .theme-toggle { grid-row: 1; grid-column: 2; justify-self: end; }
-  .topbar-right > .saas-account { grid-row: 2; grid-column: 1 / -1; }
   .workspace .problem-heading { padding: 12px 16px; }
   .problem-heading h2 { font-size: 20px; }
   .workspace .problem-body:not(.gemini-mode) { padding: 16px; }
@@ -2196,4 +2183,8 @@ html:has(dialog[open], .sidebar.open) { overflow: hidden; }
 }
 @media (max-width: 480px) {
   .breadcrumb .brand-mark { display: none; }
+}
+
+@media (max-height: 600px) {
+  .sidebar-navigation .question-list { flex: none; overflow: visible; }
 }

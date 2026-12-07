@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Check, ChevronDown, ClipboardCheck,
-  Clock3, ExternalLink, FileSpreadsheet, Flag, SquareTerminal, Minus, Play, Terminal,
+  Clock3, FileSpreadsheet, Flag, SquareTerminal, Minus, Play, Terminal,
 } from "lucide-react";
 import CodeEditor from "./CodeEditor.jsx";
 import { ExamAnswerFields, ExamConsole, MockRunToolbar, TaskFiles } from "./MockExamControls.jsx";
@@ -16,7 +16,7 @@ import {
 import "./mock-exam.css";
 
 const dateFormat = new Intl.DateTimeFormat("ko-KR", {
-  year: "numeric", month: "long", day: "numeric", timeZone: "UTC",
+  year: "numeric", month: "long", timeZone: "UTC",
 });
 const examDate = (date) => dateFormat.format(new Date(date));
 const runPrefix = (attempt) => "mock:" + attempt.id + ":";
@@ -71,21 +71,6 @@ function LoadState({ response, retry, children }) {
   return children(response.data);
 }
 
-function SourceLinks({ exam }) {
-  return (
-    <details className="mock-sources">
-      <summary>복기 출처</summary>
-      <ul>
-        {exam.sources.map(({ name, url }) => (
-          <li key={url}>
-            <a href={url} target="_blank" rel="noreferrer">{name}<ExternalLink size={13} aria-hidden="true" /></a>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 function ExamList({ exams, saved, onSelect, onResume, onResults }) {
   return (
     <>
@@ -106,6 +91,7 @@ function ExamList({ exams, saved, onSelect, onResume, onResults }) {
           <button className="mock-primary" onClick={onResume}>이어서 응시 <ArrowRight size={16} /></button>
         </section>
       )}
+      <AdSlot eligible={!saved.active} />
       <div className="mock-rounds" aria-label="회차 목록">
         {exams.map((exam) => {
           const markedCount = saved.retryMarks?.[exam.round]?.length ?? 0;
@@ -113,7 +99,7 @@ function ExamList({ exams, saved, onSelect, onResume, onResults }) {
             <article className="mock-round" key={exam.round}>
               <header>
                 <h2>제{exam.round}회</h2>
-                <time dateTime={exam.date}>{examDate(exam.date)}</time>
+                <time dateTime={exam.date.slice(0, 7)}>{examDate(exam.date)}</time>
               </header>
               {markedCount > 0 && (
                 <button className="mock-retry-badge" onClick={() => onResults(exam.round, true)}>
@@ -124,7 +110,6 @@ function ExamList({ exams, saved, onSelect, onResume, onResults }) {
               <div className="mock-round-format">
                 {exam.questionCount}문항 · {exam.round < 6 ? "단답형 및 작업형 1·2유형" : "작업형 1·2·3유형"}
               </div>
-              <SourceLinks exam={exam} />
               <div className="mock-round-actions">
                 {saved.completed[exam.round] && (
                   <button className="mock-secondary" onClick={() => onResults(exam.round)}>최근 결과</button>
@@ -149,7 +134,7 @@ function ExamList({ exams, saved, onSelect, onResume, onResults }) {
 function ExamReady({ exam, runtime, onStart, onRestart, syncEnabled }) {
   return (
     <section className="mock-ready mock-panel" aria-labelledby="mock-ready-heading">
-      <time dateTime={exam.date}>{examDate(exam.date)} 시행</time>
+      <time dateTime={exam.date.slice(0, 7)}>{examDate(exam.date)} 시행</time>
       <h1 id="mock-ready-heading">제{exam.round}회 실기 모의시험</h1>
       <p>시험 시작과 함께 180분이 주어집니다. 시간이 끝나면 저장된 답안이 자동 제출됩니다.</p>
       <dl className="mock-breakdown">
@@ -173,7 +158,6 @@ function ExamReady({ exam, runtime, onStart, onRestart, syncEnabled }) {
           <li>공개 복기에서 확인하기 어려운 {exam.supplementalCount}문항은 보완 문제로 표시했습니다.</li>
         )}
       </ul>
-      <SourceLinks exam={exam} />
       <div className="mock-ready-actions">
         <span className={runtime.error ? "mock-error" : ""} role="status">{runtime.message}</span>
         {runtime.error && <button className="mock-secondary" onClick={onRestart}>Python 다시 준비</button>}
@@ -251,7 +235,7 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
       <header className="mock-exam-header">
         <div>
           <h1>제{exam.round}회 실기 모의시험</h1>
-          <time dateTime={exam.date}>{examDate(exam.date)} 시행</time>
+          <time dateTime={exam.date.slice(0, 7)}>{examDate(exam.date)} 시행</time>
         </div>
         <div>
           <ExamClock key={attempt.id} deadline={attempt.deadline} />
@@ -345,9 +329,9 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
 
 function ExamResults({
   exam, attempt, load, noteRecords, runner, updateRetry,
-  markedIds, showMarked, onToggleRetryMark, adsEligible, initialProblemId,
+  markedIds, showMarked, onToggleRetryMark, adsEligible,
 }) {
-  const [openId, setOpenId] = useState(initialProblemId || null);
+  const [openId, setOpenId] = useState(null);
   const [markedOnly, setMarkedOnly] = useState(showMarked);
   const markFilter = useRef(null);
   const retryPrefix = "mock-review:" + attempt.id + ":";
@@ -362,10 +346,9 @@ function ExamResults({
     <LoadState {...info}>
       {() => (
         <section className="mock-results">
-          <AdSlot eligible={adsEligible && !openId} />
           <header className="mock-panel mock-result-header">
             <div>
-              <time dateTime={exam.date}>{examDate(exam.date)} 시행</time>
+              <time dateTime={exam.date.slice(0, 7)}>{examDate(exam.date)} 시행</time>
               <h1>제{exam.round}회 채점 결과</h1>
               <p>
                 {attempt.submittedAt >= attempt.deadline
@@ -379,7 +362,7 @@ function ExamResults({
               {grade.total > grade.originalTotal && <small>최초 제출 {grade.originalTotal}점</small>}
             </div>
           </header>
-          <SourceLinks exam={exam} />
+          <AdSlot eligible={adsEligible && !openId} />
           <div className="mock-review-tools">
             <button ref={markFilter} className="mock-secondary mock-review-filter"
               aria-pressed={markedOnly} aria-controls="mock-review-questions"
@@ -521,7 +504,6 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
   const submitted = saved.completed[view.round];
   return (
     <div className={"mock-page" + (view.mode === "attempt" && attempt ? " mock-taking" : "")}>
-      <AdSlot eligible={view.mode === 'list' && !saved.active} />
       {view.mode !== "list" && (
         <button className="mock-back" onClick={() => goTo("list")}>
           <ArrowLeft size={16} /> 회차 목록
@@ -530,7 +512,7 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
       {saveError && (
         <p className="mock-error" role="alert">
           브라우저에 저장하지 못했습니다. {syncEnabled && !attempt
-            ? "제출 결과는 상단의 서버 저장 상태를 확인해 주세요."
+            ? "내 프로필에서 제출 결과의 서버 저장 상태를 확인해 주세요."
             : "이 탭을 닫으면 작성한 내용이 사라질 수 있습니다."}
         </p>
       )}
@@ -558,7 +540,7 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
             if (submitted) {
               return (
                 <ExamResults
-                  key={submitted.id + ":" + (view.problemId || "")}
+                  key={submitted.id}
                   exam={exam}
                   attempt={submitted}
                   load={load}
@@ -567,7 +549,6 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
                   updateRetry={(problemId, change) => updateRetry(submitted, problemId, change)}
                   markedIds={saved.retryMarks?.[exam.round] ?? []}
                   showMarked={view.mode === "marked"}
-                  initialProblemId={view.problemId}
                   onToggleRetryMark={(problemId) => toggleRetryMark(exam.round, problemId)}
                   adsEligible={!saved.active}
                 />

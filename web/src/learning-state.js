@@ -10,11 +10,32 @@ export function normalizeState(value = {}) {
     notes: value.notes || {},
     highlights: value.highlights || {},
     progress: value.progress || {},
-    selected: value.selected || "t1-01",
+    selected: value.selected || "home",
     ...(Object.keys(mockExam.completed).length || Object.keys(mockExam.retryMarks).length
       ? { mockExam }
       : {}),
   };
+}
+
+export function resumePracticeId(catalog, state) {
+  const available = new Set(catalog.map(problem => problem.id));
+  if (available.has(state.selected)) return state.selected;
+
+  // Older records can have "home" as their only saved location. Grading is
+  // timestamped; for undated edits use the last available practice entry.
+  const recorded = new Set([state.progress, state.answers, state.highlights, state.notes, state.drafts]
+    .flatMap(records => Object.keys(records || {})));
+  let lastId = null;
+  let latest = -1;
+  for (const id of recorded) {
+    if (!available.has(id)) continue;
+    const time = Date.parse(state.progress?.[id]?.at) || 0;
+    if (time >= latest) {
+      lastId = id;
+      latest = time;
+    }
+  }
+  return lastId;
 }
 export function sameState(a, b) {
   return equal(normalizeState(a), normalizeState(b));
@@ -55,6 +76,6 @@ export function rebaseLearningState(baseline, local, remote) {
     if (retry.grade && ![mine, theirs].some(inputsMatch)) delete retry.grade;
     retry.updatedAt = attempt.updatedAt;
   }
-  merged.selected = local.selected;
+  if (local.selected !== before.selected) merged.selected = local.selected;
   return merged;
 }

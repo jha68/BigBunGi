@@ -1,6 +1,8 @@
 """Real local Worker/D1/R2 + Chromium. Provider responses are fixtures, not sandbox payments."""
 import asyncio
 import os
+import re
+from browser_profile import expect_profile, profile_action
 from playwright.async_api import async_playwright, expect
 
 BASE = os.environ.get('APP_URL', 'http://127.0.0.1:3000').rstrip('/')
@@ -9,7 +11,7 @@ BASIC = os.environ.get('SAAS_TEST_BASIC') == 'true'
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH', '/usr/bin/chromium'), headless=True)
-        context = await browser.new_context(viewport={'width':1440,'height':1000})
+        context = await browser.new_context(color_scheme='light', viewport={'width':1440,'height':1000})
         page = await context.new_page()
         errors, external = [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -24,7 +26,7 @@ async def main():
               })});
             """))
         await page.goto(BASE)
-        await expect(page.get_by_text('비회원 무료 학습', exact=True)).to_be_visible()
+        await expect_profile(page, "비회원 무료 학습")
         home = page.get_by_role('region', name='학습 홈', exact=True)
         await expect(home).to_be_visible()
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_have_count(0)
@@ -36,19 +38,21 @@ async def main():
         await expect(home.locator('.gemini-input-wrap')).to_be_in_viewport(ratio=1)
         await home.get_by_role('button', name='학습 홈', exact=True).click()
         await page.set_viewport_size({'width':1440,'height':1000})
-        await home.get_by_role('button', name='데이터 전처리').click()
+        await expect(home.get_by_role('button')).to_have_count(2)
+        await home.get_by_role('button', name='첫 문제 풀기', exact=True).click()
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_be_visible()
         assert await page.locator('[data-ad-slot]').count() == 0, 'Editor must have no ad'
         await expect(page.locator('.topbar a[href*="github.com"]')).to_have_count(0)
         editor = page.locator('.code-editor .cm-editor')
-        for label, color in [('다크 모드', 'rgb(15, 15, 15)'), ('쿨 블루 모드', 'rgb(17, 24, 39)'),
-                             ('라이트 모드', 'rgb(255, 255, 255)')]:
-            theme = page.get_by_role('button', name=label, exact=True)
+        theme = page.get_by_role('button', name=re.compile('^화면 테마 변경'))
+        await expect(theme).to_have_count(1)
+        for value, color in [('cool-blue', 'rgb(17, 24, 39)'), ('editorial-dark', 'rgb(15, 15, 15)'),
+                             ('bright', 'rgb(255, 255, 255)')]:
             await theme.click()
-            await expect(theme).to_have_attribute('aria-pressed', 'true')
+            await expect(page.locator('html')).to_have_attribute('data-theme', value)
             await expect(editor).to_have_css('background-color', color)
         await page.reload()
-        await expect(page.get_by_role('button', name='라이트 모드', exact=True)).to_have_attribute('aria-pressed', 'true')
+        await expect(page.locator('html')).to_have_attribute('data-theme', 'bright')
         await expect(editor).to_have_css('background-color', 'rgb(255, 255, 255)')
         problem_url = page.url
         service_links = page.get_by_role('navigation', name='서비스 안내')
@@ -77,15 +81,25 @@ async def main():
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_be_visible()
         returning = await context.new_page()
         await returning.goto(BASE)
+        await returning.get_by_role('button', name='문제 이어 풀기', exact=True).click()
         await expect(returning.get_by_role('textbox', name='Python 코드 편집기')).to_be_visible()
         await returning.close()
         direct_link = await context.new_page()
         await direct_link.goto(BASE + '/#t1-02')
         await expect(direct_link.locator('.problem-kicker')).to_contain_text('문제 02')
         await direct_link.close()
+        await page.locator('.question-list .question-link').nth(1).click()
+        await page.get_by_role('button', name='다시 풀 문제 등록', exact=True).click()
+        await expect(page.locator('.review-count')).to_have_text('1')
+        await page.locator('.brand').click()
+        await page.reload()
+        await home.get_by_role('button', name='문제 이어 풀기', exact=True).click()
+        await expect(page.locator('.problem-kicker')).to_contain_text('문제 02')
+        await page.get_by_role('button', name='다시 풀 문제 해제', exact=True).click()
+        await expect(page.locator('.review-count')).to_have_text('0')
         await page.locator('.brand').click()
         await expect(page.locator('[data-ad-slot]')).to_have_count(1)
-        await page.get_by_role('button', name='이용권', exact=True).click()
+        await profile_action(page, "이용권")
         await expect(page.get_by_role('dialog')).to_contain_text('50문제·모의시험 11회차')
         await expect(page.get_by_role('dialog')).to_contain_text('월 6,900원')
         if BASIC:
@@ -97,6 +111,9 @@ async def main():
         await page.get_by_role('button', name='이용권 닫기').click()
         await page.get_by_role('button', name='모의시험 연습하기', exact=True).click()
         await expect(page.locator('.mock-round')).to_have_count(11)
+        await expect(page.locator('.mock-round time').first).to_have_text(re.compile(r'^\d{4}년 \d{1,2}월$'))
+        await expect(page.get_by_text('복기 출처', exact=True)).to_have_count(0)
+        await expect(page.locator('.mock-page > [data-ad-slot] + .mock-rounds')).to_be_visible()
         await expect(page.locator('[data-ad-slot]')).to_have_count(1)
         await page.get_by_role('button', name='응시 준비', exact=True).first.click()
         await expect(page.get_by_role('button', name='시험 시작', exact=True)).to_be_enabled(timeout=120000)
@@ -113,7 +130,7 @@ async def main():
 
         await context.request.get(BASE + '/__test__/login/A')
         await page.goto(BASE + '/?login=A#t1-01')
-        await page.locator('.guest-import, .saas-account').first.wait_for(state='visible')
+        await page.locator('.guest-import, .sidebar-profile-button').first.wait_for(state='visible')
         if await page.get_by_role('heading', name='이 브라우저의 변경분 가져오기').count():
             await page.get_by_role('button', name='이번에는 건너뛰기').click()
         session_a = await page.evaluate("async () => (await fetch('/api/session')).json()")
@@ -133,7 +150,7 @@ async def main():
                 const r = await fetch('/api/conversations/t1-01', {method:'PUT', headers:{'Content-Type':'application/json','X-BigBunGi-Account':id}, body:JSON.stringify({revision:0,turns:[{id:'basic-turn-12345678',question:'ACCOUNT_A_PRIVATE_QUESTION',answer:'SAVED_FIXTURE_ANSWER',error:'',status:'complete',model:'server',contextLines:1,withExecution:false,at:new Date().toISOString()}]})}); return r.status;
             }""", account_a)
             assert seeded == 200
-            await expect(page.locator('.saas-account')).to_contain_text('서버 저장됨')
+            await expect_profile(page, "서버 저장됨")
             await page.reload()
             await page.get_by_role('tab', name='AI 질문', exact=True).click()
             await expect(page.locator('.gemini-turn')).to_contain_text('SAVED_FIXTURE_ANSWER')
@@ -141,37 +158,49 @@ async def main():
             await expect(page.get_by_role('button', name='AI 대화로 노트 생성', exact=True)).to_be_disabled()
             await page.get_by_role('button', name='노트 편집', exact=True).click()
             await expect(page.get_by_label('풀이 노트', exact=True)).to_be_enabled()
-            await expect(page.locator('.saas-account')).to_contain_text('AI 10회')
+            await expect_profile(page, "남은 AI 횟수10회")
         else:
             await page.get_by_label('AI에게 질문', exact=True).fill('ACCOUNT_A_PRIVATE_QUESTION')
             await page.get_by_role('button', name='AI 질문 보내기').click()
             await expect(page.locator('.gemini-turn')).to_contain_text('모의 AI 답변')
             await page.locator('.gemini-history-status.saved').wait_for(timeout=15000)
-            await expect(page.locator('.saas-account')).to_contain_text('AI 9회')
+            await expect_profile(page, "남은 AI 횟수9회")
             await page.get_by_role('tab', name='노트', exact=True).click()
             await page.get_by_role('button', name='AI 대화로 노트 생성', exact=True).click()
             await expect(page.locator('.note-ai-preview')).to_contain_text('모의 AI 답변')
             await page.get_by_role('button', name='내 노트에 추가', exact=True).click()
-            await expect(page.locator('.saas-account')).to_contain_text('AI 8회')
+            await expect_profile(page, "남은 AI 횟수8회")
+        await page.get_by_role('button', name=re.compile('작업형 3유형')).click()
+        await page.get_by_role('button', name='다시 풀 문제 등록', exact=True).click()
+        await page.locator('.brand').click()
+        await expect_profile(page, "서버 저장됨")
+        device = await browser.new_context(viewport={'width': 1280, 'height': 800})
+        await device.request.get(BASE + '/__test__/login/A')
+        resumed = await device.new_page()
+        await resumed.goto(BASE)
+        await resumed.get_by_role('button', name='문제 이어 풀기', exact=True).click()
+        await expect(resumed).to_have_url(BASE + '/#t3-01')
+        await expect(resumed.get_by_role('button', name='다시 풀 문제 해제', exact=True)).to_have_attribute('aria-pressed', 'true')
+        await device.close()
         # A second tab must not continue displaying A when the shared session changes.
         other = await context.new_page(); await other.goto(BASE + '/#t1-01')
         await expect(other.get_by_role('textbox', name='Python 코드 편집기')).to_contain_text('ACCOUNT_A_CODE')
         await other.get_by_role('textbox', name='Python 코드 편집기').click()
         await other.keyboard.press('End'); await other.keyboard.insert_text('\n# UNSAVED_ACCOUNT_A')
-        await page.get_by_role('button', name='로그아웃', exact=True).click()
-        await expect(page.get_by_text('비회원 무료 학습', exact=True)).to_be_visible()
+        await profile_action(page, "로그아웃")
+        await expect_profile(page, "비회원 무료 학습")
         await context.request.get(BASE + '/__test__/login/B')
         await page.goto(BASE + '/?login=B#t1-01')
-        await page.locator('.guest-import, .saas-account').first.wait_for(state='visible')
+        await page.locator('.guest-import, .sidebar-profile-button').first.wait_for(state='visible')
         if await page.get_by_role('heading', name='이 브라우저의 변경분 가져오기').count():
             await page.get_by_role('button', name='이번에는 건너뛰기').click()
-        await expect(page.locator('.saas-account')).to_contain_text('AI 10회')
+        await expect_profile(page, "남은 AI 횟수10회")
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).not_to_contain_text('ACCOUNT_A_CODE')
         await page.get_by_role('tab', name='노트', exact=True).click()
         assert 'ACCOUNT_A_PRIVATE_NOTE' not in await page.locator('body').inner_text()
         await page.get_by_role('tab', name='AI 질문', exact=True).click()
         await expect(page.locator('.gemini-turn')).to_have_count(0)
-        await other.locator('.guest-import, .saas-account').first.wait_for(state='visible')
+        await other.locator('.guest-import, .sidebar-profile-button').first.wait_for(state='visible')
         await expect(other.locator('body')).not_to_contain_text('ACCOUNT_A_CODE')
         await expect(other.locator('body')).not_to_contain_text('ACCOUNT_A_PRIVATE_NOTE')
         if await other.get_by_role('heading', name='이 브라우저의 변경분 가져오기').count():
@@ -184,7 +213,7 @@ async def main():
         assert await page.evaluate("id => !localStorage.getItem('bigbungi.saas.' + id + '.practice')", account_a)
         print('Same browser A logout → B: code, notes, AI history and second tab isolated.', flush=True)
 
-        await page.get_by_role('button', name='이용권', exact=True).click()
+        await profile_action(page, "이용권")
         await expect(page.get_by_role('dialog')).to_contain_text('가입·구매 10회')
         if BASIC:
             await expect(page.get_by_role('button', name='일회 구매', exact=True)).to_be_disabled()
@@ -192,19 +221,19 @@ async def main():
         await page.get_by_role('button', name='이용권 닫기').click()
         await other.close()
         if not BASIC:
-            await page.get_by_role('button', name='이용권', exact=True).click()
+            await profile_action(page, "이용권")
             await page.get_by_role('button', name='일회 구매', exact=True).click()
             await expect(page.locator('.saas-payment-result')).to_contain_text('결제가 완료됐습니다.')
-            await expect(page.locator('.saas-account')).to_contain_text('AI 40회')
+            await expect_profile(page, "남은 AI 횟수40회")
             await page.locator('.saas-payment-result').get_by_role('button', name='닫기', exact=True).click()
             await page.locator('.brand').click()
             await expect(page.locator('[data-ad-slot]')).to_have_count(0)
-            await page.get_by_role('button', name='이용권', exact=True).click()
+            await profile_action(page, "이용권")
             await page.get_by_role('button', name='구독 시작 · 첫 달 4,900원', exact=True).click()
             await expect(page.locator('.saas-payment-result')).to_contain_text('결제가 완료됐습니다.')
-            await expect(page.locator('.saas-account')).to_contain_text('AI 240회')
+            await expect_profile(page, "남은 AI 횟수240회")
             await page.locator('.saas-payment-result').get_by_role('button', name='닫기', exact=True).click()
-            await page.get_by_role('button', name='이용권', exact=True).click()
+            await profile_action(page, "이용권")
             await expect(page.get_by_role('dialog')).to_contain_text('월 구독 200회 + 가입·구매 40회')
             await page.get_by_role('button', name='기간 말에 구독 해지', exact=True).click()
             await expect(page.get_by_role('dialog')).to_contain_text('해지 예약됨')

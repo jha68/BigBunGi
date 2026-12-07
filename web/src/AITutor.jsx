@@ -527,7 +527,6 @@ export function AITutor({
   expanded = false,
   onExpandedChange,
   studyData,
-  onSelectProblem,
   examReview,
 }) {
   const tutor = useContext(TutorContext);
@@ -782,7 +781,7 @@ export function AITutor({
                 )}
               </span>
               {turn.answer && (
-                <Answer text={turn.answer} onSelectProblem={onSelectProblem} />
+                <Answer text={turn.answer} />
               )}
               {turn.truncated && (
                 <p className="gemini-limit">

@@ -25,6 +25,8 @@ const components = {
     return <pre>{children}</pre>;
   },
   a({ href, children }) {
+    const problem = /^#((?:t[123]|r(?:0[2-9]|1[0-2]))-\d{2})$/.exec(href || "");
+    if (problem) return <span>{children} <code>{problem[1]}</code></span>;
     return /^https?:\/\//.test(href || "") ? (
       <a href={href} target="_blank" rel="noopener noreferrer">
         {children}
@@ -38,34 +40,13 @@ const components = {
   },
 };
 
-export default memo(function Markdown({ text, onSelectProblem }) {
-  const renderers = onSelectProblem
-    ? {
-        ...components,
-        a({ href, children }) {
-          const match = /^#((?:t[123]|r(?:0[2-9]|1[0-2]))-\d{2})$/.exec(href || "");
-          return match ? (
-            <a
-              href={href}
-              onClick={(event) => {
-                event.preventDefault();
-                onSelectProblem(match[1]);
-              }}
-            >
-              {children}
-            </a>
-          ) : (
-            components.a({ href, children })
-          );
-        },
-      }
-    : components;
+export default memo(function Markdown({ text }) {
   return (
     <div className="gemini-markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[[rehypeKatex, { trust: false }]]}
-        components={renderers}
+        components={components}
         skipHtml
       >
         {text}

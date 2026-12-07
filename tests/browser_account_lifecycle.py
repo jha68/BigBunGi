@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from uuid import uuid4
+from browser_profile import expect_profile, profile_action
 from playwright.async_api import async_playwright, expect
 
 BASE = os.environ.get("APP_URL", "http://127.0.0.1:3000").rstrip("/")
@@ -97,7 +98,7 @@ async def main():
 
         await context.request.get(BASE + "/__test__/login/A")
         await page.goto(BASE + "/?login=first#t1-01")
-        await expect(page.get_by_role("button", name="계정 관리", exact=True)).to_be_visible()
+        await expect_profile(page, "계정 관리")
         user = (await api(page, "/session"))["data"]["user"]
         account = user["id"]
         await page.evaluate("""id => {
@@ -108,9 +109,9 @@ async def main():
         other.on("dialog", lambda dialog: dialog.accept())
         await other.goto(BASE + "/#t1-01")
         await code(other, f'print("NEW_SERVER_RECORD_{uuid4()}")')
-        await expect(other.locator(".saas-account")).to_contain_text("서버 저장됨")
+        await expect_profile(other, "서버 저장됨")
         await code(page, 'print("UNSAVED_LOCAL_RECORD")')
-        await expect(page.locator(".saas-account")).to_contain_text("기록 충돌")
+        await expect_profile(page, "기록 충돌")
         await page.get_by_role("button", name="충돌 해결", exact=True).click()
         dialog = page.get_by_role("dialog")
         await expect(dialog).to_contain_text("저장된 기록이 서로 다릅니다")
@@ -128,12 +129,12 @@ async def main():
         await page.evaluate("id => localStorage.removeItem(`bigbungi.saas.${id}.mock`)", account)
         await dialog.get_by_role("button", name="미저장 변경을 버리고 서버 기록 불러오기").click()
         await expect(page.get_by_role("textbox", name="Python 코드 편집기")).to_contain_text("NEW_SERVER_RECORD")
-        await expect(page.locator(".saas-account")).to_contain_text("서버 저장됨")
+        await expect_profile(page, "서버 저장됨")
         await code(other, 'print("NEXT_SERVER_RECORD")')
-        await expect(other.locator(".saas-account")).to_contain_text("서버 저장됨")
+        await expect_profile(other, "서버 저장됨")
         await code(page, 'print("NEXT_LOCAL_RECORD")')
-        await expect(page.locator(".saas-account")).to_contain_text("기록 충돌")
-        await page.get_by_role("button", name="로그아웃", exact=True).click()
+        await expect_profile(page, "기록 충돌")
+        await profile_action(page, "로그아웃")
         await expect(dialog).to_contain_text("저장하지 못한 기록이 있습니다")
         await page.route("**/api/logout", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"잠시 후 다시 시도해 주세요."}'))
         await dialog.get_by_role("button", name="미저장 변경을 버리고 로그아웃").click()
@@ -141,25 +142,25 @@ async def main():
         assert (await api(page, "/session"))["data"]["user"]["id"] == account
         await page.unroute("**/api/logout")
         await dialog.get_by_role("button", name="미저장 변경을 버리고 로그아웃").click()
-        await expect(page.get_by_text("비회원 무료 학습", exact=True)).to_be_visible()
+        await expect_profile(page, "비회원 무료 학습")
         assert (await api(page, "/session"))["data"]["user"] is None
         assert await page.evaluate("id => localStorage.getItem(`bigbungi.saas.${id}.practice`)", account) is None
         assert await page.evaluate("id => sessionStorage.getItem(`bigbungi.saas.${id}.fixture`)", account) is None
         assert "KEEP_GUEST_NOTE" in await page.evaluate("localStorage.getItem('bigbungi.saas.guest.practice')")
-        await expect(other.get_by_text("비회원 무료 학습", exact=True)).to_be_visible()
+        await expect_profile(other, "비회원 무료 학습")
         await other.close()
         print("Two-tab conflicts, backup, server reload and confirmed logout passed.", flush=True)
 
         await context.request.get(BASE + "/__test__/login/A")
         await page.goto(BASE + "/?login=again#t1-01")
-        await expect(page.get_by_role("button", name="계정 관리", exact=True)).to_be_visible()
+        await expect_profile(page, "계정 관리")
         # An in-progress exam is local-only even when all server records are saved.
         await page.evaluate("""id => localStorage.setItem(`bigbungi.saas.${id}.mock`, JSON.stringify({active:{id:'LOCAL_EXAM',round:1,deadline:Date.now()+3600000},completed:{}}))""", account)
-        await page.get_by_role("button", name="로그아웃", exact=True).click()
+        await profile_action(page, "로그아웃")
         await expect(dialog).to_contain_text("진행 중인 모의시험 · 이 브라우저에만 저장됨")
         await dialog.get_by_role("button", name="닫기", exact=True).click()
         await page.evaluate("id => localStorage.removeItem(`bigbungi.saas.${id}.mock`)", account)
-        await page.get_by_role("button", name="계정 관리", exact=True).click()
+        await profile_action(page, "계정 관리")
         deletion = dialog.get_by_role("button", name="계정과 학습 기록 삭제", exact=True)
         await expect(deletion).to_be_disabled()
         await dialog.get_by_role("textbox").fill("wrong@example.com")
@@ -171,7 +172,7 @@ async def main():
         assert (await api(page, "/session"))["data"]["user"] is None
         assert (await api(page, "/state", account=account))["status"] == 401
         await page.get_by_role("link", name="비회원으로 학습하기", exact=True).click()
-        await expect(page.get_by_text("비회원 무료 학습", exact=True)).to_be_visible()
+        await expect_profile(page, "비회원 무료 학습")
         assert "KEEP_GUEST_NOTE" in await page.evaluate("localStorage.getItem('bigbungi.saas.guest.practice')")
         print("Email confirmation, deletion completion and guest preservation passed.", flush=True)
         assert errors == [], errors
