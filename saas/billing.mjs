@@ -1,6 +1,6 @@
 import { now, uuid, sha256, stmt, fail, json, body } from "./common.mjs";
 import { entitlements } from "./credits.mjs";
-import { encryptSettings, decryptSettings } from "../sync/worker.js";
+import { encryptBillingKey, decryptBillingKey } from "./billing-vault.mjs";
 import { paymentsEnabled } from "./features.mjs";
 
 export function nextMonth(seconds) {
@@ -168,10 +168,10 @@ async function charge(env, order, subscription) {
       409,
       "오래된 미확정 주문은 운영자 확인이 필요합니다. 자동 재승인을 중단했습니다.",
     );
-  const { billingKey } = await decryptSettings(
+  const billingKey = await decryptBillingKey(
     subscription.billing_cipher,
     env.BILLING_ENCRYPTION_KEY,
-    "billing/" + order.user_id,
+    order.user_id,
   );
   const payment = await toss(
     env,
@@ -338,10 +338,10 @@ export async function billingRoute(request, env, user, path) {
         typeof result.billingKey !== "string"
       )
         fail(409, "카드 등록 결과가 일치하지 않습니다.");
-      const cipher = await encryptSettings(
-        { billingKey: result.billingKey },
+      const cipher = await encryptBillingKey(
+        result.billingKey,
         env.BILLING_ENCRYPTION_KEY,
-        "billing/" + user.id,
+        user.id,
       );
       await stmt(
         env,

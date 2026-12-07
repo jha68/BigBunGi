@@ -1,5 +1,5 @@
 // This is a transparent learning app, not a secure examination platform.
-// Reference answers and held-out labels ship as static assets on GitHub Pages.
+// Reference answers and held-out labels ship as static assets.
 
 export const DECIMAL_ANSWER = /^[+-]?(\d+(?:\.\d*)?|\.\d+)(?:e([+-]?\d+))?$/i;
 

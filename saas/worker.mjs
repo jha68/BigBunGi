@@ -3,7 +3,7 @@ import { session, login, callback, logout, clearOAuthCookie } from "./auth.mjs";
 import { deleteAccount } from "./account.mjs";
 import { importGuest } from "./guest-import.mjs";
 import { entitlements, generate, cancelAI } from "./credits.mjs";
-import { recordRoute, importOwner } from "./records.mjs";
+import { recordRoute } from "./records.mjs";
 import { billingRoute, webhook, renewSubscriptions } from "./billing.mjs";
 import { features, paymentsEnabled } from "./features.mjs";
 import { GOOGLE_LOGIN_PATH, GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
@@ -81,8 +81,6 @@ export default {
         const cancel = /^\/api\/ai\/([a-zA-Z0-9_-]+)\/cancel$/.exec(path);
         if (cancel && request.method === "POST")
           return await cancelAI(env, user.id, cancel[1]);
-        if (path === "/api/migration/owner" && request.method === "POST")
-          return await importOwner(env, user);
         const response =
           (await recordRoute(request, env, user.id, path.slice(4))) ||
           (await billingRoute(request, env, user, path.slice(4)));

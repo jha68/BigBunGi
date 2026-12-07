@@ -72,10 +72,7 @@ export function deploymentConfig(environment, vars, r2Manifest = {}) {
     throw new Error("SAAS_APP_ORIGIN must be an HTTPS origin without a path.");
   if (environment === "production" && origin.origin !== "https://bigbungi.com")
     throw new Error("Production must use https://bigbungi.com.");
-  if (
-    environment === "staging" &&
-    ["bigbungi.com", "bigbungi.junununseo.com"].includes(origin.hostname)
-  )
+  if (environment === "staging" && origin.hostname === "bigbungi.com")
     throw new Error("Staging must use a separate hostname.");
   const name = "bigbungi-saas-" + environment;
   const practiceEnabled = enabled(vars, "SAAS_AI_ENABLED"), practiceProvider = configuredAiProvider(vars);

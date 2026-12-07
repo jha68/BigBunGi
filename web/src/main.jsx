@@ -39,18 +39,15 @@ import {
   XCircle,
 } from "lucide-react";
 import CodeEditor from "./CodeEditor.jsx";
-import { GeminiProvider, GeminiTutor } from "./GeminiTutor.jsx";
+import { AIProvider, AITutor } from "./AITutor.jsx";
 import PracticeNotes from "./PracticeNotes.jsx";
 import DataTable from "./DataTable.jsx";
 import HomeScreen from "./HomeScreen.jsx";
 import MockExam from "./MockExam.jsx";
-import { mockRecords, readMockExam } from "./mock-records.js";
 import useMockExam from "./useMockExam.js";
 import RetryMark from "./RetryMark.jsx";
 import { gradeNumeric, gradePrediction } from "./grading.js";
-import SyncGate, { SyncStatus } from "./SyncGate.jsx";
 import SaaSGate, { SaaSAccount, AdSlot } from "./SaaSGate.jsx";
-import { SAAS_ENABLED } from "./saas-client.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
@@ -62,7 +59,6 @@ import "@fontsource-variable/jetbrains-mono";
 import "./styles.css";
 
 const BASE = import.meta.env.BASE_URL;
-const STORAGE = "bigbungi.practice.v1";
 const TYPE_INFO = {
   1: {
     name: "데이터 전처리",
@@ -78,14 +74,6 @@ const TYPE_INFO = {
   },
 };
 
-function savedState() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE)) || {};
-  } catch {
-    return {};
-  }
-}
-const initial = SAAS_ENABLED ? {} : { ...savedState(), mockExam: mockRecords(readMockExam()) };
 async function jsonFile(path) {
   const r = await fetch(BASE + path);
   if (!r.ok)
@@ -150,7 +138,7 @@ function RetryProblemDialog({ problem, onContinue, onReset }) {
   );
 }
 
-function App({ initialState = initial, onStateChange, syncControls, storageKey = STORAGE, mockStorageKey, restoreServer = false }) {
+function App({ initialState, onStateChange, syncControls, storageKey, mockStorageKey, restoreServer }) {
   const [catalog, setCatalog] = useState([]),
     [selected, setSelected] = useState(
       location.hash.slice(1) || initialState.selected || "t1-01",
@@ -164,7 +152,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     [progress, setProgress] = useState(initialState.progress || {});
   const [appliedState, setAppliedState] = useState(initialState);
   if (initialState !== appliedState) {
-    // The sync gate accepted a newer revision while this editor was open.
+    // The account accepted a newer revision while this editor was open.
     setAppliedState(initialState);
     setDrafts(initialState.drafts || {});
     setAnswers(initialState.answers || {});
@@ -267,7 +255,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     const target =
       leftTab === "ai"
         ? problemBody.current?.querySelector(
-            'textarea[aria-label="Gemini에게 질문"]',
+            'textarea[aria-label="AI에게 질문"]',
           )
         : problemBody.current;
     target?.focus();
@@ -328,7 +316,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
     selected: practiceSelected,
   }), [drafts, answers, notes, highlights, progress, practiceSelected]);
   const writer = useMemo(() =>
-    createPracticeWriter(storageKey, initialState, Boolean(syncControls?.settingsApi)), [storageKey]);
+    createPracticeWriter(storageKey, initialState, Boolean(syncControls.user)), [storageKey]);
   const writerLifetime = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -770,25 +758,18 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
             </strong>
           </div>
           <div className="topbar-right">
-            {syncControls?.saas ? <SaaSAccount /> : syncControls ? (
-              <SyncStatus controls={syncControls} />
-            ) : (
-              <span className="autosave">
-                <span />
-                자동 저장됨
-              </span>
-            )}
+            <SaaSAccount />
             <ThemeToggle />
           </div>
         </header>
-        {syncControls?.saas && syncControls.error && <div className="fetch-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
+        {syncControls.error && <div className="fetch-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
         <AdSlot eligible={selected === 'home' && homeMode === 'overview' && !mockExam.saved.active} />
         {inMockExam ? (
           <MockExam
             load={jsonFile}
             noteRecords={noteRecords}
             records={mockExam}
-            syncEnabled={Boolean(syncControls)}
+            syncEnabled={Boolean(syncControls.user)}
             view={mockExamView}
             onNavigate={navigateMockExam}
             runtime={runtime}
@@ -814,7 +795,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
         ) : selected === "home" ? (
           <HomeScreen
             load={jsonFile}
-            syncStatus={syncControls?.status || "local"}
+            syncStatus={syncControls.status}
             mockExam={mockExam.saved}
             loadMock={studyMockFile}
             catalog={catalog}
@@ -937,7 +918,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                   ref={problemBody}
                   tabIndex={-1}
                 >
-                  <GeminiTutor
+                  <AITutor
                     problem={problem}
                     code={currentCode}
                     result={result}
@@ -1029,8 +1010,6 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
                     <PracticeNotes
                       key={problem.id}
                       problem={problem}
-                      code={currentCode}
-                      result={result}
                       value={notes[problem.id] || ""}
                       highlights={highlights[problem.id] || []}
                       onHighlightsChange={(items) =>
@@ -1529,7 +1508,7 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
             <small>작은 연습이, 큰 실력이 되도록.</small>
           </span>
           <span>Python · pandas · scikit-learn · scipy · statsmodels</span>
-          {SAAS_ENABLED && <ServiceLinks />}
+          <ServiceLinks />
         </footer>
       </main>
       {retryProblem && (
@@ -1558,31 +1537,29 @@ function App({ initialState = initial, onStateChange, syncControls, storageKey =
   );
 }
 
-const Gate = SAAS_ENABLED ? SaaSGate : SyncGate;
-const application = SAAS_ENABLED && SERVICE_PATHS.has(location.pathname) ? (
+const application = SERVICE_PATHS.has(location.pathname) ? (
   <ServicePage path={location.pathname} />
 ) : (
-  <Gate initialState={initial}>
+  <SaaSGate>
     {(restored, onStateChange, syncControls, identity) => (
-      <GeminiProvider
-        key={identity?.user?.id || (SAAS_ENABLED ? 'guest' : 'personal')}
-        settingsApi={syncControls?.settingsApi}
-        registerBeforeLogout={syncControls?.registerBeforeLogout}
-        saas={identity}
+      <AIProvider
+        key={identity.user?.id || "guest"}
+        registerBeforeLogout={syncControls.registerBeforeLogout}
+        account={identity}
       >
         <App
-          key={identity?.restoreVersion || 0}
-          restoreServer={Boolean(identity?.restoreVersion || syncControls?.restoreServer)}
+          key={identity.restoreVersion || 0}
+          restoreServer={Boolean(identity.restoreVersion)}
           initialState={restored}
           onStateChange={onStateChange}
           syncControls={syncControls}
-          storageKey={identity?.storage.practice}
-          mockStorageKey={identity?.storage.mock}
+          storageKey={identity.storage.practice}
+          mockStorageKey={identity.storage.mock}
         />
-      </GeminiProvider>
+      </AIProvider>
     )}
-  </Gate>
+  </SaaSGate>
 );
 createRoot(document.getElementById("root")).render(
-  SAAS_ENABLED ? <ServiceDialogs>{application}</ServiceDialogs> : application,
+  <ServiceDialogs>{application}</ServiceDialogs>,
 );

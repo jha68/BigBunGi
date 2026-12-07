@@ -116,21 +116,6 @@
   white-space: normal;
   line-height: 1.6;
 }
-.gemini-inline-price {
-  color: var(--text-muted);
-  font-size: 8px;
-}
-.gemini-free-tier {
-  color: var(--text-muted);
-  font-size: 8px;
-  background: var(--theme-raised);
-  padding: 1px 4px;
-  border-radius: 3px;
-}
-.gemini-free-tier.supported {
-  color: var(--accent);
-  background: var(--accent-surface);
-}
 .gemini-heading > button {
   padding: 4px;
   color: var(--text-muted);
@@ -151,138 +136,6 @@
 .gemini-status.ready {
   background: var(--accent-surface);
   color: var(--accent);
-}
-.gemini-settings {
-  padding: 12px 15px;
-  border-bottom: 1px solid var(--theme-border);
-  background: var(--theme-raised);
-  flex-shrink: 0;
-  max-height: 210px;
-  overflow-y: auto;
-}
-.gemini-settings > label {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  color: var(--text-muted);
-  font-size: 10px;
-  margin-bottom: 8px;
-}
-.gemini-settings a {
-  color: var(--info);
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 9px;
-}
-.gemini-key-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid var(--theme-border);
-  background: var(--theme-surface);
-  padding: 5px 5px 5px 10px;
-  border-radius: 6px;
-  color: var(--text-muted);
-}
-.gemini-key-row:focus-within {
-  border-color: var(--info);
-}
-.gemini-key-row input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  padding: 6px 0;
-  font-size: 10px;
-  color: var(--text-highlighted);
-  outline: none;
-}
-.gemini-key-row input:focus {
-  outline: none;
-}
-.gemini-key-row input::placeholder {
-  color: var(--text-muted);
-  font-size: 9px;
-}
-.gemini-key-row button {
-  border-radius: 4px;
-  background: var(--action-bg);
-  color: var(--action-ink);
-  padding: 7px 8px;
-  font-size: 9px;
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  white-space: nowrap;
-}
-.gemini-settings > p {
-  color: var(--text-muted);
-  font-size: 8px;
-  line-height: 1.9;
-  margin: 8px 0 0;
-}
-.gemini-settings > p svg {
-  margin-right: 3px;
-}
-.gemini-model-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 10px;
-}
-.gemini-model-row > label {
-  font-size: 9px;
-  color: var(--text-muted);
-}
-.gemini-model-row select {
-  flex: 1;
-  min-width: 0;
-  padding: 6px;
-  background: var(--theme-surface);
-  border: 1px solid var(--theme-border);
-  border-radius: 4px;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 9px;
-}
-.gemini-model-row button {
-  font-size: 8px;
-  color: var(--text-muted);
-  padding: 4px 0;
-  white-space: nowrap;
-}
-.gemini-price-info {
-  padding: 8px 9px;
-  margin-top: 8px;
-  border: 1px solid var(--theme-border);
-  border-radius: 5px;
-  background: var(--theme-inset);
-  line-height: 1.8;
-}
-.gemini-price-info p {
-  margin: 0 0 4px;
-  color: var(--text-muted);
-  font-size: 9px;
-}
-.gemini-price-info small,
-.gemini-price-info > span {
-  display: block;
-  color: var(--text-muted);
-  font-size: 8px;
-}
-.gemini-price-info a {
-  display: inline;
-  font-size: 8px;
-}
-.gemini-settings-done {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 8px;
-  color: var(--text-muted);
-  margin: 7px 0 0 auto;
-  padding: 0;
 }
 .gemini-context-bar {
   padding: 8px 15px;
@@ -646,25 +499,6 @@
   max-height: 360px;
   overflow-y: auto;
 }
-.gemini-key-retry {
-  margin-top: 8px;
-  font-size: 10px;
-  color: var(--warning);
-}
-.gemini-key-retry summary {
-  cursor: pointer;
-}
-.gemini-key-retry pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 300px;
-  overflow-y: auto;
-  background: var(--warning-surface);
-  border: 1px solid var(--warning-border);
-  border-radius: 5px;
-  padding: 9px;
-  font-size: 10px;
-}
 @media (max-width: 720px) {
   .panel-tabs {
     gap: 16px;
@@ -676,10 +510,6 @@
   .gemini-status {
     font-size: 7px;
     padding: 3px;
-  }
-  .gemini-settings {
-    padding: 10px 12px;
-    max-height: 180px;
   }
   .gemini-context-bar {
     padding: 7px 12px;

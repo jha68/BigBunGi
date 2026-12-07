@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Eye, Pencil, Highlighter, X } from "lucide-react";
-import { GeminiNoteGenerator } from "./GeminiTutor.jsx";
+import { AINoteGenerator } from "./AITutor.jsx";
 import Markdown from "./Markdown.jsx";
 import {
   noteHash,
@@ -11,8 +11,6 @@ import {
 
 export default function PracticeNotes({
   problem,
-  code,
-  result,
   value,
   onChange,
   onAppend,
@@ -91,10 +89,8 @@ export default function PracticeNotes({
   }
   return (
     <>
-      <GeminiNoteGenerator
+      <AINoteGenerator
         problem={problem}
-        code={code}
-        result={result}
         onOpenAI={onOpenAI}
         onAppend={(text) => {
           onAppend(text);

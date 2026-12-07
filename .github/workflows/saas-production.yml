@@ -53,7 +53,7 @@ jobs:
             web/package-lock.json
             saas/package-lock.json
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m bigbungi.prepare && python -m bigbungi.model_access --offline
+      - run: python -m bigbungi.prepare
       - run: OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m unittest discover -s tests -p 'test_*.py'
       - run: npm ci && npm test
         working-directory: web
@@ -65,8 +65,6 @@ jobs:
           key: pyodide-${{ hashFiles('web/pyodide-manifest.json') }}
       - run: npm run build
         working-directory: web
-        env:
-          VITE_EDITION: saas
       - run: npm run build
         working-directory: saas
       - name: Prepare dedicated production D1 and R2

@@ -11,33 +11,20 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
-  KeyRound,
   SquareTerminal,
   Maximize2,
   Minimize2,
   RotateCcw,
   Send,
-  Settings2,
-  ShieldCheck,
   Sparkles,
   Square,
   Trash2,
   XCircle,
 } from "lucide-react";
 import Answer from "./Markdown.jsx";
-import {
-  modelPriceLabel,
-  modelPriceDetail,
-  pricingSource,
-  affordableModels,
-  freeTierLabel,
-} from "./model-pricing.js";
-import { askGemini, listModels, makeContext, redactSecrets } from "./gemini.js";
-import { withKeyFallback } from "./gemini-failover.js";
-import "./gemini.css";
-import { createSettingsStore } from "./gemini-settings.js";
-import { createConversationStore } from "./gemini-history.js";
+import { makeContext } from "./ai-prompts.js";
+import { createConversationStore } from "./conversation-store.js";
+import "./ai-tutor.css";
 import { makeStudyContext, STUDY_PROMPTS } from "./study-context.js";
 import { STUDY_SHORTCUTS, loadStudyEvidence, renderStudyRecords } from "./scoped-study.js";
 import { resolveStudyFilters, studyFilterLabels } from "../../shared/study-filters.mjs";
@@ -45,118 +32,45 @@ import StudyFilters from "./StudyFilters.jsx";
 
 const TutorContext = createContext(null);
 
-export function GeminiProvider({
-  children,
-  settingsApi,
-  registerBeforeLogout,
-  saas,
-}) {
-  const [access, setAccess] = useState(null);
-  const accessPromise = useRef(null);
-  useEffect(() => {
-    if (saas) return;
-    accessPromise.current = fetch(
-      import.meta.env.BASE_URL + "content/model-access.json",
-      { cache: "no-store", signal: AbortSignal.timeout(15000) },
-    )
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        setAccess(data);
-        return data;
-      })
-      .catch(() => null);
-  }, []);
-  // Plaintext credentials and conversations stay out of browser storage/backups.
-  const [persistence, setPersistence] = useState({
-    state: settingsApi && !saas ? "loading" : "session",
-    error: "",
-  });
-  const store = useMemo(
-    () =>
-      settingsApi && !saas ? createSettingsStore(settingsApi, setPersistence) : null,
-    [settingsApi],
-  );
-  const preferred = useRef(""),
-    providerLive = useRef(true),
-    settingsSession = useRef(null);
-  const [keyDraft, setKeyDraft] = useState("");
-  const [backupKeyDraft, setBackupKeyDraft] = useState("");
-  const [activeKeyIndex, setActiveKeyIndex] = useState(0);
-  const [connection, setConnection] = useState({ status: "idle", error: "" });
-  const activeConnection = saas
-    ? { status: saas.user && saas.features?.ai ? "ready" : "idle", error: "" }
-    : connection;
-  const [models, setModels] = useState(saas ? [{ name: 'server', label: 'BigBunGi AI' }] : []),
-    [model, setModel] = useState(saas ? 'server' : "");
+export function AIProvider({ children, registerBeforeLogout, account }) {
+  const { user, api, features, serverAI } = account;
+  const accountId = user?.id;
+  const accountApi = user ? api : null;
+  const aiReady = Boolean(user && features?.ai);
   const [turns, setTurns] = useState({}),
     [drafts, setDrafts] = useState({});
   const [conversationStates, setConversationStates] = useState({});
   const historyStore = useMemo(
-    () =>
-      createConversationStore(settingsApi, (pid, record) => {
-        setTurns((previous) => ({ ...previous, [pid]: record.turns }));
-        setConversationStates((previous) => ({ ...previous, [pid]: record }));
-      }, 2000, { saas: !!saas?.user, onClear: (pid, epoch) => {
-        try { localStorage.setItem("bigbungi.saas.conversation-event", JSON.stringify({ account: saas.user.id, pid, epoch, nonce: crypto.randomUUID() })); } catch { /* Server deletion is already confirmed. */ }
-      } }),
-    [settingsApi, saas?.user?.id],
+    () => createConversationStore(accountApi, (pid, record) => {
+      setTurns((previous) => ({ ...previous, [pid]: record.turns }));
+      setConversationStates((previous) => ({ ...previous, [pid]: record }));
+    }, 2000, (pid, epoch) => {
+      try {
+        localStorage.setItem("bigbungi.saas.conversation-event", JSON.stringify({
+          account: accountId, pid, epoch, nonce: crypto.randomUUID(),
+        }));
+      } catch { /* Server deletion is already confirmed. */ }
+    }),
+    [accountApi, accountId],
   );
   useEffect(() => {
-    if (!saas?.user) return;
-    const cleared = event => {
+    if (!accountId) return;
+    const cleared = (event) => {
       if (event.key !== "bigbungi.saas.conversation-event") return;
-      try { const value = JSON.parse(event.newValue); if (value.account === saas.user.id) historyStore.retry(value.pid); } catch { /* unrelated storage */ }
+      try {
+        const value = JSON.parse(event.newValue);
+        if (value.account === accountId) historyStore.retry(value.pid);
+      } catch { /* Unrelated storage. */ }
     };
     window.addEventListener("storage", cleared);
     return () => window.removeEventListener("storage", cleared);
-  }, [historyStore, saas?.user?.id]);
+  }, [historyStore, accountId]);
   const [pending, setPending] = useState(null);
   const [studyCoverage, setStudyCoverage] = useState("");
   const [noteGenerations, setNoteGenerations] = useState({});
   const [noteInstructions, setNoteInstructions] = useState({});
-  const activeKey = useRef(""),
-    configuredKeys = useRef([]),
-    activeIndex = useRef(0),
-    request = useRef(null),
-    requestDone = useRef(null),
-    connecting = useRef(null);
-
-  async function restoreSettings() {
-    const session = settingsSession.current;
-    if (!session || !store) return;
-    try {
-      const { settings } = await store.load();
-      if (settingsSession.current !== session || !settings) return;
-      const { apiKey, activeKeyIndex = 0, model } = settings;
-      const backupApiKey = settings.backupApiKey || "";
-      preferred.current = model;
-      setKeyDraft(apiKey);
-      setBackupKeyDraft(backupApiKey);
-      await connect({ key: apiKey, backupKey: backupApiKey, activeKeyIndex, rememberedModel: model, persist: false });
-    } catch {
-      /* The persistence status exposes a retry without erasing saved data. */
-    }
-  }
-  useEffect(() => {
-    if (!store) return;
-    settingsSession.current = {};
-    store.start();
-    restoreSettings();
-    return () => {
-      settingsSession.current = null;
-      store.stop();
-    };
-  }, [store]);
-
-  useEffect(() => {
-    providerLive.current = true;
-    return () => {
-      providerLive.current = false;
-      request.current?.abort();
-      connecting.current?.abort();
-      connecting.current = null;
-    };
-  }, []);
+  const request = useRef(null), requestDone = useRef(null);
+  useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     historyStore.start();
     const warn = (event) => {
@@ -183,171 +97,22 @@ export function GeminiProvider({
       }),
     [historyStore, registerBeforeLogout],
   );
-  function updateKey(value, index = 0) {
-    activeKey.current = "";
-    if (index === 1) setBackupKeyDraft(value);
-    else setKeyDraft(value);
-    setModels([]);
-    setModel("");
-    setConnection({ status: "idle", error: "" });
-  }
-  function saveKeys(chosenModel = preferred.current) {
-    if (configuredKeys.current[0] && chosenModel)
-      store?.save({
-        apiKey: configuredKeys.current[0],
-        backupApiKey: configuredKeys.current[1] || "",
-        activeKeyIndex: activeIndex.current,
-        model: chosenModel,
-      });
-  }
-  async function connect(options = {}) {
-    if (request.current || connecting.current) return;
-    const keys = [
-        (options.key ?? keyDraft).trim(),
-        (options.backupKey ?? backupKeyDraft).trim(),
-      ],
-      controller = new AbortController();
-    connecting.current = controller;
-    const timer = setTimeout(() => controller.abort(), 20000);
-    setConnection({ status: "checking", error: "" });
+  async function requestAI(params) {
+    const promise = serverAI(params);
+    requestDone.current = promise;
     try {
-      const [outcomes, policy] = await Promise.all([
-        Promise.allSettled(
-          keys.map((key, index) =>
-            key && (index === 0 || key !== keys[0])
-              ? listModels(key, controller.signal)
-              : Promise.resolve([]),
-          ),
-        ),
-        accessPromise.current,
-      ]);
-      const listed = [
-        ...new Map(
-          outcomes
-            .flatMap((outcome) =>
-              outcome.status === "fulfilled" ? outcome.value : [],
-            )
-            .map((item) => [item.name, item]),
-        ).values(),
-      ];
-      if (!listed.length)
-        throw new Error(
-          redactSecrets(
-            outcomes
-              .map((outcome, index) =>
-                outcome.status === "rejected"
-                  ? `API 키 ${index + 1}\n${outcome.reason.message}`
-                  : "",
-              )
-              .filter(Boolean)
-              .join("\n\n"),
-            keys,
-          ),
-        );
-      const available = affordableModels(listed, policy);
-      if (!available.length)
-        throw new Error(
-          "무료 플랜 지원 또는 입력·출력 중 하나가 $1 미만인 사용 가능 모델이 없습니다.",
-        );
-      if (connecting.current !== controller) return;
-      configuredKeys.current = keys;
-      const rememberedIndex = options.activeKeyIndex || 0;
-      const usable = (index) =>
-        outcomes[index]?.status === "fulfilled" &&
-        outcomes[index].value.length > 0;
-      const index = usable(rememberedIndex)
-        ? rememberedIndex
-        : usable(0)
-          ? 0
-          : 1;
-      activeIndex.current = index;
-      activeKey.current = keys[index];
-      setActiveKeyIndex(index);
-      setModels(available);
-      const remembered = options.rememberedModel || preferred.current;
-      const chosen =
-        available.find((item) => item.name === remembered)?.name ||
-        available[0].name;
-      setModel(chosen);
-      preferred.current = chosen;
-      setConnection({ status: "ready", error: "" });
-      if (options.persist !== false) saveKeys(chosen);
-      if (remembered && chosen !== remembered)
-        setPersistence((current) => ({
-          ...current,
-          error:
-            "저장한 모델을 현재 사용할 수 없어 가장 저렴한 사용 가능 모델을 선택했습니다.",
-        }));
-    } catch (error) {
-      if (connecting.current !== controller) return;
-      activeKey.current = "";
-      setConnection({
-        status: "error",
-        error:
-          error.name === "AbortError"
-            ? "연결 시간이 초과됐습니다. 네트워크를 확인해 주세요."
-            : error.message || "연결하지 못했습니다.",
-      });
+      return await promise;
     } finally {
-      clearTimeout(timer);
-      if (connecting.current === controller) connecting.current = null;
+      if (requestDone.current === promise) requestDone.current = null;
     }
-  }
-  function disconnect() {
-    request.current?.abort();
-    connecting.current?.abort();
-    connecting.current = null;
-    activeKey.current = "";
-    configuredKeys.current = [];
-    activeIndex.current = 0;
-    setActiveKeyIndex(0);
-    setKeyDraft("");
-    setBackupKeyDraft("");
-    setModel("");
-    preferred.current = "";
-    setModels([]);
-    setConnection({ status: "idle", error: "" });
-    store?.save(null);
-  }
-  function chooseModel(value) {
-    setModel(value);
-    preferred.current = value;
-    if (activeKey.current) saveKeys(value);
-  }
-  async function requestWithKeys(params, onAttempt) {
-    if (saas) {
-      const promise = saas.serverAI(params);
-      requestDone.current = promise;
-      try { return await promise; } finally { if (requestDone.current === promise) requestDone.current = null; }
-    }
-    const keys = configuredKeys.current.slice();
-    const response = await withKeyFallback({
-      keys,
-      activeIndex: activeIndex.current,
-      signal: params.signal,
-      onAttempt,
-      run: (key, index, signal) =>
-        askGemini({ ...params, apiKey: key, signal, redactionKeys: keys }),
-    });
-    if (providerLive.current && activeIndex.current !== response.index) {
-      activeIndex.current = response.index;
-      activeKey.current = keys[response.index];
-      setActiveKeyIndex(response.index);
-      saveKeys(params.model);
-    }
-    return response.result;
   }
   function updateTurn(pid, id, change) {
-    const safe = { ...change };
-    for (const field of ["question", "answer", "error", "retryError"])
-      if (typeof safe[field] === "string")
-        safe[field] = redactSecrets(safe[field], configuredKeys.current);
     historyStore.update(
       pid,
       (current) =>
         current.some(turn => turn.id === id)
-          ? current.map((turn) => (turn.id === id ? { ...turn, ...safe } : turn)) : current,
-      !!safe.status,
+          ? current.map((turn) => (turn.id === id ? { ...turn, ...change } : turn)) : current,
+      Boolean(change.status),
     );
   }
   async function send({
@@ -364,10 +129,10 @@ export function GeminiProvider({
     examReview,
   }) {
     const scopedStudy = !!studyData && studyFilters !== undefined;
-    if (request.current || (!scopedStudy && activeConnection.status !== "ready")) return;
+    if (request.current || (!scopedStudy && !aiReady)) return;
     const previousTurn = retryId && turns[problem.id]?.find((turn) => turn.id === retryId);
     const savedSelection = previousTurn?.studyScope?.selection;
-    if (scopedStudy && !studyShortcut && !saas.features?.homeAI &&
+    if (scopedStudy && !studyShortcut && !features?.homeAI &&
         (savedSelection?.action ?? confirmedStudy?.action ?? "answer") === "answer")
       return "홈 AI 연결을 확인한 뒤 질문해 주세요.";
     if (!historyStore.ready(problem.id))
@@ -391,15 +156,15 @@ export function GeminiProvider({
     );
     const turn = {
       id,
-      question: redactSecrets(question.trim(), configuredKeys.current),
+      question: question.trim(),
       status: "pending",
       answer: "",
       error: "",
-      model,
+      model: "server",
       contextLines: code.split("\n").length,
       withExecution: !!context.lastExecution,
       at: new Date().toISOString(),
-      ...(saas && !scopedStudy ? { aiRequestId: retryId && !previousTurn?.aiTerminal ? (previousTurn?.aiRequestId || id) : crypto.randomUUID(), aiTerminal: false } : {}),
+      ...(!scopedStudy ? { aiRequestId: retryId && !previousTurn?.aiTerminal ? (previousTurn?.aiRequestId || id) : crypto.randomUUID(), aiTerminal: false } : {}),
     };
     let recorded = false;
     const epoch = historyStore.epoch(pid);
@@ -419,7 +184,7 @@ export function GeminiProvider({
         setStudyCoverage("");
         let selection = confirmedStudy || savedSelection;
         if (!selection) {
-          const proposed = studyShortcut || await saas.api("/ai/study/route", "POST", {
+          const proposed = studyShortcut || await accountApi("/ai/study/route", "POST", {
             question: turn.question,
           }, { signal: controller.signal });
           controller.signal.throwIfAborted();
@@ -448,7 +213,7 @@ export function GeminiProvider({
           selection = { ...selection, filters: { ...selection.filters, sources: ["notes"] } };
         setPending({ pid, id });
         const evidence = await loadStudyEvidence(studyData, { ...selection, question: turn.question }, {
-          api: settingsApi, snapshots: historyStore.snapshots, signal: controller.signal,
+          api: accountApi, snapshots: historyStore.snapshots, signal: controller.signal,
         });
         controller.signal.throwIfAborted();
         if (epoch !== historyStore.epoch(pid) || !historyStore.ready(pid))
@@ -461,7 +226,7 @@ export function GeminiProvider({
           recordTurn();
           return;
         }
-        if (!saas.features?.homeAI) return "홈 AI 연결을 확인한 뒤 질문해 주세요.";
+        if (!features?.homeAI) return "홈 AI 연결을 확인한 뒤 질문해 주세요.";
         turn.aiRequestId = previousTurn?.aiRequestId && !previousTurn.aiTerminal ? previousTurn.aiRequestId : crypto.randomUUID();
         turn.aiTerminal = false;
         context = { documents: evidence.documents, whole: !!selection.whole };
@@ -471,13 +236,13 @@ export function GeminiProvider({
           loadError = "";
         let currentData = {
           ...studyData,
-          serverEnabled: !!settingsApi,
+          serverEnabled: !!accountApi,
           noteSource: "current-browser",
         };
-        if (settingsApi) {
+        if (accountApi) {
           const [historyResult, stateResult] = await Promise.allSettled([
-            settingsApi("/conversations"),
-            settingsApi("/state"),
+            accountApi("/conversations"),
+            accountApi("/state"),
           ]);
           if (historyResult.status === "fulfilled")
             records = historyResult.value;
@@ -512,32 +277,17 @@ export function GeminiProvider({
           `${coverage.totalProblems}문제의 노트·강조·질문 이력을 참고합니다.${coverage.truncated.length ? " 일부 긴 내용은 길이 제한으로 생략됐습니다." : ""}${coverage.loadError || coverage.unavailable.length ? " 일부 질문 이력을 불러오지 못해 이력 조회 범위가 제한됩니다." : ""}${coverage.notesLoadError ? " 노트는 현재 브라우저에 남아 있는 기록을 사용합니다." : ""}`,
         );
       }
-      const response = await requestWithKeys(
-        {
-          model,
-          task: scopedStudy ? "study-filtered" : studyData ? "study" : "chat",
-          requestId: turn.aiRequestId || id,
-          conversationId: pid, epoch: historyStore.epoch(pid),
-          context,
-          question,
-          history: scopedStudy ? [] : history,
-          signal: controller.signal,
-          onText: (text) => updateTurn(pid, id, { answer: text }),
-        },
-        ({ index, previousError }) => {
-          updateTurn(pid, id, {
-            answer: "",
-            keyNumber: index + 1,
-            retryError: previousError,
-          });
-          setPending({
-            pid,
-            id,
-            keyNumber: index + 1,
-            retrying: !!previousError,
-          });
-        },
-      );
+      const response = await requestAI({
+        task: scopedStudy ? "study-filtered" : studyData ? "study" : "chat",
+        requestId: turn.aiRequestId || id,
+        conversationId: pid,
+        epoch: historyStore.epoch(pid),
+        context,
+        question,
+        history: scopedStudy ? [] : history,
+        signal: controller.signal,
+        onText: (answer) => updateTurn(pid, id, { answer }),
+      });
       updateTurn(pid, id, {
         answer: response.text,
         truncated: response.truncated,
@@ -551,7 +301,10 @@ export function GeminiProvider({
             ? `${error.name}: ${error.message}`
             : error.message;
       if (!recorded) return message;
-      updateTurn(pid, id, { error: message, status: "error", ...(saas ? { aiTerminal: !!error.terminal, ...(error.unavailable ? { aiUnavailable: error.unavailable } : {}) } : {}) });
+      updateTurn(pid, id, {
+        error: message, status: "error", aiTerminal: Boolean(error.terminal),
+        ...(error.unavailable ? { aiUnavailable: error.unavailable } : {}),
+      });
     } finally {
       if (request.current === controller) {
         request.current = null;
@@ -560,7 +313,7 @@ export function GeminiProvider({
     }
   }
   async function generateNote({ problem, instructions = "" }) {
-    if (request.current || activeConnection.status !== "ready") return;
+    if (request.current || !aiReady) return;
     if (!historyStore.ready(problem.id)) return;
     const pid = problem.id;
     const controller = new AbortController();
@@ -572,46 +325,34 @@ export function GeminiProvider({
     request.current = controller;
     setPending({ pid, kind: "note" });
     update({ status: "pending", error: "" });
-    const noteRequestKey = saas?.user ? `bigbungi.saas.${saas.user.id}.note-request.${pid}` : null;
+    const noteRequestKey = `bigbungi.saas.${accountId}.note-request.${pid}`;
     try {
-      let noteRequestId;
-      if (noteRequestKey) {
-        const bytes = new TextEncoder().encode(JSON.stringify({ instructions, history: turns[pid] || [] }));
-        const signature = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
-        let previous;
-        try { previous = JSON.parse(sessionStorage.getItem(noteRequestKey)); } catch { /* no saved request */ }
-        noteRequestId = previous?.signature === signature ? previous.id : crypto.randomUUID();
-        sessionStorage.setItem(noteRequestKey, JSON.stringify({ id: noteRequestId, signature }));
-      }
-      const response = await requestWithKeys(
-        {
-          model,
-          task: "notes",
-          requestId: noteRequestId,
-          conversationId: pid, epoch: historyStore.epoch(pid),
-          instructions,
-          history: turns[pid] || [],
-          signal: controller.signal,
-        },
-        ({ index, previousError }) => {
-          update({ keyNumber: index + 1, retryError: previousError });
-          setPending({
-            pid,
-            kind: "note",
-            keyNumber: index + 1,
-            retrying: !!previousError,
-          });
-        },
-      );
+      const history = turns[pid] || [];
+      const bytes = new TextEncoder().encode(JSON.stringify({ instructions, history }));
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const signature = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+      let previous;
+      try { previous = JSON.parse(sessionStorage.getItem(noteRequestKey)); } catch { /* No saved request. */ }
+      const requestId = previous?.signature === signature ? previous.id : crypto.randomUUID();
+      sessionStorage.setItem(noteRequestKey, JSON.stringify({ id: requestId, signature }));
+      const response = await requestAI({
+        task: "notes",
+        requestId,
+        conversationId: pid,
+        epoch: historyStore.epoch(pid),
+        instructions,
+        history,
+        signal: controller.signal,
+      });
       update({
         status: "complete",
         text: response.text,
         truncated: response.truncated,
-        model: models.find((item) => item.name === model)?.label || model,
+        model: "BigBunGi AI",
       });
-      if (noteRequestKey) sessionStorage.removeItem(noteRequestKey);
+      sessionStorage.removeItem(noteRequestKey);
     } catch (error) {
-      if (noteRequestKey && error.terminal) sessionStorage.removeItem(noteRequestKey);
+      if (error.terminal) sessionStorage.removeItem(noteRequestKey);
       update({
         status: "error",
         error:
@@ -631,23 +372,10 @@ export function GeminiProvider({
   return (
     <TutorContext.Provider
       value={{
-        saas,
-        access,
-        keyDraft,
-        backupKeyDraft,
-        activeKeyIndex,
-        updateKey,
-        connection: activeConnection,
-        models,
-        model,
-        setModel: chooseModel,
-        connect: () => connect(),
-        disconnect,
-        settingsEnabled: !!store,
-        historyEnabled: !!settingsApi,
-        persistence,
-        retrySettings: () =>
-          store?.hasIntent ? store.retry() : restoreSettings(),
+        user,
+        features,
+        aiReady,
+        historyEnabled: Boolean(accountApi),
         turns,
         studyCoverage,
         historyStore,
@@ -674,10 +402,8 @@ export function GeminiProvider({
   );
 }
 
-export function GeminiNoteGenerator({
+export function AINoteGenerator({
   problem,
-  code,
-  result,
   onAppend,
   onOpenAI,
 }) {
@@ -687,7 +413,7 @@ export function GeminiNoteGenerator({
   const count = (tutor.turns[problem.id] || []).filter(
     (turn) => turn.answer && !turn.error,
   ).length;
-  const ready = tutor.connection.status === "ready";
+  const ready = tutor.aiReady;
   const busy = !!tutor.pending;
   const generating =
     tutor.pending?.kind === "note" && tutor.pending.pid === problem.id;
@@ -735,20 +461,16 @@ export function GeminiNoteGenerator({
           }
         />
       </label>
-      {tutor.saas && !tutor.saas.features?.ai ? (
+      {!tutor.features?.ai ? (
         <small>AI 노트 생성은 준비 중입니다. 수동 노트는 계속 작성할 수 있습니다.</small>
       ) : ready ? (
         <small>
-          {tutor.saas ? (tutor.saas.features?.practiceAiProvider === "workers-ai"
+          {tutor.features.practiceAiProvider === "workers-ai"
             ? "문답을 Cloudflare Workers AI로 전송합니다. 정상 완료 시 AI 1회 사용"
-            : "정상 완료 시 AI 1회 사용") : <>AI 질문과 동일한 모델:{" "}
-          {tutor.models.find((item) => item.name === tutor.model)?.label} · 같은
-          API 키의 할당량·요금 적용</>}
+            : "정상 완료 시 AI 1회 사용"}
         </small>
       ) : (
-        <button className="note-ai-link" onClick={onOpenAI}>
-          {tutor.saas ? 'Google 로그인 후 AI 이용하기' : 'AI 질문에서 키와 모델 연결하기'}
-        </button>
+        <button className="note-ai-link" onClick={onOpenAI}>Google 로그인 후 AI 이용하기</button>
       )}
       {ready && !count && <p>먼저 AI 질문에서 이 문제에 대해 질문해 보세요.</p>}
       {busy && !generating && (
@@ -763,15 +485,6 @@ export function GeminiNoteGenerator({
         <p className="gemini-form-error gemini-api-error" role="alert">
           {generation.error}
         </p>
-      )}
-      {generation?.retryError && generation.status !== "error" && (
-        <details className="gemini-key-retry">
-          <summary>
-            {generation.keyNumber}번 API 키로 재시도
-            {generating ? " 중…" : "했습니다."}
-          </summary>
-          <pre>{generation.retryError}</pre>
-        </details>
       )}
       {generation?.text && (
         <div className="note-ai-preview">
@@ -805,7 +518,7 @@ export function GeminiNoteGenerator({
   );
 }
 
-export function GeminiTutor({
+export function AITutor({
   problem,
   code,
   result,
@@ -818,28 +531,23 @@ export function GeminiTutor({
 }) {
   const tutor = useContext(TutorContext);
   const isStudy = !!studyData;
-  const worksWithCloudflare = tutor.saas?.features?.practiceAiProvider === "workers-ai";
-  const scopedStudy = isStudy && !!tutor.saas && (worksWithCloudflare || !tutor.saas.features?.ai || !!tutor.saas.features?.homeAI);
+  const worksWithCloudflare = tutor.features?.practiceAiProvider === "workers-ai";
+  const scopedStudy = isStudy && (worksWithCloudflare || !tutor.features?.ai || Boolean(tutor.features.homeAI));
   const [studyFilters, setStudyFilters] = useState({}), [studyConflict, setStudyConflict] = useState(null);
-  const [settingsOpen, setSettingsOpen] = useState(false),
-    [contextOpen, setContextOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [includeExecution, setIncludeExecution] = useState(true),
     [formError, setFormError] = useState("");
   const messages = useRef(null),
     input = useRef(null);
   const currentTurns = tutor.turns[problem.id] || [],
     draft = tutor.drafts[problem.id] || "";
-  const ready = scopedStudy ? !!tutor.saas.user && !!tutor.saas.features?.homeAI : tutor.connection.status === "ready",
-    showSettings = !tutor.saas && (settingsOpen || !ready);
-  const aiUnavailable = !!tutor.saas && !(scopedStudy ? tutor.saas.features?.homeAI : tutor.saas.features?.ai);
+  const ready = scopedStudy ? Boolean(tutor.user && tutor.features?.homeAI) : tutor.aiReady;
+  const aiUnavailable = !(scopedStudy ? tutor.features?.homeAI : tutor.features?.ai);
   const conversation = tutor.conversationStates[problem.id] || {
     state: "loading",
   };
   const historyReady = tutor.historyStore.ready(problem.id);
-  const checking =
-      tutor.connection.status === "checking" ||
-      tutor.persistence.state === "loading",
-    busy = !!tutor.pending;
+  const busy = Boolean(tutor.pending);
   useEffect(() => {
     tutor.historyStore.load(problem.id);
   }, [problem.id, tutor.historyStore]);
@@ -893,40 +601,21 @@ export function GeminiTutor({
     Object.fromEntries(studyData.catalog.map(({ id, title }) => [id, title])),
   ).join(" · ") || "제한 없음";
   return (
-    <section className="gemini-panel" aria-label={tutor.saas ? "AI 튜터" : "Gemini 튜터"}>
+    <section className="gemini-panel" aria-label="AI 튜터">
       <div className="gemini-heading">
         <span className="gemini-avatar">
           <Sparkles size={17} />
         </span>
         <div>
-          <strong>{isStudy ? "전체 학습 AI" : tutor.saas ? "AI 튜터" : "Gemini 튜터"}</strong>
+          <strong>{isStudy ? "전체 학습 AI" : "AI 튜터"}</strong>
           <small className={ready ? "gemini-selected-model" : ""}>
-            {scopedStudy ? "GPT-6 Luna · 답변 생성이 완료되면 AI 1회 사용" : tutor.saas ? 'AI 질문·노트 생성 정상 완료 시 1회 사용' : ready ? (
-              <>
-                <span>
-                  {tutor.models.find((m) => m.name === tutor.model)?.label}
-                </span>
-                <span
-                  className="gemini-inline-price"
-                  title={modelPriceDetail(tutor.model)}
-                >
-                  {modelPriceLabel(tutor.model, true)}
-                </span>
-                <span
-                  className={`gemini-free-tier ${freeTierLabel(tutor.model, tutor.access) === "무료 플랜 지원" ? "supported" : ""}`}
-                >
-                  {freeTierLabel(tutor.model, tutor.access)}
-                </span>
-              </>
-            ) : isStudy ? (
-              "문제별 질문·노트·형광펜을 함께 보는 AI"
-            ) : (
-              "내 문제와 코드를 함께 보는 AI"
-            )}
+            {scopedStudy
+              ? "GPT-6 Luna · 답변 생성이 완료되면 AI 1회 사용"
+              : "AI 질문·노트 생성 정상 완료 시 1회 사용"}
           </small>
         </div>
         <span className={`gemini-status ${ready ? "ready" : ""}`}>
-          {aiUnavailable ? "준비 중" : ready ? "연결됨" : tutor.saas ? "로그인 필요" : "키 연결 필요"}
+          {aiUnavailable ? "준비 중" : ready ? "연결됨" : "로그인 필요"}
         </span>
         {!isStudy && (
           <button
@@ -940,13 +629,6 @@ export function GeminiTutor({
             {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
         )}
-        {!tutor.saas && <button
-          aria-label="Gemini 연결 설정"
-          title="연결 설정"
-          onClick={() => setSettingsOpen((value) => !value)}
-        >
-          <Settings2 size={15} />
-        </button>}
         <button
           aria-label={
             isStudy ? "홈 AI 대화 지우기" : "이 문제의 AI 대화 지우기"
@@ -969,180 +651,7 @@ export function GeminiTutor({
       </div>
       {aiUnavailable ? (
         <p className="gemini-persistence">{scopedStudy ? "홈 AI 연결을 준비 중입니다. 학습 기록은 아래 버튼으로 바로 조회할 수 있습니다." : "AI 질문과 노트 생성은 준비 중입니다. 잔여 횟수는 보존됩니다. 문제 풀이와 수동 노트는 무료로 이용할 수 있습니다."}</p>
-      ) : tutor.saas && !ready && <p className="gemini-persistence"><a href="/api/auth/google">Google 로그인</a> · 가입 시 AI 질문·노트 생성 합산 10회</p>}
-      {showSettings && (
-        <div className="gemini-settings">
-          <label htmlFor="gemini-key">
-            내 Gemini API 키 1{" "}
-            <a
-              href="https://aistudio.google.com/apikey"
-              target="_blank"
-              rel="noreferrer"
-            >
-              키 발급
-              <ExternalLink size={10} />
-            </a>
-          </label>
-          <div className="gemini-key-row">
-            <KeyRound size={14} />
-            <input
-              id="gemini-key"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Google AI Studio API 키"
-              value={tutor.keyDraft}
-              disabled={checking || busy}
-              onChange={(event) => tutor.updateKey(event.target.value)}
-            />
-            <button
-              onClick={tutor.connect}
-              disabled={checking || busy || !tutor.keyDraft.trim()}
-            >
-              {checking ? (
-                <SquareTerminal size={13} className="loading-prompt" />
-              ) : ready ? (
-                <Check size={13} />
-              ) : null}
-              {checking ? "확인 중" : ready ? "다시 연결" : "키 연결"}
-            </button>
-          </div>
-          <label htmlFor="gemini-backup-key">Gemini API 키 2 (선택)</label>
-          <div className="gemini-key-row">
-            <KeyRound size={14} />
-            <input
-              id="gemini-backup-key"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="실패 시 재시도할 보조 API 키"
-              value={tutor.backupKeyDraft}
-              disabled={checking || busy}
-              onChange={(event) => tutor.updateKey(event.target.value, 1)}
-            />
-          </div>
-          <small>
-            키를 입력·수정한 뒤 키 연결을 누르세요. 요청 실패 시 다른 키로 한 번
-            재시도합니다. 같은 프로젝트의 키는 할당량을 공유할 수 있습니다.
-          </small>
-          {ready && (
-            <p className="gemini-active-key">
-              현재 {tutor.activeKeyIndex + 1}번 API 키 사용 · 성공한 키로 다음
-              요청을 시작합니다.
-            </p>
-          )}
-          {ready && (
-            <>
-              <div className="gemini-model-row">
-                <label htmlFor="gemini-model">모델</label>
-                <select
-                  id="gemini-model"
-                  value={tutor.model}
-                  onChange={(e) => tutor.setModel(e.target.value)}
-                  disabled={busy}
-                >
-                  {tutor.models.map((model) => (
-                    <option key={model.name} value={model.name}>
-                      {model.label} · {modelPriceLabel(model.name)} ·{" "}
-                      {freeTierLabel(model.name, tutor.access)}
-                    </option>
-                  ))}
-                </select>
-                <button onClick={tutor.disconnect} disabled={busy}>
-                  {tutor.settingsEnabled ? "저장된 키·모델 삭제" : "연결 해제"}
-                </button>
-              </div>
-              <div className="gemini-price-info">
-                <p>
-                  무료 플랜 지원 또는 입력·출력 중 하나라도 $1 미만 · 입력 단가
-                  오름차순, 동률이면 출력 단가순
-                </p>
-                <p>
-                  {freeTierLabel(tutor.model, tutor.access)} · 공개 모델 정책
-                  기준이며, 키별 지역·할당량·잔여 무료 한도는 별도입니다.
-                </p>
-                <a
-                  href={tutor.access?.source || pricingSource.officialUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  무료 플랜 공식 안내
-                </a>
-                <p>{modelPriceDetail(tutor.model)}</p>
-                <small>
-                  무료 한도·캐시·배치 요금은 별도이며, latest 별칭의 가격은
-                  변경될 수 있습니다.
-                </small>
-                <span>
-                  조회 {pricingSource.retrievedAt} ·{" "}
-                  <a
-                    href={pricingSource.sourceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {pricingSource.sourceName}
-                  </a>{" "}
-                  ·{" "}
-                  <a
-                    href={pricingSource.officialUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Google 공식 요금
-                    <ExternalLink size={10} />
-                  </a>
-                </span>
-              </div>
-            </>
-          )}
-          <p>
-            <ShieldCheck size={12} />
-            {tutor.settingsEnabled
-              ? "키·모델과 문제별 AI 대화를 계정에 암호화해 저장하고 자동 복원합니다."
-              : "키·AI 대화는 이 탭에서만 유지하며 새로고침하면 지워집니다."}
-            <br />
-            입력한 키의 할당량·요금 정책이 적용됩니다.
-          </p>
-          {tutor.connection.error && (
-            <div className="gemini-error" role="alert">
-              <XCircle size={14} />
-              <span>{tutor.connection.error}</span>
-            </div>
-          )}
-          {ready && (
-            <button
-              className="gemini-settings-done"
-              onClick={() => setSettingsOpen(false)}
-            >
-              설정 접기
-              <ChevronUp size={12} />
-            </button>
-          )}
-        </div>
-      )}
-      {tutor.settingsEnabled && (
-        <div className="gemini-persistence" role="status">
-          <span>
-            {
-              {
-                loading: "저장된 Gemini 설정 확인 중…",
-                saving: "키·모델 암호화 저장 중…",
-                saved: "키·모델이 계정에 저장됨",
-                empty: "키를 연결하면 선택 모델과 함께 자동 저장됩니다.",
-                error: "Gemini 설정 저장·복원 확인 필요",
-              }[tutor.persistence.state]
-            }
-          </span>
-          {tutor.persistence.error && (
-            <span className="gemini-form-error">{tutor.persistence.error}</span>
-          )}
-          {tutor.persistence.state === "error" && (
-            <button onClick={tutor.retrySettings} disabled={busy || checking}>
-              설정 저장·복원 재시도
-            </button>
-          )}
-        </div>
-      )}
+      ) : !ready && <p className="gemini-persistence"><a href="/api/auth/google">Google 로그인</a> · 가입 시 AI 질문·노트 생성 합산 10회</p>}
       {!scopedStudy && <div className="gemini-context-bar">
         <button
           aria-expanded={contextOpen}
@@ -1255,24 +764,16 @@ export function GeminiTutor({
             <div className="gemini-answer">
               <span className="gemini-answer-label">
                 <Sparkles size={12} />
-                {turn.studyScope ? (turn.aiRequestId ? "GPT-6 Luna" : "학습 기록") : tutor.saas ? "BigBunGi AI" : "Gemini"}
+                {turn.studyScope ? (turn.aiRequestId ? "GPT-6 Luna" : "학습 기록") : "BigBunGi AI"}
                 {turn.status === "pending" && (
                   <span>
                     <SquareTerminal size={11} className="loading-prompt" />
-                    {tutor.pending?.id === turn.id && tutor.pending.retrying
-                      ? `${tutor.pending.keyNumber}번 키로 재시도 중…`
-                      : "답변 작성 중…"}
+                    답변 작성 중…
                   </span>
                 )}
               </span>
               {turn.answer && (
                 <Answer text={turn.answer} onSelectProblem={onSelectProblem} />
-              )}
-              {turn.retryError && turn.status === "complete" && (
-                <details className="gemini-key-retry">
-                  <summary>{turn.keyNumber}번 API 키로 재시도했습니다.</summary>
-                  <pre>{turn.retryError}</pre>
-                </details>
               )}
               {turn.truncated && (
                 <p className="gemini-limit">
@@ -1406,7 +907,7 @@ export function GeminiTutor({
         <div className="gemini-input-wrap">
           <textarea
             ref={input}
-            aria-label={tutor.saas ? "AI에게 질문" : "Gemini에게 질문"}
+            aria-label="AI에게 질문"
             disabled={aiUnavailable || (scopedStudy && busy)}
             rows={2}
             maxLength={4000}
@@ -1415,7 +916,7 @@ export function GeminiTutor({
                 ? isStudy
                   ? "학습 기록·노트·강조한 내용에 대해 질문하세요…"
                   : "현재 문제나 코드에 대해 질문하세요…"
-                : aiUnavailable ? 'AI 서비스를 준비 중입니다…' : tutor.saas ? 'Google 로그인 후 질문을 보내세요…' : "키를 연결한 뒤 질문을 보내세요…"
+                : aiUnavailable ? 'AI 서비스를 준비 중입니다…' : "Google 로그인 후 질문을 보내세요…"
             }
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -1435,7 +936,7 @@ export function GeminiTutor({
             <button
               type="button"
               className="gemini-stop"
-              aria-label={tutor.saas ? "AI 응답 중지" : "Gemini 응답 중지"}
+              aria-label="AI 응답 중지"
               onClick={tutor.cancel}
             >
               <Square size={14} />
@@ -1443,7 +944,7 @@ export function GeminiTutor({
           ) : (
             <button
               type="submit"
-              aria-label={tutor.saas ? "AI 질문 보내기" : "Gemini 질문 보내기"}
+              aria-label="AI 질문 보내기"
               disabled={!ready || !historyReady || !draft.trim() || !!studyConflict}
             >
               <Send size={15} />

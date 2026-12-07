@@ -10,18 +10,15 @@ const workerVersion = createHash("sha256")
   .slice(0, 12);
 
 export default defineConfig({
-  base: process.env.VITE_EDITION === "saas" ? "/" : "./",
   plugins: [
     react(),
     {
-      name: "bigbungi-edition",
+      name: "bigbungi-release-metadata",
       generateBundle() {
         this.emitFile({
           type: "asset",
           fileName: "edition.json",
-          source: JSON.stringify({
-            edition: process.env.VITE_EDITION === "saas" ? "saas" : "personal",
-          }),
+          source: JSON.stringify({ edition: "saas" }),
         });
       },
     },

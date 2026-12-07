@@ -493,19 +493,6 @@ svg {
   min-width: 0;
   color: var(--text-muted);
 }
-.autosave {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 10px;
-  color: var(--text-muted);
-}
-.autosave > span {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-}
 .sidebar-toggle {
   display: inline-flex;
   align-items: center;
@@ -2044,9 +2031,6 @@ tr:nth-child(even) {
   }
   .topbar-right {
     gap: 12px;
-  }
-  .autosave {
-    font-size: 9px;
   }
   .workspace {
     margin: 18px 16px 0;

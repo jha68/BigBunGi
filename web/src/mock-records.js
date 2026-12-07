@@ -1,5 +1,3 @@
-export const MOCK_STORAGE = "bigbungi.mock-exam.v1";
-
 function record(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
@@ -12,7 +10,7 @@ export function mockRecords(value) {
   };
 }
 
-export function readMockExam(storageKey = MOCK_STORAGE) {
+export function readMockExam(storageKey) {
   try {
     const value = JSON.parse(localStorage.getItem(storageKey));
     return { active: value?.active || null, ...mockRecords(value) };

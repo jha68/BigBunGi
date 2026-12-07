@@ -1,9 +1,5 @@
 import { stmt, now, fail, json, body } from "./common.mjs";
-import {
-  validState,
-  validConversation,
-  decryptSettings,
-} from "../sync/worker.js";
+import { validState, validConversation } from "./record-validation.mjs";
 import { conversationEpoch } from "./ai-responses.mjs";
 import { studyProblemId, validStudyScope } from "../shared/study-filters.mjs";
 
@@ -21,9 +17,7 @@ const validTurns = (turns, pid) =>
       if (!turn || typeof turn !== "object") return turn;
       const { aiRequestId, aiTerminal, aiUnavailable, studyScope, ...value } = turn;
       if (aiUnavailable !== undefined && !["deleted", "expired"].includes(aiUnavailable)) return null;
-      return value.model === "server"
-        ? { ...value, model: "models/gemini-server" }
-        : value;
+      return value;
     }),
   );
 export async function recordRoute(request, env, userId, path) {
@@ -128,83 +122,4 @@ export async function recordRoute(request, env, userId, path) {
   // Report the epoch of this write, not a later clear that may have committed
   // before the response. Giving old turns a newer epoch could resurrect them.
   return json({ revision: value.revision + 1, ...(field === "turns" ? { epoch: epoch + (value.turns.length ? 0 : 1) } : {}) });
-}
-
-export async function importOwner(env, user) {
-  if (
-    !env.LEGACY_DB ||
-    !env.LEGACY_OWNER_GOOGLE_SUB ||
-    user.google_sub !== env.LEGACY_OWNER_GOOGLE_SUB ||
-    !/^[a-f0-9]{64}$/.test(env.LEGACY_BACKUP_SHA256 || "")
-  )
-    fail(403, "백업과 소유자 확인이 완료된 계정만 이전할 수 있습니다.");
-  if (
-    await stmt(
-      env,
-      "SELECT source FROM legacy_imports WHERE source='personal-owner'",
-    ).first()
-  )
-    fail(409, "이미 이전한 기록입니다.");
-  if (
-    await stmt(
-      env,
-      "SELECT kind FROM records WHERE user_id=? LIMIT 1",
-      user.id,
-    ).first()
-  )
-    fail(409, "대상 계정에 기록이 있습니다. 덮어쓰지 않고 이전을 중단합니다.");
-  const state = await env.LEGACY_DB.prepare(
-    "SELECT data FROM practice WHERE id='owner'",
-  ).first();
-  const conversations = (
-    await env.LEGACY_DB.prepare(
-      "SELECT id,data FROM conversations WHERE data IS NOT NULL",
-    ).all()
-  ).results;
-  const rows = [];
-  if (state?.data) {
-    const value = JSON.parse(state.data);
-    if (!validState(value)) fail(422, "기존 기록 형식을 확인해 주세요.");
-    rows.push(["state", value]);
-  }
-  for (const row of conversations) {
-    if (!validId(row.id)) continue;
-    let turns;
-    try {
-      turns = await decryptSettings(
-        row.data,
-        env.LEGACY_HISTORY_KEY,
-        `conversations/${row.id}`,
-      );
-    } catch {
-      fail(
-        422,
-        "기존 대화 복호화 키를 확인해 주세요. 원본은 변경되지 않았습니다.",
-      );
-    }
-    if (!validTurns(turns, row.id)) fail(422, "기존 대화 형식을 확인해 주세요.");
-    rows.push(["conversation:" + row.id, turns]);
-  }
-  // A concurrent import or destination write fails this whole D1 transaction.
-  await env.DB.batch([
-    stmt(
-      env,
-      "INSERT INTO legacy_imports VALUES(?,?,?,?)",
-      "personal-owner",
-      user.id,
-      env.LEGACY_BACKUP_SHA256,
-      now(),
-    ),
-    ...rows.map(([kind, value]) =>
-      stmt(
-        env,
-        "INSERT INTO records(user_id,kind,data,updated_at) VALUES(?,?,?,?)",
-        user.id,
-        kind,
-        JSON.stringify(value),
-        now(),
-      ),
-    ),
-  ]);
-  return json({ imported: rows.length });
 }

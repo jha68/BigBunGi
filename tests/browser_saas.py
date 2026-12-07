@@ -3,7 +3,7 @@ import asyncio
 import os
 from playwright.async_api import async_playwright, expect
 
-BASE = os.environ.get('APP_URL', 'http://127.0.0.1:3000')
+BASE = os.environ.get('APP_URL', 'http://127.0.0.1:3000').rstrip('/')
 BASIC = os.environ.get('SAAS_TEST_BASIC') == 'true'
 
 async def main():

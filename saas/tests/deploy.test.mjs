@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { splitAssets } from "../build.mjs";
 import { deploymentConfig, deploymentSecrets, prepareReleaseSecrets } from "../deploy.mjs";
-test("large Pyodide assets retain public paths and hashes while leaving personal build unchanged", async () => {
+test("large Pyodide assets retain public paths and hashes without modifying the source build", async () => {
   const temp = await mkdtemp(join(tmpdir(), "bigbungi-assets-"));
   try {
     const source = join(temp, "source"),
@@ -23,11 +23,11 @@ test("large Pyodide assets retain public paths and hashes while leaving personal
     await writeFile(join(source, "pyodide/0.27.7/pyodide.js"), "static loader");
     await writeFile(
       join(source, "edition.json"),
-      JSON.stringify({ edition: "personal" }),
+      JSON.stringify({ edition: "unexpected" }),
     );
     await assert.rejects(
       splitAssets(source, target, generated),
-      /VITE_EDITION=saas/,
+      /Build the BigBunGi web app/,
     );
     await writeFile(
       join(source, "edition.json"),
@@ -40,7 +40,6 @@ test("large Pyodide assets retain public paths and hashes while leaving personal
       join(source, "pyodide/0.27.7/manifest.json"),
       JSON.stringify({ files: [{ name: "large.whl", sha256 }] }),
     );
-    await writeFile(join(source, "CNAME"), "bigbungi.junununseo.com");
     const manifest = await splitAssets(source, target, generated),
       asset = manifest["/pyodide/0.27.7/large.whl"];
     assert.equal(asset.sha256, sha256);
@@ -58,13 +57,8 @@ test("large Pyodide assets retain public paths and hashes while leaving personal
       bytes.length,
     );
     await assert.rejects(stat(join(target, "assets/pyodide/0.27.7/large.whl")));
-    await assert.rejects(stat(join(target, "assets/CNAME")));
     assert.match(await readFile(join(target, "assets/_headers"), "utf8"), /Cache-Control: public, max-age=0, must-revalidate, no-transform/);
     await assert.rejects(stat(join(source, "_headers")));
-    assert.equal(
-      await readFile(join(source, "CNAME"), "utf8"),
-      "bigbungi.junununseo.com",
-    );
     await writeFile(
       join(source, "pyodide/0.27.7/manifest.json"),
       JSON.stringify({ files: [{ name: "large.whl", sha256: "wrong" }] }),

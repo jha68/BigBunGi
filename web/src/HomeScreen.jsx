@@ -11,7 +11,7 @@ import {
   FileSpreadsheet,
   ArrowUpRight,
 } from "lucide-react";
-import { GeminiTutor } from "./GeminiTutor.jsx";
+import { AITutor } from "./AITutor.jsx";
 import { HOME_PROBLEM } from "./study-context.js";
 import { activeHighlights } from "./note-highlights.js";
 import DataTable from "./DataTable.jsx";
@@ -106,7 +106,7 @@ export default function HomeScreen({
             <span>문제별 대화와 별도로 저장되는 전체 학습 대화</span>
           </div>
           <div className="home-ai-panel">
-            <GeminiTutor
+            <AITutor
               problem={HOME_PROBLEM}
               code=""
               result={null}

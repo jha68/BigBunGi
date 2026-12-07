@@ -9,7 +9,6 @@ import {
   aiBody,
   tossProvider,
 } from "./helpers.mjs";
-import { encryptSettings } from "../../sync/worker.js";
 let f;
 before(async () => {
   f = await fixture();
@@ -209,14 +208,22 @@ test("cancel before reservation, cancel during generation and complete/cancel ra
     409,
   );
   const input = aiBody();
-  gemini(f, { delay: 250 });
+  const providerStarted = Promise.withResolvers();
+  const finishProvider = Promise.withResolvers();
+  gemini(f, { beforeReply: () => {
+    providerStarted.resolve();
+    return finishProvider.promise;
+  } });
   const pending = f.call("/ai", { user, method: "POST", body: input });
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  await f.call(`/ai/${input.requestId}/cancel`, {
-    user,
-    method: "POST",
-    body: {},
-  });
+  try {
+    await Promise.race([
+      providerStarted.promise,
+      pending.then((response) => assert.fail(`AI returned ${response.status} before reaching the provider`)),
+    ]);
+    await f.call(`/ai/${input.requestId}/cancel`, { user, method: "POST", body: {} });
+  } finally {
+    finishProvider.resolve();
+  }
   assert.equal((await pending).status, 409);
   assert.equal(
     (await (await f.call("/session", { user })).json()).entitlements.total,
@@ -272,69 +279,5 @@ test("expired AI reservations release capacity and can never complete later", as
         .run()
     ).meta.changes,
     0,
-  );
-});
-test("legacy import requires pinned verified Google subject, backup and decrypt key; original stays intact", async () => {
-  const owner = await f.user("verified-owner"),
-    stranger = await f.user();
-  await f.legacy
-    .prepare("UPDATE practice SET data=? WHERE id='owner'")
-    .bind(JSON.stringify(state))
-    .run();
-  const cipher = await encryptSettings(
-    [turn],
-    "c".repeat(64),
-    "conversations/t1-01",
-  );
-  await f.legacy
-    .prepare("INSERT INTO conversations(id,data) VALUES(?,?)")
-    .bind("t1-01", cipher)
-    .run();
-  assert.equal(
-    (
-      await f.call("/migration/owner", {
-        user: stranger,
-        method: "POST",
-        body: {},
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    (
-      await f.call("/migration/owner", {
-        user: owner,
-        method: "POST",
-        body: {},
-      })
-    ).status,
-    200,
-  );
-  assert.deepEqual(
-    (await (await f.call("/state", { user: owner })).json()).state,
-    state,
-  );
-  assert.deepEqual(
-    (await (await f.call("/conversations/t1-01", { user: owner })).json())
-      .turns,
-    [turn],
-  );
-  assert.equal(
-    (
-      await f.call("/migration/owner", {
-        user: owner,
-        method: "POST",
-        body: {},
-      })
-    ).status,
-    409,
-  );
-  assert.equal(
-    (
-      await f.legacy
-        .prepare("SELECT data FROM practice WHERE id='owner'")
-        .first()
-    ).data,
-    JSON.stringify(state),
   );
 });

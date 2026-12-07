@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createConversationStore } from "../src/gemini-history.js";
+import { createConversationStore } from "../src/conversation-store.js";
 
 const turn = (id, status = "complete") => ({
   id,
@@ -10,7 +10,7 @@ const turn = (id, status = "complete") => ({
   status,
 });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-test("SaaS clear retry after a lost response preserves post-clear turns and rejects stale draft resurrection", async () => {
+test("Clear retry after a lost response preserves post-clear turns and rejects stale draft resurrection", async () => {
   let remote={revision:1,epoch:0,turns:[turn("old")]}, lose=true;
   const api=async (_path,method,value)=>{
     if(!method)return structuredClone(remote);
@@ -24,8 +24,8 @@ test("SaaS clear retry after a lost response preserves post-clear turns and reje
     remote={...remote,revision:remote.revision+1,turns:value.turns};return structuredClone(remote);
   };
   let aState,bState;
-  const a=createConversationStore(api,(_p,r)=>aState=r,5,{saas:true});
-  const b=createConversationStore(api,(_p,r)=>bState=r,5,{saas:true});
+  const a=createConversationStore(api,(_p,r)=>aState=r,5);
+  const b=createConversationStore(api,(_p,r)=>bState=r,5);
   await a.load("t1-01");await b.load("t1-01");
   a.update("t1-01",()=>[],true);assert.equal(await a.flushAll(),false);
   remote={...remote,revision:3,turns:[turn("post-clear")]};
@@ -43,17 +43,20 @@ function server() {
   const api = async (path, method, value) => {
     await tick();
     if (offline) throw new Error("offline");
-    const old = records.get(path) || { revision: 0, turns: [] };
-    if (method !== "PUT") return structuredClone(old);
-    if (value.revision !== old.revision)
+    const old = records.get(path) || { revision: 0, epoch: 0, turns: [] };
+    if (!method) return structuredClone(old);
+    if (method === "DELETE" && value.epoch < old.epoch)
+      return { alreadyCleared: true, epoch: old.epoch };
+    if (value.revision !== old.revision || value.epoch !== old.epoch)
       throw Object.assign(new Error("conflict"), { status: 409 });
     const next = {
       revision: old.revision + 1,
+      epoch: old.epoch + (method === "DELETE" ? 1 : 0),
       turns: structuredClone(value.turns),
     };
     records.set(path, next);
     writes.push(next);
-    return { revision: next.revision };
+    return { revision: next.revision, epoch: next.epoch };
   };
   return {
     api,
@@ -113,7 +116,7 @@ test("stream updates coalesce and the final answer is saved even during an in-fl
   assert.equal(store.hasUnsaved(), false);
   store.stop();
 });
-test("explicit conflict retry merges only new edits and never resurrects remotely deleted conversations", async () => {
+test("explicit conflict retry merges edits from the same conversation epoch", async () => {
   const s = server();
   let stateA, stateB;
   const a = createConversationStore(
@@ -142,19 +145,6 @@ test("explicit conflict retry merges only new edits and never resurrects remotel
   assert.deepEqual(
     stateB.turns.map((t) => t.id),
     ["a", "b"],
-  );
-  a.update("t1-01", () => [], true);
-  await a.flushAll();
-  assert.equal(stateA.state, "conflict");
-  await a.retry("t1-01");
-  await a.flushAll();
-  b.update("t1-01", (old) => [...old, turn("c")], true);
-  await b.flushAll();
-  await b.retry("t1-01");
-  await b.flushAll();
-  assert.deepEqual(
-    stateB.turns.map((t) => t.id),
-    ["c"],
   );
   a.stop();
   b.stop();

@@ -8,7 +8,7 @@ from pathlib import Path
 from playwright.async_api import async_playwright, expect
 
 
-STORAGE = "bigbungi.mock-exam.v1"
+STORAGE = "bigbungi.saas.guest.mock"
 KEYS = Path(__file__).resolve().parents[1] / "web/public/content/mock-exams/keys"
 
 
@@ -31,7 +31,8 @@ async def main():
         await page.add_init_script(
             f"if (!localStorage.getItem('{STORAGE}')) localStorage.setItem('{STORAGE}', {json.dumps(seed)});"
         )
-        await page.goto(os.environ.get("APP_URL", "http://127.0.0.1:4175/") + "#mock-exam")
+        base = os.environ.get("APP_URL", "http://127.0.0.1:3000").rstrip("/")
+        await page.goto(base + "/#mock-exam")
 
         def round_card(number):
             return page.locator(".mock-round").filter(has=page.get_by_role("heading", name=f"제{number}회", exact=True))

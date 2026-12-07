@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { BookOpen, FileCode2, Sparkles } from "lucide-react";
-import { GeminiTutor } from "./GeminiTutor.jsx";
+import { AITutor } from "./AITutor.jsx";
 import MockQuestionSolution from "./MockQuestionSolution.jsx";
 import PracticeNotes from "./PracticeNotes.jsx";
 
@@ -88,13 +88,13 @@ export default function MockQuestionReview({
       </div>
       <div id={`${id}-panel-ai`} role="tabpanel" aria-label="AI 질문" hidden={tab !== "ai"}
         className={`mock-review-ai${aiExpanded ? " gemini-expanded" : ""}`}>
-        <GeminiTutor problem={problem} code={code} result={null} examReview={examReview}
+        <AITutor problem={problem} code={code} result={null} examReview={examReview}
           hidden={tab !== "ai"} expanded={aiExpanded} onExpandedChange={setExpanded} />
       </div>
       <div id={`${id}-panel-note`} role="tabpanel" aria-labelledby={`${id}-tab-note`}
         className="mock-review-body" hidden={tab !== "note"}>
         {tab === "note" && (
-          <PracticeNotes problem={problem} code={code} result={null}
+          <PracticeNotes problem={problem}
             value={noteRecords.notes[id] || ""}
             highlights={noteRecords.highlights[id] || []}
             onHighlightsChange={(items) => noteRecords.updateHighlights(id, items)}

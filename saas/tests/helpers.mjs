@@ -60,9 +60,6 @@ export async function fixture(overrides = {}, options = {}) {
     TOSS_BILLING_CLIENT_KEY: "test_ck_billing",
     TOSS_BILLING_SECRET_KEY: "test_sk_billing",
     BILLING_ENCRYPTION_KEY: "a".repeat(64),
-    LEGACY_OWNER_GOOGLE_SUB: "verified-owner",
-    LEGACY_BACKUP_SHA256: "b".repeat(64),
-    LEGACY_HISTORY_KEY: "c".repeat(64),
     ...overrides,
   };
   const mf = new Miniflare({
@@ -70,7 +67,7 @@ export async function fixture(overrides = {}, options = {}) {
     script: bundle.outputFiles[0].text,
     compatibilityDate: "2026-07-01",
     cf: false,
-    d1Databases: ["DB", "LEGACY_DB"],
+    d1Databases: ["DB"],
     r2Buckets: ["PYODIDE_R2"],
     ratelimits: {
       GOOGLE_LOGIN_LIMITER: { namespace_id: "1652078101", simple: GOOGLE_LOGIN_RATE },
@@ -80,8 +77,7 @@ export async function fixture(overrides = {}, options = {}) {
     fetchMock: mock,
     ...options,
   });
-  const db = await mf.getD1Database("DB"),
-    legacy = await mf.getD1Database("LEGACY_DB");
+  const db = await mf.getD1Database("DB");
   // D1 exec is line-oriented; prepare executes entire trigger statements.
   try {
     const directory = new URL("../migrations/", import.meta.url);
@@ -94,9 +90,6 @@ export async function fixture(overrides = {}, options = {}) {
     await mf.dispose();
     throw error;
   }
-  await legacy.exec(
-    await readFile(new URL("../../sync/schema.sql", import.meta.url), "utf8"),
-  );
   const call = (
     path,
     { method = "GET", body, user, cookie, headers = {}, ...rest } = {},
@@ -131,7 +124,6 @@ export async function fixture(overrides = {}, options = {}) {
   return {
     mf,
     db,
-    legacy,
     mock,
     call,
     user,
@@ -141,17 +133,21 @@ export async function fixture(overrides = {}, options = {}) {
 }
 export function gemini(
   f,
-  { status = 200, finish = "STOP", text = "모의 AI 답변", delay = 0 } = {},
+  { status = 200, finish = "STOP", text = "모의 AI 답변", delay = 0, beforeReply } = {},
 ) {
+  const response = {
+    candidates: [{ finishReason: finish, content: { parts: [{ text }] } }],
+  };
   const scope = f.mock
     .get("https://generativelanguage.googleapis.com")
     .intercept({
       path: "/v1beta/models/gemini-2.5-flash:generateContent",
       method: "POST",
     })
-    .reply(status, {
-      candidates: [{ finishReason: finish, content: { parts: [{ text }] } }],
-    });
+    .reply(status, beforeReply ? async () => {
+      await beforeReply();
+      return response;
+    } : response);
   if (delay) scope.delay(delay);
   return scope;
 }

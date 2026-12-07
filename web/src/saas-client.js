@@ -1,4 +1,3 @@
-export const SAAS_ENABLED = import.meta.env?.VITE_EDITION === "saas";
 export const accountStorage = (userId = "guest") => ({
   practice: `bigbungi.saas.${userId}.practice`,
   mock: `bigbungi.saas.${userId}.mock`,

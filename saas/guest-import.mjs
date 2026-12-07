@@ -1,6 +1,6 @@
 import { body, stmt, fail, json, now, sha256 } from "./common.mjs";
 import { applyLearningPatch, pathKey, stable } from "../shared/learning-patch.mjs";
-import { validState } from "../sync/worker.js";
+import { validState } from "./record-validation.mjs";
 
 export async function importGuest(request, env, userId) {
   const { importId, revision, changes } = await body(request);

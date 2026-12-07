@@ -14,12 +14,11 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 export async function splitAssets(source, target, generated) {
   const edition = JSON.parse(await readFile(resolve(source, "edition.json")));
   if (edition.edition !== "saas")
-    throw new Error("Build web with VITE_EDITION=saas before packaging.");
+    throw new Error("Build the BigBunGi web app before packaging.");
   await rm(target, { recursive: true, force: true });
   await mkdir(target, { recursive: true });
   await mkdir(generated, { recursive: true });
   await cp(source, resolve(target, "assets"), { recursive: true });
-  await rm(resolve(target, "assets/CNAME"), { force: true });
   // Custom Domains may inject Cloudflare Web Analytics into browser responses.
   // Keep the learning app self-contained and preserve the built asset bytes.
   // https://developers.cloudflare.com/web-analytics/faq/

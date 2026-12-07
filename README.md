@@ -30,7 +30,7 @@ AI 질문 답변이나 노트 생성이 정상 완료될 때 1회를 사용합�
 - 선택 영역의 파란색 강조·테두리, 줄 번호·Python 문법 강조·자동 줄바꿈이 있는 읽기 전용 기준 풀이.
 - 문제 설명 아래의 데이터셋 표 미리보기(처음 8행), 여러 파일의 표 전환, 기준 풀이, 풀이 노트, 진행률, 모바일 화면.
 - 코드·답안·노트·진행률을 브라우저에 자동 저장합니다. Google 계정으로 로그인하면 여러 기기에서 학습을 이어갈 수 있습니다.
-- **Gemini 튜터:** 현재 문제·작성 중인 코드·실행 결과를 첨부하는 문제별 AI 대화. 개인 API 키, 모델 선택, 코드 문법 강조, 오류 안내·재시도·응답 중지.
+- **AI 튜터**는 현재 문제·작성 중인 코드·실행 결과를 참고해 답합니다. Google 계정으로 로그인하면 질문과 복습 노트 생성을 이용할 수 있습니다.
 - **학습 홈:** 왼쪽 빅분기 로고 또는 **학습 홈**에서 유형 선택과 전체 학습 AI를 엽니다. 문제별 질문 이력이 있는 문제 찾기, 전체 노트 요약, 형광펜 내용 모으기를 지원합니다.
 - **노트 형광펜:** 노트 보기에서 문장·코드를 드래그하고 **형광펜**을 누르면 강조를 저장합니다. Markdown 원문과 코드 블록은 그대로 보존하며, 강조 목록에서 개별 삭제할 수 있습니다.
 
@@ -38,7 +38,7 @@ AI 질문 답변이나 노트 생성이 정상 완료될 때 1회를 사용합�
 
 ## 실행 구조
 
-React, CodeMirror, Vite를 사용합니다. Python 3.12(Pyodide)는 브라우저의 Web Worker 안에서 실행되며, 풀이와 채점은 API 키 없이 작동합니다. `VITE_EDITION=saas`로 빌드한 화면을 Cloudflare Workers Static Assets로 제공하고, 같은 도메인의 `/api`에서 로그인·학습 기록·결제·AI 중계를 처리합니다. `saas/`에 별도 Worker·D1 스키마·결제 원장을 두며, 정적 자산 한도를 넘는 파일은 R2에서 제공합니다.
+React, CodeMirror, Vite를 사용합니다. Python 3.12(Pyodide)는 브라우저의 Web Worker 안에서 실행되며, 풀이와 채점은 API 키 없이 작동합니다. Cloudflare Workers Static Assets로 화면을 제공하고, 같은 도메인의 `/api`에서 로그인·학습 기록·결제·AI 중계를 처리합니다. `saas/`에 Worker·D1 스키마·결제 원장을 두며, 정적 자산 한도를 넘는 파일은 R2에서 제공합니다.
 
 Python 런타임과 모든 기본 패키지는 현재 사이트의 `pyodide/0.27.7/`에서 제공합니다. pandas·NumPy는 초기화 때, scipy·scikit-learn·statsmodels·matplotlib는 코드의 import에 따라 같은 도메인에서 추가 로드됩니다. 실행 환경을 받기 위해 외부 CDN이나 PyPI에 접속하지 않습니다. 첫 실행에는 사이트 접속이 필요하며 이후 브라우저 캐시를 활용합니다. multiprocessing·임의의 네이티브 패키지·서버 파일 접근은 지원하지 않습니다. 각 실행은 새로운 풀이 네임스페이스와 새로운 `data/` 작업 폴더를 사용합니다.
 
@@ -56,10 +56,11 @@ Python 3.12와 Node.js 22 이상을 사용합니다.
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/python -m bigbungi.prepare
-.venv/bin/python -m bigbungi.model_access --offline
-cd web
-npm ci
-npm run dev -- --port 5173
+npm ci --prefix web
+npm ci --prefix saas
+npm run build --prefix web
+npm run build --prefix saas
+node saas/test-server.mjs
 ```
 
 `npm run dev`와 `npm run build`는 먼저 `bigbungi/runtime_assets.py`로 실행 환경을 준비합니다. 버전·SHA-256을 고정한 Pyodide 실행 파일, 필수 패키지 21개와 라이선스 약 86MiB를 빌드 시 다운로드하고 검증한 뒤 `web/public/pyodide/0.27.7/`에 복사합니다. 캐시는 `.runtime/pyodide/`에 보관하며, 캐시와 배포 폴더 모두 해시를 검사합니다. 바이너리는 Git에 커밋하지 않습니다. 패키지 인덱스는 배포하는 패키지와 의존성만 포함하므로, 그 외 패키지는 별도 추가 배포가 필요합니다. `web/pyodide-manifest.json`에서 고정 버전·출처·해시를 관리합니다. 검증된 캐시만으로 재생성하려면 `python -m bigbungi.runtime_assets --offline`을 실행합니다. 사이트를 프로젝트 하위 경로에 배포해도 Worker 기준 상대 경로를 사용합니다. Worker URL에는 소스 해시를 붙여 이전 CDN 로더가 브라우저 캐시에 남는 것을 방지합니다.
@@ -71,25 +72,21 @@ npm run dev -- --port 5173
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v
 
 # 위 검증이 만드는 scikit-learn 지표 fixture와 JavaScript 채점 결과 비교
-cd web
-npm test
-npm run build
-npm run preview -- --port 4173 --strictPort
+npm test --prefix web
+npm test --prefix saas
 ```
 
-브라우저 통합 테스트는 개발 서버를 실행한 뒤 저장소 루트에서 실행합니다.
+브라우저 통합 테스트는 로컬 테스트 서버를 실행한 뒤 저장소 루트에서 실행합니다.
 
 ```sh
-CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_smoke.py
+APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_smoke.py
 # Ctrl/Cmd+Enter, 드래그 선택 강조, 읽기 전용 해설의 문법 강조 검증
-CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_editor.py
-# Gemini 컨텍스트·대화 분리·키 보관·오류·모바일 UI 검증 (Google 응답은 모의 데이터)
-APP_URL=http://127.0.0.1:5173/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_gemini.py
+APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_editor.py
+# 두 계정의 격리, 문제별 AI, 결제 화면 검증
+APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_saas.py
 ```
 
 실제 WebAssembly Python에서 50개 기준 풀이를 실행하고 채점하며 오류·DataFrame·그래프·중지·자동 저장·모바일 탐색을 검증합니다. `browser_smoke.py`는 다른 도메인의 HTTP 요청을 모두 차단하고, 실행 중 외부 요청이 없었는지도 검사합니다. 패키지 다운로드는 사이트 자체에서 이루어지고, 빌드와 Pyodide 런타임의 해시 검증을 유지합니다.
-
-Gemini 테스트는 Google의 HTTP 응답을 모의 처리하고 실제 Python 오류를 컨텍스트에 넣어 검증합니다. 유효한 개인 키가 없는 개발 환경에서는 실제 Gemini 답변 생성까지 검증했다고 간주하지 않습니다.
 
 ## 문제 풀이
 
@@ -105,11 +102,10 @@ Gemini 테스트는 Google의 HTTP 응답을 모의 처리하고 실제 Python �
 
 | 경로 | 역할 |
 |---|---|
-| `docs/saas-deployment.md` | 구현 차이, 로컬 검증, 스테이징 설정, 운영 출시 절차 |
+| `docs/saas-deployment.md` | 로컬 검증, 스테이징 설정, 운영 출시 절차 |
 | `saas/` | Google 로그인·계정 D1·AI 원장·토스 결제·R2 배포 |
 | `web/src/SaaSGate.jsx` | SaaS 계정 전환·이용권·광고 위치·결제 화면 |
 | `tests/browser_saas.py` | 동일 브라우저 계정 전환과 SaaS UI 검증 |
-| `docs/personal-edition.md` | 종료된 개인용 버전의 저장 구조와 기능 기록 |
 | `bigbungi/extra_content.py` | 추가 34문제의 조건·스키마·기준 풀이·힌트·해설 |
 | `bigbungi/extra_datasets.py` | 기존 데이터와 독립된 시드로 추가 합성 데이터 생성 |
 | `bigbungi/content.py` | 기존 문제와 공통 출제·제출 계약, 50문제 카탈로그 조립 |
@@ -117,8 +113,8 @@ Gemini 테스트는 Google의 HTTP 응답을 모의 처리하고 실제 Python �
 | `bigbungi/prepare.py` | 배포 자료와 정답 생성 |
 | `web/src/main.jsx` | 연습 화면·자동 저장·실행 관리 |
 | `web/src/CodeEditor.jsx` | 공용 Python 편집기·읽기 전용 코드 표시 |
-| `web/src/GeminiTutor.jsx` | 키 연결·문제별 대화·질문 UI |
-| `web/src/gemini.js` | Google REST 호출·컨텍스트 구성·오류 처리 |
+| `web/src/AITutor.jsx` | 문제별 대화·홈 AI·복습 노트 UI |
+| `web/src/ai-prompts.js` | 문제와 학습 기록을 담는 AI 요청 구성 |
 | `web/public/python-worker.js` | 실제 Python 실행·결과 수집 |
 | `web/src/grading.js` | 수치 답안·CSV 검증·AUC/F1/RMSE 채점 |
 | `tests/` · `web/tests/` | 콘텐츠·채점·실제 브라우저 검증 |

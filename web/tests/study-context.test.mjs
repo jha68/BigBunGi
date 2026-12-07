@@ -6,7 +6,7 @@ import {
   rebaseHighlights,
 } from "../src/note-highlights.js";
 import { makeStudyContext } from "../src/study-context.js";
-import { makeStudyRequest } from "../src/gemini.js";
+import { makeStudyRequest } from "../src/ai-prompts.js";
 
 const note =
   "Q. 결측치는?\nA. 중앙값으로 대체합니다.\n```python\ndf.fillna(df.median())\n```";
@@ -106,9 +106,9 @@ test("missing history stays unknown and long context reports omissions", () => {
   assert.deepEqual(context.coverage.truncated, ["t1-01"]);
   assert.equal(context.coverage.loadError, "network error");
 });
-test("home requests use separate study instructions and redact both keys without reference solutions or code drafts", () => {
+test("home requests use separate study instructions and omit reference solutions and code drafts", () => {
   const context = makeStudyContext(
-    { ...data, notes: { "t1-01": "secret-one secret-two" } },
+    { ...data, notes: { "t1-01": "저장된 학습 노트" } },
     { records: [] },
     {},
     "노트 요약",
@@ -117,12 +117,10 @@ test("home requests use separate study instructions and redact both keys without
     context,
     question: "요약해줘",
     history: [{ question: "홈 이전 질문", answer: "홈 답변" }],
-    apiKey: ["secret-one", "secret-two"],
   });
   assert.match(request.systemInstruction.parts[0].text, /전체 학습 기록/);
   assert.equal(request.contents.length, 3);
   assert.equal(request.contents[0].parts[0].text, "홈 이전 질문");
-  assert.ok(!JSON.stringify(request).includes("secret-one"));
-  assert.ok(!JSON.stringify(request).includes("secret-two"));
+  assert.match(request.contents.at(-1).parts[0].text, /저장된 학습 노트/);
   assert.ok(!JSON.stringify(request).includes("currentCode"));
 });

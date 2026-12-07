@@ -1,6 +1,6 @@
 # bigbungi.com SaaS 개발·스테이징·출시
 
-공개 운영 주소는 `https://bigbungi.com/`, API는 같은 원본의 `/api`다. 무료 베타 배포는 Workers Custom Domain을 연결한다. 문제별 AI와 홈 AI는 배포 입력으로 설정한다. 개인용 연습실 운영은 종료했다.
+공개 운영 주소는 `https://bigbungi.com/`, API는 같은 원본의 `/api`다. 무료 베타 배포는 Workers Custom Domain을 연결한다. 문제별 AI와 홈 AI는 배포 입력으로 설정한다.
 
 ## 가입·문의·탈퇴 변경 (2026-12-03)
 
@@ -12,7 +12,7 @@
 
 저장 충돌은 백업 또는 서버 기록 다시 불러오기로 해결할 수 있다. 로그아웃 전 저장이 실패하거나 5초 넘게 대기하면 백업·미저장 내용 포기 선택지를 보여준다. 서버가 로그아웃을 확인한 뒤에만 해당 계정의 브라우저 저장소를 지우고 이동한다. 백업에는 현재 학습 기록, 진행 중인 모의시험, 불러온 AI 대화가 포함되며 연결 설정의 API 키는 포함하지 않는다. 백업은 JSON 보관용이며 별도 가져오기 UI는 아직 없다.
 
-`DELETE /api/account`는 현재 계정 헤더와 이메일 입력을 확인한다. 결제 요청·구독 기록이 없는 무료 베타 계정의 사용자 정보, 학습 기록, AI 요청 응답, 사용권, 동의 기록, 이전 기록, 모든 세션을 하나의 DB batch로 삭제한다. 다른 계정, 비회원 기록, 기존 개인용 DB에는 접근하지 않는다. 결제 요청·구독이 존재하면 삭제를 중단하고 문의로 안내한다. 유료 기능 출시 전에는 거래 보존·구독 종료·환불을 포함한 별도 탈퇴 절차가 필요하다. 다른 기기의 브라우저 사본은 서버 세션 종료만으로 원격 삭제되지 않는다.
+`DELETE /api/account`는 현재 계정 헤더와 이메일 입력을 확인한다. 결제 요청·구독 기록이 없는 무료 베타 계정의 사용자 정보, 학습 기록, AI 요청 응답, 사용권, 동의 기록, 이전 기록, 모든 세션을 하나의 DB batch로 삭제한다. 탈퇴는 인증된 계정의 데이터에 적용한다. 결제 요청·구독이 존재하면 삭제를 중단하고 문의로 안내한다. 유료 기능 출시 전에는 거래 보존·구독 종료·환불을 포함한 별도 탈퇴 절차가 필요하다. 다른 기기의 브라우저 사본은 서버 세션 종료만으로 원격 삭제되지 않는다.
 
 `0002_account_lifecycle.sql`은 기존 테이블의 열을 바꾸지 않아 이전 Worker가 실행 중인 배포 단계와 호환된다. 배포 직전에 시작한 예전 OAuth 요청에는 동의 정보가 없어 새 안내 화면에서 다시 시작해야 한다. 개인정보 정책의 버전이나 내용을 변경할 때는 `POLICY_VERSION`을 갱신하고 변경 전 문서도 저장소 이력으로 보존한다.
 
@@ -59,35 +59,18 @@
 
 검증: `npm test --prefix web`, `npm test --prefix saas`, 기본 `tests/browser_saas.py`, 로컬 전용 `tests/browser_guest_ai_lifecycle.py`, `tests/browser_account_lifecycle.py`. 변경분 가져오기 검사는 항목 선택·의도적 빈 노트·동시 수정·응답 유실·A/B 계정 전환을, AI 검사는 본문 삭제·다른 탭 반영·삭제 후 새 질문을 확인한다. 단위 검사는 업로드 중 편집·원복, 재풀이 부분 병합, 생성 중 삭제·중복 차감 방지·24시간 만료도 다룬다. 탈퇴 검사는 테스트 계정을 삭제하므로 마지막에 실행한다. 실제 Google·AI 제공자 인증이나 운영 이메일 수신은 로컬 검사의 범위가 아니다.
 
-## 문서 목표와 기존 코드의 차이
-
-기준은 2026-12-01 원격 main `7737cd1`이다. README와 AGENTS에는 상품·격리·배포 목표가 있었지만 구현은 개인용이었다.
-
-| 영역 | 기존 main | 이번 구현 |
-| --- | --- | --- |
-| 배포 | GitHub Pages + 별도 개인 동기화 API | `VITE_EDITION=saas` 빌드, Workers Static Assets + 같은 원본 `/api` |
-| 계정 | 개인 비밀번호와 단일 `owner` | Google OIDC, 서버 세션, 계정 ID를 확인하는 API, 계정별 D1·브라우저 저장소 |
-| AI | 브라우저 개인 Gemini 키, 직접 호출 | Worker 서비스 키, 요청 예약·완료 원장, 성공만 1회 차감 |
-| 상품 | 문서에 정책만 존재 | 주문·결제 승인·월 갱신·해지·전액 환불, 이용권 화면 |
-| 런타임 | 전체 Pyodide를 Pages에 업로드 | 25MiB 초과 파일만 R2로 분리, 기존 경로·SHA-256 유지 |
-| 개인 기록 | 공용 owner 레코드 | 백업 지문·검증된 Google sub·별도 원본 바인딩이 필요한 일회 이전 |
-
-구현 순서는 계정/기록 → AI 원장 → 결제 → 화면/자산 → 통합 검증이다. 학습 콘텐츠·브라우저 Python·채점기는 그대로 사용한다. 비회원도 50문제, 모의시험 11회차, 실행·채점·수동 노트를 무료로 쓴다.
-
 ## 실행과 검증
 
 저장소 루트에서 Python 3.12, Node 22 이상을 사용한다.
 
 ```sh
 .venv/bin/python -m bigbungi.prepare
-.venv/bin/python -m bigbungi.model_access --offline
 npm ci --prefix web
 npm ci --prefix saas
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python -m unittest discover -s tests -p 'test_*.py'
 npm test --prefix web
-npm test --prefix sync
 npm test --prefix saas
-VITE_EDITION=saas npm run build --prefix web
+npm run build --prefix web
 npm run build --prefix saas
 node saas/test-server.mjs
 ```
@@ -104,15 +87,13 @@ AI·결제가 없는 기본 배포를 로컬에서 확인하려면 서버를 `SA
 
 `test-server.mjs`는 **127.0.0.1에만** 열리는 테스트 서버다. 실제 Worker 코드와 D1/R2 에뮬레이터를 사용하고 Google/Gemini/토스 응답만 모의 처리한다. 테스트 로그인 경로는 Worker에 포함되지 않는다. OAuth 단위 테스트는 서명한 RSA ID 토큰·PKCE·nonce·단일 사용 state를 검증한다. 이는 Google 실제 로그인이나 토스 테스트 결제를 실행했다는 뜻이 아니다.
 
-`web`을 `VITE_EDITION` 없이 빌드하면 기존 개인용 버전이다. SaaS 테스트·개인용 테스트는 서로 다른 D1 스키마를 사용한다.
-
 ## 계정과 저장
 
 - 로그인 시작 `/api/auth/google`, 콜백 `/api/auth/google/callback`.
 - Google 서명, issuer, audience, azp, nonce, 만료, 검증된 이메일을 확인한다. 사용자 식별자는 이메일 대신 변경되지 않는 Google `sub`다.
 - `__Host-bigbungi-saas` 쿠키는 Secure/HttpOnly/SameSite=Lax이며 토큰 해시만 D1에 보관한다. 로그아웃은 서버 세션을 삭제한다.
 - `/api/session` 이외 계정 API는 쿠키와 `X-BigBunGi-Account`가 모두 일치해야 한다. A 탭이 B 세션으로 바뀐 뒤 요청하면 409로 거부한다. 변경 요청은 정확한 Origin도 검사한다.
-- 첫 화면은 세션 확인이 끝날 때까지 계정 데이터를 렌더링하지 않는다. `bigbungi.saas.<account>.practice`, `.mock` 키를 사용하고 비회원은 별도의 `guest` 키를 쓴다. 로그아웃 때 해당 계정의 로컬 캐시를 지우며 다른 탭에도 계정 변경을 알린다. 개인용 키·비회원 기록을 새 계정에 자동 병합하지 않는다.
+- 첫 화면은 세션 확인이 끝날 때까지 계정 데이터를 렌더링하지 않는다. `bigbungi.saas.<account>.practice`, `.mock` 키를 사용하고 비회원은 별도의 `guest` 키를 쓴다. 로그아웃 때 해당 계정의 로컬 캐시를 지우며 다른 탭에도 계정 변경을 알린다. 비회원 기록은 로그인 후 사용자가 선택한 변경분을 가져올 수 있다.
 - 세션 또는 서버 기록 조회에 실패하거나 확인이 4초 넘게 걸리면 **비회원으로 계속하기**를 제공한다. 이 모드의 코드·답안·노트는 브라우저의 비회원 기록에 저장된다. **다시 연결**이 성공하면 확인된 계정 기록을 불러오고, 가져올 비회원 변경은 기존 가져오기 화면에서 사용자가 선택한다.
 - 코드·답안·노트·진행률은 `records(user_id, kind)`에 저장한다. AI 대화도 같은 계정으로 분리한다. 수정은 revision 비교로 충돌을 감지한다. 충돌 시 자동 덮어쓰지 않고 백업/새로고침을 안내한다.
 - 시험 진행 중 자료는 해당 계정의 브라우저에, 제출 결과는 D1에 저장한다. 다른 기기 간 시험 실시간 공동 편집은 지원하지 않는다.
@@ -145,7 +126,7 @@ AI 요청은 서버가 예약할 사용권을 원자적으로 선택한다. 처�
 
 ## Cloudflare 스테이징 준비
 
-GitHub `saas-staging` environment에 별도 자원을 등록한다. 기존 `bigbungi-sync` D1과 개인용 secret을 재사용하지 않는다.
+GitHub `saas-staging` environment는 스테이징 Worker, D1, R2에 연결한다.
 
 ### 먼저 진행: Google 로그인과 무료 학습
 
@@ -191,14 +172,6 @@ GitHub `saas-staging` environment에 별도 자원을 등록한다. 기존 `bigb
 
 Worker 업로드 성공 직후에도 공개 주소가 준비되는 동안 HTTP 오류가 날 수 있다. HTTPS 검증은 실패하면 5초 간격으로 최대 12회 전체 검사를 다시 수행하며, 요청별 제한 시간은 일반 URL 15초/R2 30초다. 최종 실패에는 대상 URL·HTTP 상태·가능한 경우 CF-Ray를 기록한다. 리디렉션은 성공으로 간주하지 않으며, 매번 SaaS 버전·기능 설정·50문제·11회차·R2 크기/해시가 모두 맞아야 통과한다. 버전별 Preview URL은 `preview_urls=false`로 끄고 등록된 스테이징 주소만 사용한다.
 
-## 개인용 owner 기록 이전
-
-1. 개인 D1 `bigbungi-sync`를 `wrangler d1 export bigbungi-sync --remote --output <안전한-백업.sql>`로 백업한다. 파일과 SHA-256, 기존 Worker의 `HISTORY_KEY`, `PASSWORD_HASH` 등 복구 비밀값을 저장소 밖에 안전하게 보관한다.
-2. 원소유자가 Google 로그인한 계정의 `google_sub`를 운영자가 독립적으로 확인한다. 첫 가입자나 같은 이메일이라고 자동 인정하지 않는다.
-3. 이전 작업에만 SaaS Worker에 원본 D1의 `LEGACY_DB` 바인딩과 `LEGACY_OWNER_GOOGLE_SUB`, `LEGACY_BACKUP_SHA256`, `LEGACY_HISTORY_KEY` secrets를 추가한다. 기본 배포에는 원본 바인딩이 없다.
-4. 해당 계정으로 `/api/migration/owner`에 Origin/계정 헤더를 포함해 POST한다. 빈 대상 계정에만 원자적으로 복사하며 기존 SaaS 기록이 있거나 이미 이전한 경우 거부한다. 개인 Gemini API 키/설정은 가져오지 않는다. 대화 복호화 실패 시 전체 이전을 중단한다.
-5. 코드·노트·대화를 확인하고 임시 `LEGACY_DB`/secrets 바인딩을 제거한다. 원본 D1과 백업은 보존한다.
-
 ## 외부 스테이징 인수 검증
 
 로컬 자동화 통과와 별도로 아래 실제 작업을 완료해야 한다.
@@ -217,7 +190,7 @@ AI·결제가 없는 첫 단계에서는 Google 가입/격리, 무료 학습, �
 GitHub Actions의 **Deploy BigBunGi free beta** (`saas-production.yml`)를 `main`에서 수동 실행한다. `credentials_environment`는 배포용 Cloudflare/Google secrets를 읽을 GitHub environment다. 첫 배포는 이미 설정한 `saas-staging`을 사용할 수 있으며, 나중에 같은 이름의 secrets 네 개를 `saas-production`에 등록하고 선택할 수 있다. 선택한 secret 저장소와 관계없이 실제 배포 대상은 다음 운영 전용 자원으로 고정된다.
 
 - Worker: `bigbungi-saas-production`, Custom Domain: `bigbungi.com`.
-- D1: `bigbungi-saas-production`, R2: `bigbungi-saas-production-runtime`. 없으면 생성하고 이후 배포는 같은 자원을 재사용한다. 스테이징과 개인용 DB는 복사하거나 변경하지 않는다.
+- D1: `bigbungi-saas-production`, R2: `bigbungi-saas-production-runtime`. 없으면 생성하고 이후 배포는 같은 자원을 재사용한다. 스테이징은 별도 D1과 R2를 사용한다.
 - `APP_ORIGIN=https://bigbungi.com`, `PAYMENTS_ENABLED=false`, `PAYMENTS_MODE=disabled`, `LIVE_PAYMENTS_ENABLED=false`. 문제별 AI와 홈 AI는 각각 배포 입력으로 제어한다.
 - `workers_dev=false`, `preview_urls=false`. 운영 도메인만 사용하고 기존 스테이징 Worker는 계속 유지한다.
 
@@ -241,7 +214,7 @@ Google 로그인 시작은 Cloudflare 위치별로 IP당 10초에 30회를 허�
 
 이 workflow는 콘텐츠/서버 테스트, SaaS 빌드, 운영 자원 준비, 마이그레이션, R2 해시 검증과 업로드, secrets 등록, Custom Domain 배포를 순서대로 수행한다. 최초 DNS/인증서 준비를 고려해 운영 HTTPS 검증은 5초 간격 최대 36회 재시도한다. 검증 실패를 무시하지 않으며, 인증서 발급이 더 오래 걸리면 Cloudflare 상태를 확인한 뒤 같은 workflow를 재실행한다. 기존 자원과 계정 자료는 재사용한다.
 
-SaaS 정적 자산에는 `Cache-Control: public, max-age=0, must-revalidate, no-transform`을 적용한다. Custom Domain의 Cloudflare Web Analytics가 외부 beacon 스크립트를 자동 삽입하는 것을 막고, 기존 브라우저 학습의 외부 HTTP 요청 0개 조건을 유지한다. 개인용 빌드와 Worker가 직접 제공하는 R2 파일의 immutable 캐시는 변경하지 않는다. [Cloudflare 자동 삽입과 no-transform 안내](https://developers.cloudflare.com/web-analytics/faq/)
+SaaS 정적 자산에는 `Cache-Control: public, max-age=0, must-revalidate, no-transform`을 적용한다. Custom Domain의 Cloudflare Web Analytics가 외부 beacon 스크립트를 자동 삽입하는 것을 막고, 기존 브라우저 학습의 외부 HTTP 요청 0개 조건을 유지한다. Worker가 직접 제공하는 R2 파일은 immutable 캐시를 사용한다. [Cloudflare 자동 삽입과 no-transform 안내](https://developers.cloudflare.com/web-analytics/faq/)
 
 Worker를 먼저 실행하는 경로는 API와 빌드에서 생성한 R2 매니페스트의 개별 파일 경로다. 기본 Pyodide 실행 환경과 NumPy·pandas는 정적 자산에서 제공되므로 Worker 요청 한도가 차도 내려받을 수 있다. R2에 들어가는 대형 패키지는 Worker 한도의 영향을 받는다. [Cloudflare 정적 자산과 요청 한도](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/#billing)
 
@@ -263,29 +236,6 @@ Worker를 먼저 실행하는 경로는 API와 빌드에서 생성한 R2 매니�
 
 참고: [Cloudflare Static Assets](https://developers.cloudflare.com/workers/static-assets/binding/) · [Workers 자산 한도](https://developers.cloudflare.com/workers/platform/limits/) · [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) · [토스 자동결제](https://docs.tosspayments.com/guides/v2/billing) · [토스 API](https://docs.tosspayments.com/reference)
 
-## 이번 로컬 검증 기록 (2026-12-01)
-
-| 실행 항목 | 결과 |
-| --- | --- |
-| Python `unittest` | 12개 통과: 콘텐츠·기준 풀이·런타임 자산 검증 |
-| `web` Node 테스트 | 70개 통과: 기존 채점/AI/저장 + 계정 요청·응답 유실 복구 |
-| `sync` Node 테스트 | 18개 통과: 기존 개인용 비밀번호·암호화 저장·배포 제한 |
-| `saas` Worker/D1/R2 테스트 | 27개 통과: Google 서명·state, 계정 격리, AI 차감·실패·취소·경합, 상품/갱신/환불/웹훅/응답 유실, owner 이전, 자산 분리 |
-| 실제 Chromium `browser_smoke.py` | 50개 기준 풀이 전부 실제 WASM 실행·채점 통과. 오류/중지/자동 저장/수동 노트/모바일, 외부 HTTP 요청 0개 |
-| 실제 Chromium `browser_saas.py` | 같은 브라우저와 다른 탭의 A→로그아웃→B 격리, 무료 11회차 목록, 시간제한 시험·결과·편집기 광고 규칙, AI 질문/노트, 결제 완료 화면·잔여분·해지 흐름 통과 (제공자 응답은 모의) |
-| 개인용 `browser_gemini.py`, `browser_editor.py` | 키 연결·오류·노트·취소·재풀이 보존 및 Ctrl/Cmd+Enter·IME·해설 검증 통과 |
-| SaaS/개인용 Vite 빌드, Wrangler `--dry-run` | 통과. Static Assets 475개, 초과 `statsmodels` 31,032,057바이트를 기존 경로의 R2로 분리 |
-
-외부 비밀값이 없는 상태에서 실제 배포기는 `Missing CLOUDFLARE_ACCOUNT_ID`로 배포 전 중단됨을 확인했다. 사용자 요청에 따라 외부 설정은 추후 진행한다. 실제 Google 로그인, 실제 Gemini 생성, **토스 테스트 환경**의 카드 인증·승인·갱신·환불·웹훅, Cloudflare 원격 D1/R2/스테이징 HTTPS, 실제 개인 owner 이전은 아직 검증하지 않았다. 운영 결제와 `bigbungi.com` 연결은 실행하지 않았다. 위 외부 스테이징 인수 검증을 완료하기 전 출시 완료로 간주하지 않는다.
-
-## AI·결제 없는 기본 배포 검증 (2026-12-02)
-
-- SaaS Node 테스트 31개, web Node 테스트 70개 통과. 키가 없거나 예전 키가 남아 있어도 기능이 꺼져 있으면 AI 요청/주문 생성/승인/웹훅/자동 갱신이 제공자를 호출하지 않고 가입 횟수를 보존함을 확인했다. AI와 결제를 각각 켜는 설정도 검증했다.
-- `SAAS_TEST_BASIC=true` 브라우저 검사 통과: 무료 모의시험, 광고 위치, AI/구매 비활성화 안내, 수동 노트, 저장된 대화 읽기, 같은 브라우저 및 다른 탭의 A→B 격리, 가입 10회 보존, 모바일. AI·토스 모의 응답 없이 실행했고 외부 브라우저 HTTP 요청은 0개다. Google 로그인은 로컬 테스트 세션으로 대체했다.
-- 같은 기본 서버에서 `browser_smoke.py` 통과: 실제 WASM으로 50개 기준 풀이·채점, 노트 저장, 실행 중지/복구, 모바일, 외부 HTTP 요청 0개. 대형 statsmodels 파일은 로컬 R2 에뮬레이터에서 제공했다.
-- 기능을 켠 기존 `browser_saas.py`와 개인용 `browser_gemini.py` 회귀 검사 통과. 이 검사의 AI·토스 응답은 모의 데이터다.
-- SaaS/개인용 Vite 빌드, R2 분리 빌드, Wrangler 배포 dry-run 통과. 원격 Cloudflare와 실제 Google 로그인 검증은 외부 설정 후 진행한다.
-
 ## 첫 원격 스테이징 검증 (2026-12-02)
 
 실제 주소: `https://bigbungi-saas-staging.sukkiha14.workers.dev`.
@@ -294,4 +244,4 @@ Worker를 먼저 실행하는 경로는 API와 빌드에서 생성한 R2 매니�
 - 원격 검증기로 SaaS 모드, AI·결제 비활성화, 50문제·11회차, 실제 R2에서 제공한 statsmodels 파일 크기와 SHA-256을 확인했다.
 - 같은 원격 주소에서 `browser_smoke.py` 통과: 50개 기준 풀이를 실제 브라우저 Python에서 실행·채점, 수동 노트, 실행 중지/복구, 모바일 검증. 브라우저의 다른 도메인 HTTP 요청은 0개였다.
 - 재시도·HTTP 상태/연결 오류·리디렉션 거부·잘못된 기능 설정/콘텐츠/해시 검증을 추가한 SaaS 테스트 36개 통과. 검증 실패를 무시하지 않는다.
-- 실제 Google 사용자 가입·두 계정 간 격리의 원격 검증은 아직 별도로 필요하다. AI·토스·개인 owner 이전·운영 도메인 연결은 실행하지 않았다.
+- 실제 Google 사용자 가입·두 계정 간 격리의 원격 검증은 아직 별도로 필요하다. 이 기록은 스테이징 검증을 다룬다.

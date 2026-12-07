@@ -118,7 +118,6 @@
 }
 .theme-toggle > button:hover { background: var(--theme-hover); }
 .theme-toggle > button[aria-pressed="true"] { background: var(--accent-surface); color: var(--accent); }
-.sync-screen > .theme-toggle { position: absolute; inset: 16px 16px auto auto; }
 @media (pointer: coarse) {
   .theme-toggle > button { width: 44px; height: 44px; }
 }

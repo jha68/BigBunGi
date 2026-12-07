@@ -7,7 +7,7 @@ import {
   makeRequest,
   makeNoteRequest,
   makeStudyRequest,
-} from "../web/src/gemini.js";
+} from "../web/src/ai-prompts.js";
 
 export async function entitlements(env, userId) {
   const at = now();

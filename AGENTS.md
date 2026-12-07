@@ -2,9 +2,9 @@
 
 ## SaaS development
 
-- The production origin is `https://bigbungi.com`. Serve its API on the same origin under `/api`. Follow the product terms in [README.md](README.md) and the [domain and release guide](docs/saas-deployment.md).
+- BigBunGi has one account-based app. Its production origin is `https://bigbungi.com`, and its API uses the same origin under `/api`. Development, staging, and production use the standard `npm run build --prefix web` build. Follow the [product terms](README.md) and [release guide](docs/saas-deployment.md).
 - Keep Python execution and grading in the browser. Serve the Vite build with Workers Static Assets. Use R2 for assets exceeding 25 MiB, preserving the runtime manifest, hashes and public paths.
-- Scope sessions, browser storage, learning records, conversations and entitlements to the authenticated account. Migrate the existing `owner` records only to the verified owner's account. Keep the original D1 backup and its encryption keys recoverable.
+- Scope sessions, browser storage, learning records, conversations and entitlements to the authenticated account. Preserve the production database and encryption keys across releases.
 - Verify signup grants, successful AI usage, payment confirmations and renewals are applied once across retries and concurrent requests. Keep SaaS provider credentials in Worker secrets. Exercise payments with the Toss test environment during development.
 
 ## Deployment workflow

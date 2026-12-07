@@ -37,9 +37,9 @@ test("free beta checks approval, origin, provider flags and credentials before t
   }
 });
 
-test("releases reuse production resources without choosing staging or personal databases", async () => {
+test("releases reuse production resources without choosing unrelated databases", async () => {
   const api = fakeApi(({ path }) => path === "/d1/database"
-    ? [{ name: "bigbungi-saas-staging", uuid: "wrong" }, { name, uuid: id }, { name: "bigbungi-sync", uuid: "wrong" }]
+    ? [{ name: "bigbungi-saas-staging", uuid: "wrong" }, { name, uuid: id }, { name: "unrelated-app", uuid: "wrong" }]
     : { name: name + "-runtime" });
   assert.equal(await prepareProduction(vars, api), id);
   assert.equal(api.calls.length, 2);

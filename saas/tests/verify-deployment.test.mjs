@@ -88,7 +88,7 @@ test("HTTP 200 alone cannot accept wrong settings, edition, catalog, mock exams 
   for (const [path, response, expected] of [
     ["/api/health", () => Response.json({ ...health, features: { ai: true, payments: false } }), /feature settings/],
     ["/api/health", () => new Response("<html>unavailable</html>"), /invalid JSON/],
-    ["/edition.json", () => Response.json({ edition: "personal" }), /SaaS edition/],
+    ["/edition.json", () => Response.json({ edition: "unexpected" }), /SaaS edition/],
     ["/content/catalog.json", () => Response.json(Array(49).fill({})), /50 problems/],
     ["/content/mock-exams/index.json", () => Response.json(Array(10).fill({})), /11 mock exams/],
     [route, () => new Response("modified Python wheel"), /SHA-256 mismatch/],

@@ -1,6 +1,6 @@
 // Per-problem snapshots with optimistic revisions. Only unsaved turn edits are
 // merged on explicit retry, so a stale tab never resurrects a cleared transcript.
-export function createConversationStore(api, notify, delay = 2000, options = {}) {
+export function createConversationStore(api, notify, delay = 2000, onClear) {
   const records = new Map();
   let stopped = false;
   const entry = (pid) => {
@@ -85,10 +85,10 @@ export function createConversationStore(api, notify, delay = 2000, options = {})
     emit(pid, e, "saving");
     e.running = (async () => {
       try {
-        let result = await api(path(pid), options.saas && clearing ? "DELETE" : "PUT", {
+        let result = await api(path(pid), clearing ? "DELETE" : "PUT", {
           revision: e.revision,
           turns: target,
-          ...(options.saas ? { epoch: clearing?.epoch ?? e.epoch } : {}),
+          epoch: clearing?.epoch ?? e.epoch,
         });
         if (stopped) return false;
         if (result.alreadyCleared) {
@@ -101,7 +101,7 @@ export function createConversationStore(api, notify, delay = 2000, options = {})
         for (const [id, value] of edits)
           if (e.dirty.get(id) === value) e.dirty.delete(id);
         if (e.clearing === clearing) e.clearing = null;
-        if (options.saas && clearing) options.onClear?.(pid, e.epoch);
+        if (clearing) onClear?.(pid, e.epoch);
         emit(pid, e, dirty(e) ? "saving" : "saved");
         return true;
       } catch (error) {
@@ -157,11 +157,12 @@ export function createConversationStore(api, notify, delay = 2000, options = {})
     try {
       const remote = await api(path(pid));
       if (stopped) return false;
-      if (options.saas && remote.epoch !== e.epoch) {
+      const epoch = remote.epoch ?? 0;
+      if (epoch !== e.epoch) {
         // A clear invalidates every pre-clear draft, even an in-flight retry.
         e.turns = restored(remote.turns);
         e.revision = remote.revision;
-        e.epoch = remote.epoch;
+        e.epoch = epoch;
         e.dirty.clear(); e.clearing = null;
         emit(pid, e, "saved");
         return true;
@@ -208,7 +209,7 @@ export function createConversationStore(api, notify, delay = 2000, options = {})
       return true;
     },
     ready: (pid) =>
-      entry(pid).loaded && !(options.saas && entry(pid).clearing) && !["error", "conflict"].includes(entry(pid).state),
+      entry(pid).loaded && !entry(pid).clearing && !["error", "conflict"].includes(entry(pid).state),
     epoch: pid => entry(pid).epoch,
     hasUnsaved: () => !!api && [...records.values()].some(dirty),
     start: () => {

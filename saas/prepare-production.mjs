@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { deploymentConfig, deploymentSecrets } from "./deploy.mjs";
 
 // Provision only the free beta's dedicated resources. Never copy staging or
-// personal records, and never retrieve or print stored Worker secrets.
+// records from other environments, and never retrieve or print stored Worker secrets.
 export async function prepareProduction(vars, { fetcher = fetch } = {}) {
   const { vars: config } = deploymentConfig("production", {
     ...vars,

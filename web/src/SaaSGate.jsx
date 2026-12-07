@@ -13,7 +13,7 @@ import {
   readStored,
   createServerAI,
 } from "./saas-client.js";
-import { normalizeState, sameState, rebaseLearningState } from "./sync.js";
+import { normalizeState, sameState, rebaseLearningState } from "./learning-state.js";
 import { ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import "./saas.css";
 import { guestJournal, guestSnapshot, guestCandidates, guestReviewKey, GUEST_REVIEW_STORAGE } from "./guest-journal.js";
@@ -408,9 +408,7 @@ export default function SaaSGate({ children }) {
       </main>
     );
   const controls = {
-    saas: true,
     user: identity.user,
-    settingsApi: identity.user ? identity.api : null,
     registerBeforeLogout,
     status,
     error,
@@ -458,7 +456,7 @@ function AccountDialog({ kind, user, busy, error, unsaved, onClose, onBackup, on
     {kind === "account" ? <>
       <p>현재 계정: <strong>{user.email}</strong></p>
       <p>탈퇴하면 코드·답안·노트·학습 결과·AI 대화와 응답·가입 사용권이 삭제되고, 모든 기기의 로그인이 종료됩니다. 이 작업은 되돌릴 수 없습니다.</p>
-      <p>비회원 기록과 별도 개인용 사이트의 기록은 유지됩니다. 결제 요청·구독 기록이 있다면 <ServiceLink href="/support">문의하기</ServiceLink>를 통해 처리합니다.</p>
+      <p>비회원 기록은 유지됩니다. 결제 요청·구독 기록이 있다면 <ServiceLink href="/support">문의하기</ServiceLink>를 통해 처리합니다.</p>
       <p><ServiceLink href="/privacy">삭제 범위와 복구용 사본 보관 안내</ServiceLink></p>
       <p>백업 범위: 현재 학습 기록·진행 중인 모의시험·이 화면에서 불러온 AI 대화.</p>
       <button disabled={busy} onClick={onBackup}>현재 기록 백업</button>
