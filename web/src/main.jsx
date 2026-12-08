@@ -38,7 +38,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import Brand from "./Brand.jsx";
+import Brand, { BrandName } from "./Brand.jsx";
 import Dialog from "./Dialog.jsx";
 import TabList from "./TabList.jsx";
 import CodeEditor from "./CodeEditor.jsx";
@@ -1516,7 +1516,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
         )}
         <AdSlot eligible={selected === "home" && homeMode === "overview" && !mockExam.saved.active} />
         <footer className="site-footer">
-          <span>빅분기<span className="brand-dot">.</span></span>
+          <BrandName />
           <ServiceLinks />
         </footer>
       </main>

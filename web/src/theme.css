@@ -126,30 +126,33 @@
   display: inline-flex;
   width: fit-content;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   color: var(--text-highlighted);
   font-size: 24px;
-  font-weight: 650;
-  letter-spacing: -.055em;
   line-height: 1;
   text-decoration: none;
 }
-.brand-dot { color: var(--accent); }
 .brand-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 34px;
   height: 34px;
-  border-radius: var(--button-radius);
-  background: var(--action-bg);
-  color: var(--action-ink);
-  font: italic 400 29px/1 var(--font-serif);
+  fill: var(--accent);
+}
+.brand-name {
+  display: block;
+  width: auto;
+  height: .88em;
+  fill: currentColor;
+}
+.brand-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 .brand small {
-  display: block;
-  margin-top: 4px;
-  font: 500 11px/1.2 var(--font-mono);
-  letter-spacing: .035em;
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: .08em;
   color: var(--text-muted);
 }
 .study-progress-bar {

@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
 import { AITutor } from "./AITutor.jsx";
-import { BrandMark } from "./Brand.jsx";
+import { BrandLogo } from "./Brand.jsx";
 import { HOME_PROBLEM } from "./study-context.js";
 import "./home.css";
 
@@ -23,8 +23,7 @@ export default function HomeScreen({ studyData, resumeId, mode, onModeChange, on
       ) : (
         <div className="home-intro">
           <h1 className="home-wordmark">
-            <BrandMark />
-            <span>빅분기<span className="brand-dot" aria-hidden="true">.</span></span>
+            <BrandLogo />
           </h1>
           <p className="home-subtitle">빅데이터분석기사 실기 연습실</p>
           <div className="home-actions">

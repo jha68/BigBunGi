@@ -25,22 +25,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: .17em;
+  gap: .15em;
   margin: 0;
   font-size: clamp(44px, 14cqi, 96px);
-  font-weight: 800;
-  letter-spacing: -.075em;
+  color: var(--text-highlighted);
   line-height: 1.12;
-  white-space: nowrap;
 }
-.home-wordmark > span { margin: 0; color: var(--text-highlighted); }
 .home-wordmark .brand-mark {
-  width: .99em;
-  height: .99em;
-  border-radius: .23em;
-  font-size: .98em;
-  letter-spacing: normal;
-  color: var(--action-ink);
+  width: 1.08em;
+  height: 1.08em;
 }
 .home-subtitle {
   margin: clamp(12px, 1.5cqi, 18px) 0 0;
