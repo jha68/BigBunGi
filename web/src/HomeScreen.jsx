@@ -1,29 +1,8 @@
-import { ArrowLeft, ArrowRight, Sparkles, SquareTerminal } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight } from "lucide-react";
 import { AITutor } from "./AITutor.jsx";
 import { BrandLogo } from "./Brand.jsx";
-import workstation from "./assets/home-workstation.webp";
 import { HOME_PROBLEM } from "./study-context.js";
 import "./home.css";
-
-function HomeAction({ id, icon: Icon, title, description, onClick, disabled }) {
-  return (
-    <button
-      type="button"
-      className={`home-action ${id}`}
-      aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-description`}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <span className="home-action-icon"><Icon size={23} aria-hidden="true" /></span>
-      <span className="home-action-copy">
-        <strong id={`${id}-title`}>{title}</strong>
-        <span id={`${id}-description`}>{description}</span>
-      </span>
-      <ArrowRight className="home-action-arrow" size={19} aria-hidden="true" />
-    </button>
-  );
-}
 
 export default function HomeScreen({ studyData, resumeId, mode, onModeChange, onStart }) {
   const resumeProblem = studyData.catalog.find(problem => problem.id === resumeId);
@@ -44,34 +23,39 @@ export default function HomeScreen({ studyData, resumeId, mode, onModeChange, on
         </>
       ) : (
         <div className="home-overview">
-          <header className="home-hero">
-            <img className="home-art" src={workstation} width="1536" height="1024" alt="" fetchPriority="high" />
-            <div className="home-intro">
-              <p className="home-subject">
-                <span className="home-wordmark"><BrandLogo /></span>
-                빅데이터분석기사
-              </p>
-              <h1><em lang="en">Python</em> 실기 연습실<span aria-hidden="true">.</span></h1>
-              <p className="home-summary">브라우저에서 코드를 실행하고<br />답안을 바로 채점해 보세요.</p>
-            </div>
+          <header className="home-intro">
+            <h1 className="home-wordmark"><BrandLogo /></h1>
+            <p>빅데이터분석기사 실기 연습실</p>
           </header>
-          <div className="home-actions">
-            <HomeAction
-              id="home-start"
-              icon={SquareTerminal}
-              title={resumeProblem ? "문제 이어 풀기" : "첫 문제 풀기"}
-              description={target ? `작업형 ${target.type}유형 · ${target.title}` : "연습할 문제가 없습니다."}
+          <div className="home-practice">
+            <div id="home-practice-context">
+              {target && <p className="home-problem-meta">작업형 {target.type}유형 · {target.number}번</p>}
+              <h2>{target?.title || "연습할 문제가 없습니다."}</h2>
+            </div>
+            <button
+              className="home-start"
+              type="button"
+              aria-describedby="home-practice-context"
               disabled={!target}
               onClick={() => onStart(target.id)}
-            />
-            <HomeAction
-              id="home-ai-card"
-              icon={Sparkles}
-              title="AI 질문하기"
-              description="복습할 문제를 찾고, 내 노트의 핵심을 정리해요."
-              onClick={() => onModeChange("ai")}
-            />
+            >
+              {resumeProblem ? "문제 이어 풀기" : "첫 문제 풀기"}
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
           </div>
+          <button
+            className="home-ai-link"
+            type="button"
+            aria-labelledby="home-ai-label"
+            aria-describedby="home-ai-description"
+            onClick={() => onModeChange("ai")}
+          >
+            <span className="home-ai-copy">
+              <strong id="home-ai-label">AI 질문하기</strong>
+              <span id="home-ai-description">풀이 기록과 노트로 복습</span>
+            </span>
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
         </div>
       )}
     </section>
