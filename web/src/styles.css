@@ -453,6 +453,10 @@ h1 {
   font-weight: 750;
   line-height: 1.4;
 }
+h1 > span {
+  color: var(--accent);
+  margin-left: 3px;
+}
 .workspace {
   margin: 24px 32px 0;
   display: grid;
