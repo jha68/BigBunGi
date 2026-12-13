@@ -1,9 +1,11 @@
-import { Miniflare, createFetchMock } from "miniflare";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { fetch as mockFetch, MockAgent } from "undici";
 import { build } from "esbuild";
 import { readFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { GOOGLE_LOGIN_RATE } from "../login-rate-limit.mjs";
 import { HOME_AI_RATE } from "../home-ai.mjs";
+import { AI_GENERATION_RATE } from "../ai-policy.mjs";
 export const origin = "https://staging.bigbungi.example";
 export const hash = (text) => createHash("sha256").update(text).digest("hex");
 export const timestamp = () => Math.floor(Date.now() / 1000);
@@ -34,7 +36,7 @@ export async function fixture(overrides = {}, options = {}) {
     format: "esm",
     platform: "browser",
   });
-  const mock = createFetchMock();
+  const mock = new MockAgent();
   mock.disableNetConnect();
   const bindings = {
     APP_ORIGIN: origin,
@@ -52,7 +54,7 @@ export async function fixture(overrides = {}, options = {}) {
     BILLING_ENCRYPTION_KEY: "a".repeat(64),
     ...overrides,
   };
-  const mf = new Miniflare({
+  const mf = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     script: bundle.outputFiles[0].text,
     compatibilityDate: "2026-07-01",
@@ -61,11 +63,23 @@ export async function fixture(overrides = {}, options = {}) {
     ratelimits: {
       GOOGLE_LOGIN_LIMITER: { namespace_id: "1652078101", simple: GOOGLE_LOGIN_RATE },
       HOME_AI_LIMITER: { namespace_id: "1652078103", simple: HOME_AI_RATE },
+      AI_GENERATION_LIMITER: { namespace_id: "1652078105", simple: AI_GENERATION_RATE },
     },
     bindings,
-    fetchMock: mock,
+    // Miniflare 5 routes outbound requests through an explicit service.
+    // No request may fall through to a live provider during tests.
+    outboundService: async request => {
+      const response = await mockFetch(request.url, {
+        method: request.method,
+        headers: Object.fromEntries(request.headers),
+        body: request.body ? await request.text() : undefined,
+        dispatcher: mock,
+        redirect: "error",
+      });
+      return new Response(response.body, response);
+    },
     ...options,
-  });
+  }));
   const db = await mf.getD1Database("DB");
   // D1 exec is line-oriented; prepare executes entire trigger statements.
   try {
@@ -117,7 +131,7 @@ export async function fixture(overrides = {}, options = {}) {
     call,
     user,
     bindings,
-    close: () => mf.dispose(),
+    close: async () => { await mf.dispose(); await mock.close(); },
   };
 }
 export function gemini(
@@ -144,7 +158,7 @@ export const aiBody = (requestId = randomUUID()) => ({
   requestId,
   conversationId: "t1-01", epoch: 0,
   question: "결측치를 처리하려면?",
-  context: { problem: { id: "t1-01" }, code: "print(1)" },
+  context: { problem: { id: "t1-01" }, currentCode: "print(1)" },
   history: [],
   task: "chat",
 });

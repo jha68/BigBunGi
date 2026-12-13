@@ -5,9 +5,15 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fixture, gemini, tossProvider } from "./tests/helpers.mjs";
 import { startLocalRunner } from "./runner/local.mjs";
+import { appHeaders } from "./app-headers.mjs";
 const port = Number(process.env.SAAS_TEST_PORT || 3000),
   origin = "http://127.0.0.1:" + port;
 const root = fileURLToPath(new URL("./dist/assets/", import.meta.url));
+const staticHeaders = appHeaders(
+  await readFile(resolve(root, "index.html"), "utf8"),
+  JSON.parse(await readFile(resolve(root, "python-runner.json"))).origin,
+  process.env.SAAS_TEST_BASIC !== "true",
+);
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",
@@ -43,7 +49,7 @@ const f = await fixture(
         }
         return new Response(request.method === "HEAD" ? null : bytes, {
           headers: {
-            "Content-Security-Policy": "worker-src 'none'",
+            ...staticHeaders,
             "content-type":
               types[name.slice(name.lastIndexOf("."))] ||
               "application/octet-stream",

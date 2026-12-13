@@ -8,6 +8,7 @@ import { aiBody, fixture, origin } from "./helpers.mjs";
 
 const completion = (text, reason = "stop") => ({ choices: [{ message: { content: text }, finish_reason: reason }] });
 const workerAi = (f, run) => ({
+  AI_GENERATION_LIMITER: { limit: async () => ({ success: true }) },
   ...f.bindings, DB: f.db, AI_ENABLED: "true", AI_PROVIDER: "workers-ai", GEMINI_API_KEY: "", PRACTICE_AI: { run },
 });
 const requestFor = (input) => new Request(origin + "/api/ai", {

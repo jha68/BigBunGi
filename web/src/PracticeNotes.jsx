@@ -11,6 +11,7 @@ import {
 
 export default function PracticeNotes({
   problem,
+  practiceSaveFailed,
   value,
   onChange,
   onAppend,
@@ -173,9 +174,9 @@ export default function PracticeNotes({
           ))}
         </details>
       )}
-      <span className="note-saved">
+      {!practiceSaveFailed && <span className="note-saved">
         <Check size={12} /> 이 브라우저에 자동 저장
-      </span>
+      </span>}
       <AINoteGenerator
         problem={problem}
         onOpenAI={onOpenAI}

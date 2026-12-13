@@ -24,7 +24,8 @@ export function json(data, status = 200, headers = {}) {
   });
 }
 export async function body(request, limit = 1024 * 1024) {
-  if (!request.headers.get("content-type")?.startsWith("application/json"))
+  const mediaType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  if (mediaType !== "application/json")
     fail(415, "JSON 요청이 필요합니다.");
   if (+request.headers.get("content-length") > limit)
     fail(413, "요청이 너무 큽니다.");
@@ -49,7 +50,10 @@ export async function body(request, limit = 1024 * 1024) {
       bytes.set(chunk, offset);
       offset += chunk.length;
     }
-    return JSON.parse(new TextDecoder().decode(bytes));
+    const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      fail(400, "JSON 객체가 필요합니다.");
+    return value;
   } catch (error) {
     if (error.status) throw error;
     fail(400, "올바른 JSON이 아닙니다.");

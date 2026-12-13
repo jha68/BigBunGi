@@ -15,6 +15,9 @@ async def main():
         page = await context.new_page()
         errors, external = [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
+        await page.expose_function("reportBlockedDirective", lambda directive: errors.append("CSP " + directive))
+        await page.add_init_script("""document.addEventListener('securitypolicyviolation',
+          event => window.reportBlockedDirective(event.effectiveDirective));""")
         runner_origin = (await (await context.request.get(BASE + '/python-runner.json')).json())['origin']
         page.on('request', lambda request: external.append(request.url) if request.url.startswith('http') and not request.url.startswith((BASE.rstrip('/') + '/', runner_origin + '/')) and (BASIC or request.url != 'https://js.tosspayments.com/v2/standard') else None)
         if not BASIC:
@@ -25,7 +28,11 @@ async def main():
                 requestBillingAuth: async o => { const u=new URL(o.successUrl); u.searchParams.set('authKey','test-ui-auth'); u.searchParams.set('customerKey',customerKey); location.assign(u); }
               })});
             """))
-        await page.goto(BASE)
+        initial = await page.goto(BASE)
+        policy = (await initial.header_value('Content-Security-Policy') or '').split('; ')
+        assert "frame-ancestors 'none'" in policy
+        assert ("frame-src " + runner_origin + ("" if BASIC else " https://*.tosspayments.com")) in policy
+        assert ("https://js.tosspayments.com" in ' '.join(policy)) == (not BASIC)
         await expect_profile(page, "비회원 무료 학습")
         home = page.get_by_role('region', name='학습 홈', exact=True)
         await expect(home).to_be_visible()
@@ -142,7 +149,12 @@ async def main():
         editor = page.get_by_role('textbox', name='Python 코드 편집기')
         await editor.click(); await page.keyboard.press('Control+a'); await page.keyboard.insert_text('print("ACCOUNT_A_CODE")')
         await page.get_by_role('tab', name='노트', exact=True).click()
-        await page.get_by_label('풀이 노트', exact=True).fill('ACCOUNT_A_PRIVATE_NOTE')
+        note = page.get_by_label('풀이 노트', exact=True)
+        await note.fill(r'ACCOUNT_A_PRIVATE_NOTE $\frac{1}{2}$')
+        await page.get_by_role('button', name='노트 보기', exact=True).click()
+        await expect(page.locator('.saved-note .katex .mfrac')).to_be_visible()
+        await page.get_by_role('button', name='노트 편집', exact=True).click()
+        await note.fill('ACCOUNT_A_PRIVATE_NOTE')
         await page.get_by_role('tab', name='AI 질문', exact=True).click()
         await expect(page.locator('#gemini-key')).to_have_count(0)
         if BASIC:

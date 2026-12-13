@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { verifyDeployment, verifyRunner } from "../verify-deployment.mjs";
 import { serveRunner } from "../runner/http.mjs";
+import { appHeaders } from "../app-headers.mjs";
 
 const origin = "https://bigbungi-saas-staging.example.workers.dev";
 const runner = "https://bigbungi-python-staging.example.workers.dev";
@@ -13,13 +14,14 @@ const config = { vars: {
 const bytes = Buffer.from("verified Python wheel"), route = "/pyodide/0.27.7/package.whl";
 const manifest = { [route]: { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } };
 const health = { ok: true, environment: "staging", payments: "disabled", features: { ai: false, payments: false } };
+const html = '<html><script id="theme-init">init()</script><div id="root"></div></html>';
 function healthy(url) {
   const path = new URL(url).pathname;
   if (new URL(url).origin === runner) return serveRunner(new Request(url), {
     APP_ORIGIN: origin, ASSETS: { fetch: () => new Response("/* script */", { headers: { "Content-Type": "text/javascript" } }) },
     PYODIDE_R2: { get: () => ({ size: bytes.length, body: bytes }) },
   }, manifest);
-  if (path === "/") return new Response('<html><div id="root"></div></html>', { headers: { "Content-Security-Policy": "worker-src 'none'" } });
+  if (path === "/") return new Response(html, { headers: appHeaders(html, runner) });
   if (path === "/python-worker.js") return new Response(null, { status: 410 });
   const payloads = {
     "/api/health": health,
@@ -100,6 +102,9 @@ test("redirects are rejected instead of following a login wall to an unrelated H
 
 test("HTTP 200 alone cannot accept wrong settings, edition, catalog, mock exams or runner origin", async () => {
   for (const [path, response, expected] of [
+    ["/", () => new Response(html, { headers: appHeaders(html, origin) }), /Content-Security-Policy/],
+    ["/", () => new Response(html.replace("init()", "updated()"), { headers: appHeaders(html, runner) }), /Content-Security-Policy/],
+    ["/", () => new Response(html, { headers: { ...appHeaders(html, runner), "X-Content-Type-Options": "" } }), /X-Content-Type-Options/],
     ["/api/health", () => Response.json({ ...health, features: { ai: true, payments: false } }), /feature settings/],
     ["/api/health", () => new Response("<html>unavailable</html>"), /invalid JSON/],
     ["/edition.json", () => Response.json({ edition: "unexpected" }), /SaaS edition/],

@@ -39,6 +39,53 @@ test("context snapshots the current problem/code/schema and real execution, with
   assert.throws(() => makeContext(problem, "x".repeat(60001)), /60,000/);
 });
 
+test("execution excerpts preserve the Python exception and bound dynamic data", () => {
+  const { lastExecution } = makeContext(problem, "current", {
+    code: "previous",
+    stdout: "가".repeat(5999) + "😃",
+    stderr: "warning\n".repeat(1000) + "last warning",
+    error: "Traceback\n".repeat(900) + "ValueError: invalid median",
+    answers: { result: 0, extra: ["DO_NOT_SEND".repeat(30000)] },
+    submission: {
+      columns: ["id", "x".repeat(10000), ...Array(100).fill("other")],
+      rows: [{ secret: "DO_NOT_SEND" }],
+    },
+  });
+  assert.equal(lastExecution.matchesCurrentCode, false);
+  assert.equal(lastExecution.stdout, "가".repeat(5999));
+  assert.equal(lastExecution.stderr.length, 3000);
+  assert.match(lastExecution.stderr, /last warning$/);
+  assert.equal(lastExecution.error.length, 6000);
+  assert.match(lastExecution.error, /ValueError: invalid median$/);
+  assert.deepEqual(lastExecution.answers, { result: 0 });
+  assert.equal(lastExecution.submission.rows, 1);
+  assert.equal(lastExecution.submission.columns.length, 20);
+  assert.equal(lastExecution.submission.columns[1].length, 120);
+  assert.equal(lastExecution.outputMayBeTruncated, true);
+  assert.doesNotMatch(JSON.stringify(lastExecution), /DO_NOT_SEND/);
+  for (const result of ["1".repeat(1000), [1, 2], { id: "row" }]) {
+    const snapshot = makeContext(problem, "", { answers: { result } }).lastExecution;
+    assert.deepEqual(snapshot.answers, {});
+    assert.equal(snapshot.outputMayBeTruncated, true);
+  }
+  const normal = makeContext(problem, "", { answers: { result: "0.01" } }).lastExecution;
+  assert.deepEqual(normal.answers, { result: "0.01" });
+  assert.equal(normal.outputMayBeTruncated, false);
+});
+
+test("pending and failed partial answers never become prompt or note material", () => {
+  const history = [
+    { question: "legacy", answer: "yes" },
+    { question: "ok", status: "complete", answer: "yes" },
+    { question: "unfinished", status: "pending", answer: "partial" },
+    { question: "errored", status: "error", answer: "partial", error: "" },
+  ];
+  const payload = makeRequest({ context: {}, question: "next", history });
+  assert.equal(payload.contents.length, 5);
+  for (const result of [payload, makeNoteRequest({ history })])
+    assert.doesNotMatch(JSON.stringify(result), /unfinished|errored|partial/);
+});
+
 test("multi-turn request uses only completed turns and latest code", () => {
   const context = makeContext(problem, "print(18)");
   const history = [

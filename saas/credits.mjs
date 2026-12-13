@@ -1,8 +1,11 @@
 import { now, stmt, sha256, fail, json, body } from "./common.mjs";
 import { practiceAiProvider, homeAiEnabled } from "./features.mjs";
-import { AI_RECOVERY_SECONDS, validConversationId, storedAI, unavailableAI } from "./ai-responses.mjs";
+import { AI_RECOVERY_SECONDS, storedAI, unavailableAI } from "./ai-responses.mjs";
+import { validConversationId } from "./record-validation.mjs";
+import { AI_GENERATION_RATE, MAX_PENDING, validAIInput } from "./ai-policy.mjs";
 import { homeAnswer, makeHomeAnswer } from "./home-ai.mjs";
 import { workersAiAnswer } from "./practice-ai.mjs";
+import { AI_REQUEST_MAX_BYTES, MAX_CONVERSATION_TURNS } from "../shared/ai-limits.mjs";
 import {
   makeRequest,
   makeNoteRequest,
@@ -54,15 +57,31 @@ export async function entitlements(env, userId) {
   };
 }
 
+function slowDown(seconds) {
+  return json({ error: "AI 요청이 많습니다. 잠시 후 다시 시도해 주세요." },
+    429, { "Retry-After": String(seconds) });
+}
+
 export async function cancelAI(env, userId, id) {
   if (!/^[a-zA-Z0-9_-]{8,120}$/.test(id)) fail(400, "요청 ID를 확인해 주세요.");
+  // A cancellation can arrive before its POST. Limit new early-cancel records
+  // independently and always let an existing reservation be cancelled.
+  const limit = await env.AI_GENERATION_LIMITER.limit({ key: "cancel:" + userId });
+  if (!limit.success) {
+    const previous = await storedAI(env, userId, id);
+    if (previous.status === "new") return slowDown(AI_GENERATION_RATE.period);
+    if (previous.status !== "pending") return json(previous);
+  }
   await env.DB.batch([
     stmt(
       env,
-      "INSERT OR IGNORE INTO ai_cancellations VALUES(?,?,?)",
+      `INSERT OR IGNORE INTO ai_cancellations SELECT ?,?,?
+       WHERE NOT EXISTS(SELECT 1 FROM ai_requests WHERE user_id=? AND id=?)`,
       userId,
       id,
       now(),
+      userId,
+      id,
     ),
     stmt(
       env,
@@ -79,7 +98,7 @@ export async function generate(request, env, userId) {
   const practice = practiceAiProvider(env), homeReady = homeAiEnabled(env);
   if (!practice && !homeReady)
     fail(503, "AI 서비스를 준비 중입니다. 횟수는 차감되지 않습니다.");
-  const input = await body(request, 256 * 1024);
+  const input = await body(request, AI_REQUEST_MAX_BYTES);
   const {
     requestId,
     conversationId,
@@ -94,13 +113,11 @@ export async function generate(request, env, userId) {
   if (!(home ? homeReady : practice) || (task === "study" && practice !== "gemini"))
     fail(503, "AI 서비스를 준비 중입니다. 횟수는 차감되지 않습니다.");
   if (
-    !/^[a-zA-Z0-9_-]{8,120}$/.test(requestId || "") ||
+    typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{8,120}$/.test(requestId) ||
     !validConversationId(conversationId) || !Number.isSafeInteger(epoch) || epoch < 0 ||
-    !["chat", "study", "study-filtered", "notes"].includes(task) ||
-    (home && conversationId !== "home") ||
-    (practice === "workers-ai" && !home && conversationId === "home") ||
     !Array.isArray(history) ||
-    history.length > 200
+    history.length > MAX_CONVERSATION_TURNS ||
+    !validAIInput({ task, conversationId, question, context, history, instructions })
   )
     fail(400, "AI 요청 형식을 확인해 주세요.");
   const model = env.GEMINI_MODEL || "gemini-2.5-flash";
@@ -142,6 +159,9 @@ export async function generate(request, env, userId) {
       409,
     );
   }
+  // Replays above are free and remain available while generation is throttled.
+  const limit = await env.AI_GENERATION_LIMITER.limit({ key: "generate:" + userId });
+  if (!limit.success) return slowDown(AI_GENERATION_RATE.period);
   const at = now();
   const [reserved] = await env.DB.batch([stmt(
     env,
@@ -150,6 +170,7 @@ export async function generate(request, env, userId) {
     WHERE g.user_id=? AND (g.expires_at IS NULL OR g.expires_at>?)
       AND g.remaining > (SELECT COUNT(*) FROM ai_requests a WHERE a.grant_id=g.id AND a.status='pending' AND a.expires_at>?)
       AND NOT EXISTS(SELECT 1 FROM ai_cancellations WHERE user_id=? AND id=?)
+      AND (SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND status='pending' AND expires_at>?) < ?
       AND COALESCE((SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?),0)=?
     ORDER BY CASE g.kind WHEN 'monthly' THEN 0 ELSE 1 END, g.expires_at, g.id LIMIT 1`,
     userId,
@@ -162,6 +183,7 @@ export async function generate(request, env, userId) {
     at,
     userId,
     requestId,
+    userId, at, MAX_PENDING,
     userId, conversationId, epoch,
   ), stmt(env, `INSERT OR IGNORE INTO ai_request_context(user_id,request_id,conversation_id,epoch,body_expires_at)
     SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ai_requests WHERE user_id=? AND id=? AND fingerprint=? AND status='pending')`,
@@ -187,6 +209,8 @@ export async function generate(request, env, userId) {
       ).first()
     )
       return json({ error: "취소된 요청입니다.", terminal: true }, 409);
+    const pending = await stmt(env, "SELECT COUNT(*) AS n FROM ai_requests WHERE user_id=? AND status='pending' AND expires_at>?", userId, at).first();
+    if (pending.n >= MAX_PENDING) return slowDown(5);
     return json(
       {
         error:
@@ -200,11 +224,13 @@ export async function generate(request, env, userId) {
     if (request.signal.aborted) throw new Error("aborted");
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(90000)]);
     const text = home
-      ? await homeAnswer(env.OPENAI_API_KEY, payload, signal)
+      ? await homeAnswer(env.OPENAI_API_KEY, payload, signal, async () => Boolean(await stmt(env,
+          "SELECT 1 FROM ai_requests WHERE user_id=? AND id=? AND status='pending' AND expires_at>?",
+          userId, requestId, now()).first()))
       : practice === "workers-ai"
         ? await workersAiAnswer(env.PRACTICE_AI, payload, signal)
         : await geminiAnswer(env.GEMINI_API_KEY, model, payload, signal);
-    if (request.signal.aborted) throw new Error("aborted");
+    signal.throwIfAborted();
     const output = JSON.stringify({ text, truncated: false, requestId });
     const completed = await stmt(
       env,
@@ -224,12 +250,18 @@ export async function generate(request, env, userId) {
       );
     return json(JSON.parse(output));
   } catch {
-    await stmt(
+    const failed = await stmt(
       env,
       "UPDATE ai_requests SET status='failed' WHERE user_id=? AND id=? AND status='pending'",
       userId,
       requestId,
     ).run();
+    if (!failed.meta.changes) {
+      const current = await storedAI(env, userId, requestId);
+      if (current.status === "succeeded") return json({ ...current, replayed: true });
+      if (["deleted", "expired"].includes(current.status)) return json(unavailableAI(current), 410);
+      if (current.status === "cancelled") return json({ error: "취소된 요청입니다.", terminal: true }, 409);
+    }
     return json(
       {
         error:

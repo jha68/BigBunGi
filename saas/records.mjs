@@ -1,14 +1,13 @@
 import { stmt, now, fail, json, body } from "./common.mjs";
-import { validState, validConversation } from "./record-validation.mjs";
+import { validState, validConversation, validConversationId } from "./record-validation.mjs";
 import { conversationEpoch } from "./ai-responses.mjs";
 import { studyProblemId, validStudyScope } from "../shared/study-filters.mjs";
 
-const validId = (id) => /^(home|t[123]-\d{2}|r\d{2}-\d{2})$/.test(id);
 const validTurns = (turns, pid) =>
   Array.isArray(turns) &&
   turns.every(
     (turn) =>
-      (!turn?.aiRequestId || /^[a-zA-Z0-9_-]{8,120}$/.test(turn.aiRequestId)) &&
+      (turn?.aiRequestId === undefined || (typeof turn.aiRequestId === "string" && /^[a-zA-Z0-9_-]{8,120}$/.test(turn.aiRequestId))) &&
       (turn?.aiTerminal === undefined || typeof turn.aiTerminal === "boolean") &&
       (turn?.studyScope === undefined || (pid === "home" && validStudyScope(turn.studyScope))),
   ) &&
@@ -32,38 +31,56 @@ export async function recordRoute(request, env, userId, path) {
       ? "(kind LIKE 'conversation:t%' OR kind LIKE 'conversation:r%')"
       : "kind LIKE 'conversation:t%'";
     const selected = ids ? " AND kind IN (SELECT 'conversation:' || value FROM json_each(?))" : "";
+    // One saved conversation can be nearly 1 MiB. Project each transcript in
+    // D1 so even an account-wide index never loads full answers in the Worker.
+    const completed = view === "qa"
+      ? " AND json_extract(value,'$.status')='complete' AND json_extract(value,'$.answer')<>''"
+      : "";
+    const excerpts = view === "index" ? "" : `,
+      'questions', (SELECT json_group_array(json_object(
+        'id', json_extract(value,'$.id'), 'status', json_extract(value,'$.status'),
+        'question', substr(json_extract(value,'$.question'),1,1000),
+        'answer', substr(json_extract(value,'$.answer'),1,1500)
+      )) FROM (
+        SELECT value FROM json_each(records.data) WHERE type='object'${completed}
+        ORDER BY key DESC LIMIT 5
+      ))`;
     const rows = (
       await stmt(
         env,
-        "SELECT kind,data,updated_at FROM records WHERE user_id=? AND " + kinds + selected,
+        `SELECT kind,updated_at,
+          CASE WHEN json_valid(data) AND json_type(data)='array' THEN json_object(
+            'turnIds', (SELECT json_group_array(
+              CASE WHEN type='object' THEN json_extract(value,'$.id') END
+            ) FROM json_each(records.data))
+            ${excerpts}
+          ) END AS summary
+          FROM records WHERE user_id=? AND ${kinds}${selected}`,
         userId,
         ...(ids ? [JSON.stringify(ids)] : []),
       ).all()
     ).results;
-    return json({
-      records: rows.map((row) => {
-        const turns = JSON.parse(row.data);
-        return {
-          id: row.kind.slice(13),
-          turnIds: turns.map((x) => x.id),
-          updatedAt: row.updated_at,
-          ...(view !== "index" ? {
-            questions: (view === "qa" ? turns.filter((turn) => turn.status === "complete" && !!turn.answer) : turns)
-              .slice(-5)
-              .map(({ id, question, answer, status }) => ({
-                id,
-                question: question.slice(0, 1000),
-                answer: answer.slice(0, 1500),
-                status,
-              })),
-          } : {}),
-        };
-      }),
-      unavailable: [],
-    });
+    const records = [], unavailable = [];
+    for (const row of rows) {
+      const id = row.kind.slice(13);
+      const summary = JSON.parse(row.summary);
+      if (!summary || summary.turnIds.some(key => typeof key !== "string") ||
+          summary.questions?.some(q => typeof q.question !== "string" || typeof q.answer !== "string")) {
+        unavailable.push(id);
+        continue;
+      }
+      // SQLite substr counts Unicode code points. Preserve the client limits
+      // in UTF-16 units and restore the original chronological order.
+      for (const q of summary.questions?.reverse() || []) {
+        q.question = q.question.slice(0, 1000).replace(/[\uD800-\uDBFF]$/, "");
+        q.answer = q.answer.slice(0, 1500).replace(/[\uD800-\uDBFF]$/, "");
+      }
+      records.push({ id, updatedAt: row.updated_at, ...summary });
+    }
+    return json({ records, unavailable });
   }
   const pid = /^\/conversations\/([^/]+)$/.exec(path)?.[1];
-  if (path !== "/state" && !validId(pid || "")) return null;
+  if (path !== "/state" && !validConversationId(pid)) return null;
   const kind = path === "/state" ? "state" : "conversation:" + pid;
   const field = path === "/state" ? "state" : "turns";
   const epoch = field === "turns" ? await conversationEpoch(env, userId, pid) : undefined;

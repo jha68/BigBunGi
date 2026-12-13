@@ -1,0 +1,2 @@
+export const AI_REQUEST_MAX_BYTES = 256 * 1024;
+export const MAX_CONVERSATION_TURNS = 200;

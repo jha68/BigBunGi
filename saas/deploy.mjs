@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { verifyDeployment, verifyRunner } from "./verify-deployment.mjs";
 import { configureRunnerAssets } from "./build.mjs";
 import { GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
+import { AI_GENERATION_RATE } from "./ai-policy.mjs";
 import { ensureLoginWaf } from "./login-waf.mjs";
 import { assertServiceContact } from "../shared/service-policy.mjs";
 import { HOME_AI_RATE, verifyHomeAI } from "./home-ai.mjs";
@@ -95,6 +96,11 @@ export function deploymentConfig(environment, vars) {
         name: "HOME_AI_LIMITER",
         namespace_id: environment === "production" ? "1652078104" : "1652078103",
         simple: HOME_AI_RATE,
+      },
+      {
+        name: "AI_GENERATION_LIMITER",
+        namespace_id: environment === "production" ? "1652078106" : "1652078105",
+        simple: AI_GENERATION_RATE,
       },
     ],
     ...(environment === "production"
@@ -202,7 +208,7 @@ async function deploy(environment) {
   const secrets = await prepareReleaseSecrets(config, process.env);
   await writeFile(path, JSON.stringify(config, null, 2));
   try {
-    await configureRunnerAssets(resolve(root, "dist"), config.vars.APP_ORIGIN, runner.origin);
+    await configureRunnerAssets(resolve(root, "dist"), config.vars.APP_ORIGIN, runner.origin, config.vars.PAYMENTS_ENABLED === "true");
     await writeFile(runnerPath, JSON.stringify(runner.config, null, 2));
     for (const asset of Object.values(manifest)) {
       const file = resolve(root, "dist/r2", asset.key),

@@ -32,13 +32,24 @@ function setup(t, fetchFile) {
       return worker;
     },
     onRuntime: state => runtime.push(state), onRunning: state => running.push(state),
-    onResult: ({ id, submissionName }, result) => results.push({ id, submissionName, ...result }),
+    onResult: ({ id, submissionName, context }, result) => results.push({ id, submissionName, context, ...result }),
     notify: () => {},
   });
   runner.start();
   return { runner, workers, timers, runtime, running, results };
 }
 const practice = { id: "t1-01", code: "print(1)", files: [] };
+
+test("practice snapshots stay with the matching callback and never travel to Python", async t => {
+  const { runner, workers: [worker], results } = setup(t);
+  worker.emit({ type: "ready" });
+  const context = { answers: { a: "my manual input" } };
+  await runner.run({ ...practice, context });
+  const message = worker.sent.at(-1);
+  assert.equal(Object.hasOwn(message, "context"), false);
+  worker.emit({ type: "result", id: message.id, result: { stdout: "1" } });
+  assert.equal(results[0].context, context);
+});
 
 test("retired workers, runs and timer callbacks cannot change the next execution", async t => {
   const { runner, workers, timers, runtime, running, results } = setup(t);

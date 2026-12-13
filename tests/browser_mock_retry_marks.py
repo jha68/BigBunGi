@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
+from browser_wait import expect_condition
 
 
 STORAGE = "bigbungi.saas.guest.mock"
@@ -113,7 +114,7 @@ async def main():
             history.replaceState(null, '', '#home');
         }""", [STORAGE, expired])
         await page.reload()
-        await page.wait_for_function("""key => {
+        await expect_condition(page, """key => {
             const saved = JSON.parse(localStorage.getItem(key));
             return !saved.active && saved.completed['10']?.id === 'expired-off-screen';
         }""", arg=STORAGE)

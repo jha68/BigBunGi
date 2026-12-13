@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { AI_REQUEST_MAX_BYTES } from "../../shared/ai-limits.mjs";
 import {
   accountStorage,
   accountApi,
@@ -66,4 +67,140 @@ test("AI cancel awaits server acknowledgement; completed race returns the charge
     signal: controller.signal,
   });
   assert.equal(answer.text, "Already completed");
+});
+
+const aiParams = {
+  requestId: "test-request-id", task: "chat", question: "무엇이 문제인가요?",
+  context: { currentCode: "print(10)" }, conversationId: "t1-01", epoch: 0,
+};
+
+test("chat sends at most six successful pairs without UI metadata or mutating the transcript", async () => {
+  const posts = [];
+  const ai = createServerAI(async (path, method, body) => {
+    if (!method) return { status: "new" };
+    posts.push(body);
+    return { text: "답변" };
+  });
+  const history = Array.from({ length: 32 }, (_, i) => ({
+    question: String(i), answer: "가".repeat(3000), status: "complete", id: String(i),
+  }));
+  history.push({ status: "pending", question: "unfinished", answer: "partial" });
+  assert.ok(Buffer.byteLength(JSON.stringify(history)) > AI_REQUEST_MAX_BYTES);
+  await ai({ ...aiParams, history });
+  assert.deepEqual(posts[0].history, history.slice(26, 32).map(({ question, answer }) => ({ question, answer })));
+  assert.equal(history.length, 33);
+  await ai({ ...aiParams, task: "study-filtered", history });
+  assert.deepEqual(posts[1].history, []);
+  await ai({ ...aiParams, task: "study", context: { highlightOnly: true }, history });
+  assert.deepEqual(posts[2].history, []);
+});
+
+test("chat measures serialized UTF-8 and drops the oldest pairs before any current code or question", async () => {
+  const context = { currentCode: "한".repeat(60000) };
+  const history = Array.from({ length: 6 }, (_, i) => ({
+    question: "설명\n" + i, answer: "가".repeat(30000),
+  }));
+  let sent;
+  const ai = createServerAI(async (path, method, body) => {
+    if (!method) return { status: "new" };
+    sent = body;
+    return { text: "ok" };
+  });
+  await ai({ ...aiParams, history, context });
+  assert.ok(Buffer.byteLength(JSON.stringify(sent)) <= AI_REQUEST_MAX_BYTES);
+  assert.deepEqual(sent.context, context);
+  assert.equal(sent.question, aiParams.question);
+  assert.deepEqual(sent.history, [{ question: "설명\n5", answer: "가".repeat(24000) }]);
+  assert.equal(history[5].answer.length, 30000);
+  const tooBig = { currentCode: "\u0001".repeat(60000) };
+  await assert.rejects(ai({ ...aiParams, context: tooBig }), { status: 413, terminal: true });
+});
+
+test("notes retain every completed pair or stop before generation, with recovery checked first", async () => {
+  const posts = [];
+  let previous = { status: "new" };
+  const ai = createServerAI(async (path, method, body) => {
+    if (!method) return previous;
+    posts.push(body);
+    return { text: "ok" };
+  });
+  const history = Array.from({ length: 10 }, (_, i) => ({
+    question: "Q" + i, answer: "가".repeat(10000),
+  }));
+  const params = { ...aiParams, task: "notes", history, instructions: "예제를 포함해 줘." };
+  await assert.rejects(ai(params), (e) => e.status === 413 && e.terminal && /대화 전체/.test(e.message));
+  assert.equal(posts.length, 0);
+  previous = { status: "succeeded", text: "복구된 답변" };
+  assert.equal((await ai(params)).text, "복구된 답변");
+  assert.equal(posts.length, 0);
+  previous = { status: "new" };
+  await ai({ ...params, history: [...history.slice(0, 8), { status: "error", answer: "partial" }] });
+  assert.deepEqual(posts[0].history, history.slice(0, 8));
+  assert.equal(posts[0].instructions, params.instructions);
+  assert.equal(posts[0].context, undefined);
+  assert.equal(posts[0].question, undefined);
+});
+
+test("incomplete responses stay recoverable and never publish an empty answer", async () => {
+  const posts = [], displayed = [];
+  const ai = createServerAI(async (path, method, body) => {
+    if (!method) return { status: "new" };
+    posts.push(body);
+    return posts.length === 1 ? { text: "" } : { text: "완료" };
+  });
+  const params = { ...aiParams, onText: (text) => displayed.push(text) };
+  await assert.rejects(ai(params), /답변을 확인/);
+  await ai({ ...params, question: "수정" });
+  assert.deepEqual(posts[0], posts[1]);
+  assert.deepEqual(displayed, ["완료"]);
+});
+
+test("cancelling the status check aborts promptly without starting generation", async () => {
+  const controller = new AbortController();
+  const calls = [];
+  const ai = createServerAI(async (path, method, body, { signal }) => {
+    calls.push(path);
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  });
+  const request = ai({ ...aiParams, signal: controller.signal });
+  controller.abort();
+  await assert.rejects(request, { name: "AbortError" });
+  assert.deepEqual(calls, ["/ai/" + aiParams.requestId]);
+});
+
+test("only uncertain outcomes keep the exact request snapshot for a retry", async () => {
+  const posts = [];
+  const ai = createServerAI(async (path, method, body) => {
+    if (!method) return { status: "new" };
+    posts.push(body);
+    if (posts.length === 1) throw new TypeError("lost response");
+    if (posts.length === 3) throw Object.assign(new Error("bad input"), { status: 400 });
+    return { text: "ok" };
+  });
+  const context = { currentCode: "first" };
+  await assert.rejects(ai({ ...aiParams, context }), /lost response/);
+  context.currentCode = "changed";
+  await ai({ ...aiParams, context });
+  assert.deepEqual(posts[1], posts[0]);
+  assert.equal(posts[1].context.currentCode, "first");
+  await assert.rejects(ai({ ...aiParams, context }), /bad input/);
+  assert.equal(posts[2].context.currentCode, "changed");
+  await ai(aiParams);
+  assert.deepEqual(posts[3].context, aiParams.context);
+});
+
+test("an acknowledged cancellation does not retain the generation payload", async () => {
+  const controller = new AbortController();
+  const posts = [];
+  const ai = createServerAI(async (path, method, body) => {
+    if (!method) return { status: "new" };
+    if (path.endsWith("/cancel")) return { status: "cancelled" };
+    posts.push(body);
+    if (posts.length > 1) return { text: "다음 답변" };
+    queueMicrotask(() => controller.abort());
+    return new Promise(() => {});
+  });
+  await assert.rejects(ai({ ...aiParams, signal: controller.signal }), { name: "AbortError", terminal: true });
+  await ai({ ...aiParams, question: "다음 질문" });
+  assert.equal(posts[1].question, "다음 질문");
 });

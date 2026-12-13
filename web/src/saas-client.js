@@ -1,3 +1,6 @@
+import { AI_REQUEST_MAX_BYTES } from "../../shared/ai-limits.mjs";
+import { chatHistory, completedHistory } from "./ai-prompts.js";
+
 export const accountStorage = (userId = "guest") => ({
   practice: `bigbungi.saas.${userId}.practice`,
   mock: `bigbungi.saas.${userId}.mock`,
@@ -55,7 +58,33 @@ export function accountApi(userId, fetcher = fetch) {
   };
 }
 
-// Keep the exact payload and request ID for retries after a lost response.
+function prepareAIRequest(requestId, params) {
+  const { task, context, question, instructions, conversationId, epoch } = params;
+  const notes = task === "notes";
+  const skipHistory = task === "study-filtered" || (task === "study" && context?.highlightOnly);
+  const history = notes ? completedHistory(params.history) : skipHistory ? [] : chatHistory(params.history);
+  const request = notes
+    ? { requestId, task, history, instructions, conversationId, epoch }
+    : { requestId, task, context, question, history, conversationId, epoch };
+  const encoder = new TextEncoder();
+  // Measure exactly what accountApi serializes, including JSON escapes and UTF-8.
+  // Chat can omit old pairs. A note must cover every successful turn.
+  for (;;) {
+    const body = JSON.stringify(request);
+    if (encoder.encode(body).byteLength <= AI_REQUEST_MAX_BYTES) return body;
+    if (notes || !history.length) {
+      const message = notes
+        ? "완료된 대화 전체가 노트 생성 한도를 초과했습니다. 일부 문답만으로 노트를 만들 수 없습니다."
+        : task === "study-filtered" || task === "study"
+          ? "참고 기록이 너무 깁니다. 문제나 자료 범위를 줄여 주세요."
+          : "첨부 내용이 너무 큽니다. 실행 결과 첨부를 끄거나 코드를 줄여 주세요.";
+      throw Object.assign(new Error(message + " 횟수는 차감되지 않았습니다."), { status: 413, terminal: true });
+    }
+    history.shift();
+  }
+}
+
+// Keep the exact payload and request ID only while the outcome is uncertain.
 export function createServerAI(api, refresh) {
   const attempts = new Map();
   const unavailable = result => {
@@ -66,34 +95,20 @@ export function createServerAI(api, refresh) {
   };
   return async (params) => {
     const logicalId = params.requestId || crypto.randomUUID();
-    let attempt = attempts.get(logicalId);
-    if (!attempt) {
-      const { task, context, question, history, instructions, conversationId, epoch } = params;
-      attempt = {
-        requestId: logicalId,
-        task,
-        context,
-        question,
-        history,
-        instructions,
-        conversationId, epoch,
-      };
-      attempts.set(logicalId, attempt);
-    }
-    let aborted = false;
-    const cancel = () => {
-      aborted = true;
+    let requestCancel;
+    const complete = (result) => {
+      if (typeof result.text !== "string" || !result.text.trim())
+        throw new Error("완료된 AI 답변을 확인하지 못했습니다. 다시 시도해 주세요.");
+      attempts.delete(logicalId);
+      params.onText?.(result.text);
+      return result;
     };
-    params.signal?.addEventListener("abort", cancel, { once: true });
     try {
       if (params.signal?.aborted)
         throw new DOMException("Aborted", "AbortError");
-      const previous = await api("/ai/" + attempt.requestId);
+      const previous = await api("/ai/" + logicalId, undefined, undefined, { signal: params.signal });
       unavailable(previous);
-      if (previous.status === "succeeded") {
-        params.onText?.(previous.text);
-        return previous;
-      }
+      if (previous.status === "succeeded") return complete(previous);
       if (["failed", "cancelled"].includes(previous.status))
         throw Object.assign(
           new Error(
@@ -110,38 +125,36 @@ export function createServerAI(api, refresh) {
         throw Object.assign(new DOMException("Aborted", "AbortError"), {
           terminal: true,
         });
+      if (previous.status !== "new") throw new Error("이전 요청 상태를 확인하지 못했습니다. 다시 시도해 주세요.");
+      const body = attempts.get(logicalId) ?? prepareAIRequest(logicalId, params);
+      attempts.set(logicalId, body);
       // Cancellation is acknowledged by the server, including the complete/cancel race.
-      const operation = api("/ai", "POST", attempt);
       const cancellation = new Promise((resolve) => {
-        const requestCancel = () =>
+        requestCancel = () =>
           resolve(
-            api(`/ai/${attempt.requestId}/cancel`, "POST", {}).then((value) => {
+            api(`/ai/${logicalId}/cancel`, "POST", {}).then((value) => {
               unavailable(value);
               if (value.status === "succeeded") return value;
+              if (!["cancelled", "failed"].includes(value.status))
+                throw new Error("중지 결과를 확인하지 못했습니다. 다시 시도해 주세요.");
               throw Object.assign(new DOMException("Aborted", "AbortError"), {
                 terminal: true,
               });
             }),
           );
         params.signal?.addEventListener("abort", requestCancel, { once: true });
-        attempt.removeCancel = () =>
-          params.signal?.removeEventListener("abort", requestCancel);
       });
+      const operation = api("/ai", "POST", JSON.parse(body));
       const result = await Promise.race([operation, cancellation]);
       unavailable(result);
-      if (aborted && !result.text)
-        throw Object.assign(new DOMException("Aborted", "AbortError"), {
-          terminal: true,
-        });
-      params.onText?.(result.text);
-      return result;
+      return complete(result);
     } catch (error) {
-      if (error.terminal) attempts.delete(logicalId);
+      const rejected = error.status >= 400 && error.status < 500 &&
+        error.status !== 408 && !error.pending && !params.signal?.aborted;
+      if (error.terminal || error.unavailable || rejected) attempts.delete(logicalId);
       throw error;
     } finally {
-      params.signal?.removeEventListener("abort", cancel);
-      attempt.removeCancel?.();
-      delete attempt.removeCancel;
+      if (requestCancel) params.signal?.removeEventListener("abort", requestCancel);
       refresh?.();
     }
   };

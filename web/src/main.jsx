@@ -55,6 +55,7 @@ import ThemeToggle from "./ThemeToggle.jsx";
 import ServicePage, { ServiceDialogs, ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import { SERVICE_PATHS } from "../../shared/service-policy.mjs";
 import { createPythonRunner } from "./python-runner.js";
+import { matchesSubmission, mergeRunAnswers } from "./practice-results.js";
 import { createIsolatedPythonWorker } from "./isolated-python-worker.js";
 import { createPracticeWriter } from "./practice-storage.js";
 import { resumePracticeId } from "./learning-state.js";
@@ -209,11 +210,10 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
       navToggle.current?.focus();
     }
   }
-  const problemRef = useRef(problem),
-    codeRef = useRef("");
-  problemRef.current = problem;
   const currentCode = problem ? (drafts[selected] ?? problem.starter) : "";
-  codeRef.current = currentCode;
+  const practice = { selected, drafts, answers, results, running };
+  const latestPractice = useRef(practice);
+  latestPractice.current = practice;
   const notify = useCallback((text) => {
     setToast(text);
     clearTimeout(toastTimer.current);
@@ -337,11 +337,14 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   const writer = useMemo(() =>
     createPracticeWriter(storageKey, initialState, Boolean(syncControls.user)), [storageKey]);
   const writerLifetime = useRef(null);
+  const [practiceSaveFailed, setPracticeSaveFailed] = useState(false);
+  const [saveRetry, setSaveRetry] = useState(0);
+  const guest = !syncControls.user;
   useEffect(() => {
     const controller = new AbortController();
     writerLifetime.current = controller;
     const warn = event => {
-      if (writer.pending) {
+      if (writer.pending || (guest && writer.failed)) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -351,13 +354,14 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
       controller.abort();
       window.removeEventListener("beforeunload", warn);
     };
-  }, [writer]);
+  }, [writer, guest]);
   useEffect(() => {
     const { signal } = writerLifetime.current;
-    writer.save(practiceSnapshot, signal).catch(() => {
-      if (!signal.aborted) notify("브라우저에 자동 저장하지 못했습니다. 코드를 다운로드해 주세요.");
-    });
-  }, [practiceSnapshot, notify, writer]);
+    const showStatus = () => {
+      if (!signal.aborted) setPracticeSaveFailed(writer.failed);
+    };
+    writer.save(practiceSnapshot, signal).then(showStatus, showStatus);
+  }, [practiceSnapshot, saveRetry, writer]);
   useEffect(() => {
     if (mockExam.reconciling) return;
     onStateChange?.({ ...practiceSnapshot, mockExam: { completed, retryMarks, retryMarkTimes } },
@@ -369,13 +373,11 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     createWorker: () => createIsolatedPythonWorker(BASE, __PYTHON_WORKER_VERSION__),
     onRuntime: setRuntime,
     onRunning: setRunning,
-    onResult({ id, submissionName }, result) {
-      setResults(previous => ({ ...previous, [id]: result }));
-      if (!submissionName && !result.error && result.answers) {
-        const fields = Object.fromEntries(Object.entries(result.answers).map(([key, value]) => [
-          key, value == null ? "" : String(value),
-        ]));
-        setAnswers(previous => ({ ...previous, [id]: { ...previous[id], ...fields } }));
+    onResult({ id, context, token }, result) {
+      setResults(previous => ({ ...previous, [id]: { ...result, token } }));
+      if (context) {
+        const draft = latestPractice.current.drafts[id];
+        setAnswers(previous => mergeRunAnswers(previous, context, draft, result));
       }
     },
     notify,
@@ -446,13 +448,15 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     });
   }
   async function runCode() {
-    const p = problemRef.current;
-    if (!p || runner.busy) return;
+    if (!problem || problem.id !== selected || runner.busy) return;
     if (runtime.ready) setBottomTab("output");
-    await runner.run({ id: p.id, code: codeRef.current, files: p.files });
+    await runner.run({
+      id: selected, code: currentCode, files: problem.files,
+      context: { problem, answers: answers[selected] },
+    });
   }
   async function grade() {
-    if (!problem || grading) return;
+    if (!problem || problem.id !== selected || grading || runner.busy) return;
     const result = results[selected];
     if (!result || result.code !== currentCode) {
       notify(
@@ -466,15 +470,21 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     }
     setBottomTab("submit");
     setGrading(true);
+    const submission = { id: selected, token: result.token, starter: problem.starter, answers: answers[selected] };
     try {
       if (!gradingCache.current)
         gradingCache.current = await jsonFile("content/grading.json");
+      if (!matchesSubmission(submission, latestPractice.current)) {
+        if (latestPractice.current.selected === selected)
+          notify("코드나 답안이 바뀌었습니다. 현재 답안을 다시 채점해 주세요.");
+        return;
+      }
       const spec = gradingCache.current[selected];
       const evaluated =
         problem.type === 2
           ? gradePrediction(spec, result.submission)
           : gradeNumeric(spec, answers[selected] || {});
-      setGrades((prev) => ({ ...prev, [selected]: evaluated }));
+      setGrades((prev) => ({ ...prev, [selected]: { ...submission, evaluated } }));
       setProgress((prev) => ({
         ...prev,
         [selected]: {
@@ -485,9 +495,11 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
           at: new Date().toISOString(),
         },
       }));
-      if (evaluated.passed) notify("정답입니다! 한 걸음 더 가까워졌어요.");
+      if (evaluated.passed && latestPractice.current.selected === selected)
+        notify("정답입니다! 한 걸음 더 가까워졌어요.");
     } catch (e) {
-      setGrades((prev) => ({ ...prev, [selected]: { error: e.message } }));
+      if (matchesSubmission(submission, latestPractice.current))
+        setGrades((prev) => ({ ...prev, [selected]: { ...submission, evaluated: { error: e.message } } }));
     } finally {
       setGrading(false);
     }
@@ -527,8 +539,8 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const result = results[selected],
-    gradeResult = grades[selected];
+  const result = running?.id === selected ? null : results[selected];
+  const gradeResult = matchesSubmission(grades[selected], practice) ? grades[selected].evaluated : null;
   useEffect(() => {
     resultBody.current?.scrollTo(0, 0);
   }, [selected, bottomTab, gradeResult]);
@@ -561,6 +573,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   const activeFile = problem?.files[fileIndex] || problem?.files[0];
   const currentProgress = progress[problem?.id];
   const noteRecords = {
+    practiceSaveFailed,
     notes,
     highlights,
     updateNote(id, text) {
@@ -718,7 +731,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
           )}
         </div>
         <div className="sidebar-bottom">
-          <SaaSProfile solved={solved} total={totalProblems} />
+          <SaaSProfile solved={solved} total={totalProblems} practiceSaveFailed={practiceSaveFailed} />
         </div>
       </aside>
       {smallScreen && navOpen && (
@@ -765,7 +778,16 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
           </div>
           <ThemeToggle />
         </header>
-        {syncControls.error && <div className="sync-error" role="alert">{syncControls.error}<button onClick={syncControls.backup}>현재 기록 백업</button><button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
+        {practiceSaveFailed && (
+          <div className="sync-error" role="alert">
+            <span>연습 기록을 브라우저에 저장하지 못했습니다. {guest
+              ? "탭을 닫기 전에 백업하거나 저장 공간을 확보해 주세요."
+              : "내 프로필에서 서버 저장 상태를 확인해 주세요."}</span>
+            <button onClick={syncControls.backup}>현재 기록 백업</button>
+            <button onClick={() => setSaveRetry(value => value + 1)}>브라우저에 다시 저장</button>
+          </div>
+        )}
+        {syncControls.error && <div className="sync-error" role="alert">{syncControls.error}{!practiceSaveFailed && <button onClick={syncControls.backup}>현재 기록 백업</button>}<button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
         {inMockExam ? (
           <MockExam
             load={jsonFile}
@@ -1017,6 +1039,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                   )}
                   {leftTab === "note" && (
                     <PracticeNotes
+                      practiceSaveFailed={practiceSaveFailed}
                       key={problem.id}
                       problem={problem}
                       value={notes[problem.id] || ""}
@@ -1281,14 +1304,14 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                               <div className="collected-answers">
                                 <span>
                                   <Check size={13} />
-                                  answers에서 답안을 가져왔습니다
+                                  실행 결과의 answers 값
                                 </span>
                                 <pre>
                                   {JSON.stringify(result.answers, null, 2)}
                                 </pre>
                               </div>
                             )}
-                          {result.submission && !result.error && (
+                          {result.submission && !result.error && result.code === currentCode && (
                             <div className="submission-found">
                               <FileSpreadsheet size={20} />
                               <span>
@@ -1397,7 +1420,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
                         </div>
                         {problem.type === 2 ? (
                           <div className="prediction-submit">
-                            {result?.submission ? (
+                            {result?.submission && !result.error && result.code === currentCode ? (
                               <>
                                 <div className="file-ready">
                                   <FileSpreadsheet size={24} />

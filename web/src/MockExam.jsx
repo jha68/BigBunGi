@@ -217,8 +217,9 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
   const index = attempt.index;
   const item = questions[index];
   const runId = runPrefix(attempt) + item.id;
-  const result = runner.results[runId];
+  const result = runner.running?.id === runId ? null : runner.results[runId];
   const code = attempt.code[item.id] ?? MOCK_STARTER;
+  const stale = result && result.code !== code;
   const complete = questions.filter((question) => answerStatus(question, attempt) === "complete").length;
   const marked = attempt.flags[item.id] === true;
   function move(index) {
@@ -288,10 +289,11 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
             : <ol>{item.steps.map((step) => <li key={step}>{step}</li>)}</ol>}
           <TaskFiles files={item.files} />
           {item.type === 2 ? (
-            <PredictionAnswer item={item} result={result} savedFile={attempt.files[item.id]}
-              onRegister={(file) => update((previous) => ({
-                ...previous, files: { ...previous.files, [item.id]: file },
-              }))} />
+            <PredictionAnswer item={item} result={stale ? null : result} savedFile={attempt.files[item.id]}
+              onRegister={(file) => update((previous) => {
+                if ((previous.code[item.id] ?? MOCK_STARTER) !== result.code) return previous;
+                return { ...previous, files: { ...previous.files, [item.id]: file } };
+              })} />
           ) : (
             <ExamAnswerFields fields={item.fields} values={attempt.answers[item.id] || {}}
               onChange={(key, value) => update((previous) => ({
@@ -307,6 +309,9 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
               onChange={(value) => update((previous) => ({ ...previous, code: { ...previous.code, [item.id]: value } }))} />
             <MockRunToolbar runner={runner} onRun={run} />
             <div className="mock-console-heading"><Terminal size={15} /> 실행 결과</div>
+            {stale && (
+              <p role="status" className="stale-notice">이전 코드의 실행 결과입니다. 수정한 코드를 다시 실행하세요.</p>
+            )}
             <ExamConsole result={result} />
           </div>
         )}

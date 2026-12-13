@@ -1,6 +1,5 @@
 import { stmt, now } from "./common.mjs";
 export const AI_RECOVERY_SECONDS = 24 * 60 * 60;
-export const validConversationId = id => /^(home|t[123]-\d{2}|r\d{2}-\d{2})$/.test(id || "");
 export async function conversationEpoch(env, userId, id) {
   return (await stmt(env, "SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?", userId, id).first())?.epoch || 0;
 }

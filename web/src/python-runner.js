@@ -93,14 +93,15 @@ export function createPythonRunner({ base, createWorker, onRuntime, onRunning, o
     finish(failure(message));
     start();
   }
-  async function run({ id, code, files, dataId = id, submissionName }) {
+  async function run({ id, code, files, dataId = id, submissionName, context }) {
     if (active) return;
     if (!ready) {
       notify(failed ? "실행 환경을 다시 시작한 뒤 코드를 실행해 주세요."
         : "Python 실행 환경을 준비 중입니다. 준비가 끝나면 다시 실행해 주세요.");
       return;
     }
-    const meta = { id, code, submissionName, token: ++sequence, controller: new AbortController() };
+    // Retain caller context locally for the result callback, outside the worker message.
+    const meta = { id, code, submissionName, context, token: ++sequence, controller: new AbortController() };
     active = meta;
     onRunning({ id, stage: "데이터 준비 중…" });
     deadline(120000, () => stop("데이터 또는 라이브러리를 준비하지 못했습니다. 네트워크 상태를 확인하세요."));

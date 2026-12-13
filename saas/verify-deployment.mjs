@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
+import { appHeaders } from "./app-headers.mjs";
 
 // A successful upload can precede availability at Cloudflare's public edge.
 async function verifyHTTPS(origin, check, {
@@ -74,9 +75,11 @@ export function verifyDeployment(config, runnerOrigin, options) {
   const origin = config.vars.APP_ORIGIN;
   return verifyHTTPS(origin, async (get, json) => {
     const app = await get("/");
-    if (!app.headers.get("Content-Security-Policy")?.split(";").some(s => s.trim() === "worker-src 'none'"))
-      throw new Error("Application must disable same-origin workers");
-    await app.arrayBuffer();
+    const expected = appHeaders(await app.text(), runnerOrigin, config.vars.PAYMENTS_ENABLED === "true");
+    for (const [name, value] of Object.entries(expected)) {
+      if (name !== "Cache-Control" && app.headers.get(name) !== value)
+        throw new Error(`Application security header missing or incorrect: ${name}`);
+    }
     const health = await json("/api/health");
     if (!health.ok || health.environment !== config.vars.ENVIRONMENT ||
         health.payments !== config.vars.PAYMENTS_MODE ||

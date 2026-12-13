@@ -30,6 +30,7 @@ import { makeStudyContext, STUDY_PROMPTS } from "./study-context.js";
 import { STUDY_SHORTCUTS, loadStudyEvidence, renderStudyRecords } from "./scoped-study.js";
 import { resolveStudyFilters, studyFilterLabels } from "../../shared/study-filters.mjs";
 import StudyFilters from "./StudyFilters.jsx";
+import { MAX_CONVERSATION_TURNS } from "../../shared/ai-limits.mjs";
 
 const TutorContext = createContext(null);
 
@@ -138,6 +139,8 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
       return "홈 AI 연결을 확인한 뒤 질문해 주세요.";
     if (!historyStore.ready(problem.id))
       return "AI 대화 저장·복원이 완료된 뒤 다시 보내 주세요.";
+    if (!retryId && turns[problem.id]?.length >= MAX_CONVERSATION_TURNS)
+      return `대화가 ${MAX_CONVERSATION_TURNS}개에 도달했습니다. 내 프로필의 계정 관리에서 기록을 백업한 뒤 이 대화를 지우면 새 질문을 보낼 수 있습니다.`;
     let context;
     try {
       context = makeContext(problem, code, result, includeExecution, examReview);
@@ -695,7 +698,7 @@ export function AITutor({
                     <em>이전 코드의 실행 결과</em>
                   )}
                 </label>
-                <small>전체 CSV와 기준 풀이·정답 키는 보내지 않습니다.</small>
+                <small>완료된 최근 대화 최대 6개를 함께 보냅니다. 길면 오래된 대화부터 제외합니다. 전체 CSV와 기준 풀이·정답 키는 보내지 않습니다.</small>
               </>
             )}
           </div>

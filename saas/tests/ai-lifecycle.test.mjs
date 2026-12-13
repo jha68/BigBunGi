@@ -14,6 +14,7 @@ test("conversation deletion atomically erases recovery copies but keeps debit me
     gemini(f,{text:"ERASE_PRIVATE_ANSWER"});
     assert.equal((await f.call("/ai",{user,method:"POST",body:input})).status,200);
     const otherInput={...aiBody(),conversationId:"t1-02"}; gemini(f,{text:"KEEP_OTHER_PROBLEM"});
+    otherInput.context.problem.id = otherInput.conversationId;
     await f.call("/ai",{user,method:"POST",body:otherInput});
     const deleteResult=await f.call("/conversations/t1-01",{user,method:"DELETE",body:{revision:1,epoch:0}});
     assert.equal(deleteResult.status,200,await deleteResult.clone().text());

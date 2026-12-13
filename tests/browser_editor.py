@@ -3,9 +3,10 @@ import asyncio
 import os
 from urllib.parse import urljoin
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 from browser_smoke import verified_download
+from browser_wait import expect_condition
 
 
 async def main():
@@ -34,7 +35,7 @@ async def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
             base = os.environ.get("APP_URL", "http://127.0.0.1:4175/")
             await page.goto(urljoin(base, "#t1-01"), wait_until="networkidle")
-            await page.wait_for_function("!document.querySelector('[data-testid=run-code]').disabled", timeout=120000)
+            await expect(page.get_by_test_id("run-code")).to_be_enabled(timeout=120000)
             editor = page.locator(".code-editor .cm-editor")
             first_line = await editor.locator(".cm-content > .cm-line").first.bounding_box()
             first_number = await editor.locator(".cm-lineNumbers").get_by_text("1", exact=True).bounding_box()
@@ -52,7 +53,7 @@ async def main():
             return editor
 
         async def expect_code(page, source):
-            await page.wait_for_function(
+            await expect_condition(page,
                 "source => [...document.querySelectorAll('.code-editor .cm-line')].map(line => line.textContent).join('\\n') === source",
                 arg=source,
             )
@@ -178,10 +179,8 @@ async def main():
         async def run_shortcut(page, editor, shortcut, marker):
             before = await editor.inner_text()
             await editor.press(shortcut)
-            await page.wait_for_function(
-                "marker => document.querySelector('.console-output')?.textContent.includes(marker)", arg=marker, timeout=30000,
-            )
-            await page.wait_for_function("!!document.querySelector('[data-testid=run-code]') && !document.querySelector('[data-testid=run-code]').disabled")
+            await expect(page.locator(".console-output")).to_contain_text(marker, timeout=30000)
+            await expect(page.get_by_test_id("run-code")).to_be_enabled(timeout=30000)
             assert await editor.inner_text() == before, "Run shortcut changed the source / inserted a blank line"
             assert await page.get_by_test_id("python-error").count() == 0
 
@@ -204,7 +203,7 @@ async def main():
         await page.mouse.down()
         await page.mouse.move(last["x"]+160, last["y"]+last["height"]/2, steps=12)
         await page.mouse.up()
-        await page.wait_for_function("document.querySelectorAll('.code-editor .cm-selectionBackground').length >= 2")
+        await expect(page.locator(".code-editor .cm-selectionBackground").nth(1)).to_be_attached()
         selected = await page.evaluate("getSelection().toString()")
         assert "read_csv" in selected, selected
         focused = await page.locator(".code-editor .cm-selectionBackground").first.evaluate(
@@ -214,7 +213,7 @@ async def main():
         assert focused["outline"] != "none", focused
         await page.screenshot(path="/tmp/bigbungi-code-selection.png", full_page=True)
         await page.get_by_role("button", name="코드 글자 크기 키우기").click()
-        await page.wait_for_function("!document.querySelector('.code-editor .cm-editor').classList.contains('cm-focused')")
+        await expect(page.locator(".code-editor .cm-editor")).not_to_contain_class("cm-focused")
         blurred = await page.locator(".code-editor .cm-selectionBackground").first.evaluate("e => getComputedStyle(e).backgroundColor")
         assert blurred == "rgba(198, 244, 50, 0.17)", blurred
         print("PASS: mouse-drag selection stays clearly highlighted while focused and after blur.", flush=True)
@@ -243,8 +242,8 @@ async def main():
         await editor.click()
         before = await editor.inner_text()
         await editor.press("Control+Enter")
-        await page.wait_for_function("!!document.querySelector('.collected-answers')", timeout=30000)
-        await page.wait_for_function("!!document.querySelector('[data-testid=run-code]') && !document.querySelector('[data-testid=run-code]').disabled")
+        await expect(page.locator(".collected-answers")).to_be_attached(timeout=30000)
+        await expect(page.get_by_test_id("run-code")).to_be_enabled(timeout=30000)
         assert await editor.inner_text() == before
         await page.get_by_test_id("grade-code").click()
         await page.wait_for_selector('[data-testid=grade-result].passed')

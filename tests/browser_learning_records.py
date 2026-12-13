@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlparse
 
 from playwright.async_api import async_playwright, expect
+from browser_wait import expect_condition
 
 BASE = os.environ.get("APP_URL", "http://127.0.0.1:3000").rstrip("/")
 assert urlparse(BASE).hostname in ("127.0.0.1", "localhost")
@@ -56,9 +57,9 @@ async def guest(browser):
         await b.goto(f"{BASE}/#t1-02")
         editor_b = await notes_tab(b)
         await editor_a.fill("guest-note-on-one")
-        await a.wait_for_function("JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice')).notes['t1-01'] === 'guest-note-on-one'")
+        await expect_condition(a, "JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice')).notes['t1-01'] === 'guest-note-on-one'")
         await editor_b.fill("guest-note-on-two")
-        await b.wait_for_function("JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice')).notes['t1-02'] === 'guest-note-on-two'")
+        await expect_condition(b, "JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice')).notes['t1-02'] === 'guest-note-on-two'")
         cache = await b.evaluate("JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice')).notes")
         await a.reload()
         await a.get_by_role("tab", name="노트", exact=True).click()
@@ -69,13 +70,13 @@ async def guest(browser):
         await a.get_by_role("button", name="노트 편집", exact=True).click()
         await editor_a.fill("")
         await editor_b.fill("revised-second-note")
-        await b.wait_for_function("""() => {
+        await expect_condition(b, """() => {
             const {notes} = JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice'));
             return notes['t1-01'] === '' && notes['t1-02'] === 'revised-second-note';
         }""")
         await editor_a.fill("guest-note-on-one")
         await editor_b.fill("guest-note-on-two")
-        await b.wait_for_function("""() => {
+        await expect_condition(b, """() => {
             const {notes} = JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice'));
             return notes['t1-01'] === 'guest-note-on-one' && notes['t1-02'] === 'guest-note-on-two';
         }""")
@@ -117,7 +118,7 @@ async def solution(browser):
         normal_description = await scenario.inner_text()
         release.set()
         await expect(page.get_by_role("button", name="해설 보기", exact=True)).to_be_enabled()
-        await page.wait_for_function("JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice')).progress['t1-01']?.viewed === true")
+        await expect_condition(page, "JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice')).progress['t1-01']?.viewed === true")
         await expect(page.get_by_role("tab", name="문제", exact=True)).to_have_attribute("aria-selected", "true")
         await expect(scenario).to_have_text(normal_description)
         await page.locator(".question-list .question-link").first.click()
@@ -131,7 +132,7 @@ async def solution(browser):
         await asyncio.wait_for(started.wait(), 5)
         await notes_tab(page)
         release.set()
-        await page.wait_for_function("JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice')).progress['t1-02']?.viewed === true")
+        await expect_condition(page, "JSON.parse(localStorage.getItem('bigbungi.saas.guest.practice')).progress['t1-02']?.viewed === true")
         await expect(page.get_by_role("tab", name="노트", exact=True)).to_have_attribute("aria-selected", "true")
         print("Late solutions were cached without changing the next problem or the selected notes tab.", flush=True)
     finally:

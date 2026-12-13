@@ -1,9 +1,14 @@
-const PRACTICE_PROBLEM_ID = /^t[123]-\d{2}$/;
+import { MAX_CONVERSATION_TURNS } from "../shared/ai-limits.mjs";
+
+const PRACTICE_PROBLEM_ID = /^(?:t1-(?:0[1-9]|[12]\d|30)|t[23]-(?:0[1-9]|10))$/;
 const MOCK_PROBLEM_ID = /^r(?:0[2-5]-(?:0[1-9]|1[0-4])|(?:0[6-9]|1[0-2])-0[1-6])$/;
 const MOCK_ROUND = /^(?:[2-9]|1[0-2])$/;
 
+export const validConversationId = id => typeof id === "string" &&
+  (id === "home" || PRACTICE_PROBLEM_ID.test(id) || MOCK_PROBLEM_ID.test(id));
+
 export function validConversation(turns) {
-  if (!Array.isArray(turns) || turns.length > 200) return false;
+  if (!Array.isArray(turns) || turns.length > MAX_CONVERSATION_TURNS) return false;
   const ids = new Set();
   return turns.every((turn) => {
     if (!turn || typeof turn !== "object" || Array.isArray(turn)) return false;
@@ -58,7 +63,6 @@ export function validConversation(turns) {
 function validProblemKeys(values, allowMock) {
   const ids = Object.keys(values);
   return (
-    ids.filter((id) => PRACTICE_PROBLEM_ID.test(id)).length <= 100 &&
     ids.every((id) => PRACTICE_PROBLEM_ID.test(id) || (allowMock && MOCK_PROBLEM_ID.test(id)))
   );
 }

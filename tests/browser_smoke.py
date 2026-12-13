@@ -9,6 +9,7 @@ from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import async_playwright, expect
 from browser_profile import expect_profile
+from browser_wait import expect_condition
 
 ROOT=Path(__file__).resolve().parent.parent
 CACHE=ROOT/'.runtime'/'cdn-cache'
@@ -48,7 +49,8 @@ async def main():
         page_errors=[]
         page.on('pageerror',lambda e:page_errors.append(str(e)))
         await page.goto(urljoin(base, '#t1-01'),wait_until='networkidle')
-        await page.wait_for_function("!document.querySelector('[data-testid=run-code]').disabled",timeout=120000)
+        run_button = page.get_by_test_id('run-code')
+        await expect(run_button).to_be_enabled(timeout=120000)
         print('REAL RUNTIME READY:',await page.get_by_test_id('runtime-status').inner_text(),flush=True)
         await page.set_viewport_size({'width':1366,'height':768})
         assert await page.evaluate('document.documentElement.scrollHeight <= innerHeight'), 'Practice page overflows desktop viewport'
@@ -59,7 +61,7 @@ async def main():
         await page.screenshot(path='/tmp/bigbungi-desktop.png',full_page=True)
         async def check_mobile():
             await page.set_viewport_size({'width':390,'height':844})
-            await page.wait_for_function("getComputedStyle(document.querySelector('.main-shell')).marginLeft === '0px'")
+            await expect(page.locator('.main-shell')).to_have_css('margin-left', '0px')
             assert await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Mobile overflow'
             switcher = page.get_by_role('group', name='풀이 화면 선택')
             await expect(page.locator('.problem-panel')).to_be_visible()
@@ -77,12 +79,12 @@ async def main():
             await switcher.get_by_role('button', name='코드·채점').click()
             assert await editor.inner_text() == code
             await page.get_by_role('button',name='문제 목록 열기').click()
-            await page.wait_for_function("document.querySelector('.sidebar').getBoundingClientRect().x >= -0.1")
+            await expect_condition(page, "document.querySelector('.sidebar').getBoundingClientRect().x >= -0.1")
             await expect(page.get_by_role('dialog', name='문제 메뉴')).to_be_visible()
             await expect(page.locator('.main-shell')).to_have_attribute('inert', '')
             await page.get_by_role('button',name='문제 목록 닫기',exact=True).click()
             await expect(page.get_by_role('button',name='문제 목록 열기')).to_be_focused()
-            await page.wait_for_function("!document.querySelector('.sidebar').classList.contains('open')")
+            await expect(page.locator('.sidebar')).not_to_contain_class('open')
             await page.screenshot(path='/tmp/bigbungi-mobile.png',full_page=True)
             print('Mobile overflow, drawer opening/closing and layout passed.',flush=True)
         if os.environ.get('BROWSER_MODE')=='mobile':
@@ -106,10 +108,10 @@ async def main():
 
         async def execute(source):
             await put_code(source)
-            await page.wait_for_function("!!document.querySelector('[data-testid=run-code]') && !document.querySelector('[data-testid=run-code]').disabled",timeout=120000)
-            await page.get_by_test_id('run-code').click()
+            await expect(run_button).to_be_enabled(timeout=120000)
+            await run_button.click()
             await page.wait_for_selector('.execution-badge',timeout=120000)
-            await page.wait_for_function("!!document.querySelector('[data-testid=run-code]') && !document.querySelector('[data-testid=run-code]').disabled",timeout=150000)
+            await expect(run_button).to_be_enabled(timeout=150000)
 
         await execute('print("hello real Python")\nraise ValueError("실제 오류 확인")')
         assert 'ValueError: 실제 오류 확인' in await page.get_by_test_id('python-error').inner_text()
@@ -125,7 +127,7 @@ async def main():
                 if kind!=int((await page.locator('.problem-kicker .badge').inner_text())[4]):
                     await page.locator('.type-button').nth(kind-1).click()
                 await page.locator('.question-link').nth(number-1).click()
-                await page.wait_for_function("title => document.querySelector('.problem-heading h2')?.textContent === title",arg=titles[pid])
+                await expect(page.locator('.problem-heading h2')).to_have_text(titles[pid], timeout=30000)
                 await page.wait_for_selector('.code-editor .cm-content')
                 solution=json.loads((ROOT/'web/public/content/solutions'/f'{pid}.json').read_text())
                 await execute(solution['code'])
@@ -151,9 +153,9 @@ async def main():
         await put_code('while True:\n    pass')
         await page.get_by_test_id('run-code').click()
         await page.get_by_role('button',name='중지',exact=True).wait_for()
-        await page.wait_for_function("document.querySelector('[data-testid=runtime-status]').textContent.includes('코드 실행 중')")
+        await expect(page.get_by_test_id('runtime-status')).to_contain_text('코드 실행 중', timeout=30000)
         await page.get_by_role('button',name='중지',exact=True).click()
-        await page.wait_for_function("!!document.querySelector('[data-testid=run-code]') && !document.querySelector('[data-testid=run-code]').disabled",timeout=120000)
+        await expect(run_button).to_be_enabled(timeout=120000)
         assert 'while True' in await page.locator('.cm-content').inner_text()
         print('Worker stop/recovery and draft preservation verified.',flush=True)
         await check_mobile()

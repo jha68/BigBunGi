@@ -481,12 +481,12 @@ function AccountDialog({ kind, user, busy, error, unsaved, onClose, onBackup, on
   </Dialog>;
 }
 
-export function SaaSProfile({ solved, total }) {
+export function SaaSProfile({ solved, total, practiceSaveFailed }) {
   const saas = useSaaS();
   const [open, setOpen] = useState(false);
   const status = saas.user ? {
     saved: "서버 저장됨", saving: "저장 중…", pending: "저장 대기", error: "저장 실패", conflict: "기록 충돌",
-  }[saas.status] : "이 브라우저에 저장";
+  }[saas.status] : practiceSaveFailed ? "브라우저 저장 실패" : "이 브라우저에 저장";
   const connecting = ["checking", "slow"].includes(saas.connection.status);
   function openAction(action) {
     setOpen(false);

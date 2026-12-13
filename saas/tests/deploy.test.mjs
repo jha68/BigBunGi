@@ -11,8 +11,32 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { splitAssets } from "../build.mjs";
+import { configureRunnerAssets, splitAssets } from "../build.mjs";
+import { appHeaders } from "../app-headers.mjs";
 import { deploymentConfig, deploymentSecrets, prepareReleaseSecrets, runnerDeployment } from "../deploy.mjs";
+const theme = "\n  document.documentElement.dataset.theme = 'bright';\n";
+const html = `<script id="theme-init">${theme}</script>`;
+
+test("the account page permits only the theme bootstrap, local resources and the configured Python frame", () => {
+  const runner = "https://bigbungi-python-production.example.workers.dev";
+  const hash = createHash("sha256").update(theme).digest("base64");
+  const headers = appHeaders(html.replaceAll("\n", "\r\n"), runner);
+  const policy = headers["Content-Security-Policy"].split("; ");
+  for (const rule of [
+    "default-src 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
+    "worker-src 'none'", "frame-src " + runner, "connect-src 'self'", "form-action 'self'",
+    `script-src 'self' 'sha256-${hash}'`, "script-src-attr 'none'",
+    "style-src 'self' 'unsafe-inline'", "font-src 'self' data:", "img-src 'self' data:",
+  ]) assert.ok(policy.includes(rule), rule);
+  assert.equal(headers["X-Frame-Options"], "DENY");
+  assert.equal(headers["X-Content-Type-Options"], "nosniff");
+  assert.equal(headers["Referrer-Policy"], "same-origin");
+  assert.match(headers["Permissions-Policy"], /camera=\(\), microphone=\(\), geolocation=\(\)/);
+  assert.doesNotMatch(headers["Content-Security-Policy"], /tosspayments/);
+  assert.throws(() => appHeaders("<script>example()</script>", runner), /theme initialization/);
+  assert.throws(() => appHeaders(html, runner + "/path"), /runner origin/);
+});
+
 test("only the runner serves Pyodide assets and preserves public paths and hashes", async () => {
   const temp = await mkdtemp(join(tmpdir(), "bigbungi-assets-"));
   try {
@@ -20,6 +44,7 @@ test("only the runner serves Pyodide assets and preserves public paths and hashe
       target = join(temp, "target"),
       generated = join(temp, "generated");
     await mkdir(join(source, "pyodide/0.27.7"), { recursive: true });
+    await writeFile(join(source, "index.html"), html);
     await writeFile(join(source, "pyodide/0.27.7/pyodide.js"), "static loader");
     await writeFile(join(source, "python-worker.js"), "worker");
     await writeFile(
@@ -62,7 +87,17 @@ test("only the runner serves Pyodide assets and preserves public paths and hashe
     await assert.rejects(stat(join(target, "assets/python-worker.js")));
     assert.equal(await readFile(join(target, "runner/python-worker.js"), "utf8"), "worker");
     await assert.rejects(stat(join(target, "runner/edition.json")));
-    assert.match(await readFile(join(target, "assets/_headers"), "utf8"), /Cache-Control: public, max-age=0, must-revalidate, no-transform/);
+    const local = await readFile(join(target, "assets/_headers"), "utf8");
+    assert.match(local, /Cache-Control: public, max-age=0, must-revalidate, no-transform/);
+    assert.match(local, /frame-src http:\/\/localhost:3001;/);
+    assert.doesNotMatch(local, /tosspayments/);
+    const runner = "https://bigbungi-python-staging.example.workers.dev";
+    await configureRunnerAssets(target, "https://staging.example", runner, true);
+    const paid = await readFile(join(target, "assets/_headers"), "utf8");
+    assert.ok(paid.includes("frame-src " + runner + " https://*.tosspayments.com;"));
+    assert.ok(paid.includes(" https://js.tosspayments.com;"));
+    assert.ok(paid.includes("connect-src 'self' https://*.tosspayments.com;"));
+    assert.doesNotMatch(paid, /localhost/);
     await assert.rejects(stat(join(source, "_headers")));
     await writeFile(
       join(source, "pyodide/0.27.7/manifest.json"),

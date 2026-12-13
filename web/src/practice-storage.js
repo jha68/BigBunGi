@@ -44,9 +44,10 @@ export function mergePracticeEdit(stored, previous, next) {
 }
 
 export function createPracticeWriter(key, initial, fromServer) {
-  let previous = initial, first = true, pending = 0;
+  let previous = initial, first = true, pending = 0, failed = false;
   return {
     get pending() { return pending > 0; },
+    get failed() { return failed; },
     async save(next, signal) {
       pending++;
       try {
@@ -61,6 +62,10 @@ export function createPracticeWriter(key, initial, fromServer) {
           previous = next;
           first = false;
         });
+        if (!signal.aborted) failed = false;
+      } catch (error) {
+        if (!signal.aborted) failed = true;
+        throw error;
       } finally {
         pending--;
       }

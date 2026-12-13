@@ -12,8 +12,13 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve, relative } from "node:path";
 import { frameHTML, staticHeaders } from "./runner/http.mjs";
+import { appHeaders } from "./app-headers.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
-export async function configureRunnerAssets(target, appOrigin, runnerOrigin) {
+export async function configureRunnerAssets(target, appOrigin, runnerOrigin, payments = false) {
+  const html = await readFile(resolve(target, "assets/index.html"), "utf8");
+  const headers = appHeaders(html, runnerOrigin, payments);
+  await writeFile(resolve(target, "assets/_headers"),
+    "/*\n" + Object.entries(headers).map(([name, value]) => `  ${name}: ${value}\n`).join(""));
   await writeFile(resolve(target, "runner/frame.html"), frameHTML(appOrigin));
   await writeFile(resolve(target, "runner/_headers"), staticHeaders(appOrigin));
   await writeFile(resolve(target, "assets/python-runner.json"), JSON.stringify({ origin: runnerOrigin }));
@@ -26,13 +31,6 @@ export async function splitAssets(source, target, generated) {
   await mkdir(target, { recursive: true });
   await mkdir(generated, { recursive: true });
   await cp(source, resolve(target, "assets"), { recursive: true });
-  // Custom Domains may inject Cloudflare Web Analytics into browser responses.
-  // Keep the learning app self-contained and preserve the built asset bytes.
-  // https://developers.cloudflare.com/web-analytics/faq/
-  await writeFile(
-    resolve(target, "assets/_headers"),
-    "/*\n  Cache-Control: public, max-age=0, must-revalidate, no-transform\n  Content-Security-Policy: worker-src 'none'\n",
-  );
   const manifest = JSON.parse(
     await readFile(resolve(source, "pyodide/0.27.7/manifest.json")),
   );

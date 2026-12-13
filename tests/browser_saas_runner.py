@@ -21,9 +21,14 @@ async def main():
         await context.add_cookies([{"name": "app_marker", "value": "fixture", "url": BASE, "httpOnly": True}])
         requests, errors, outside = [], [], []
         bad_config = False
+        data_ready, grading_ready = asyncio.Event(), asyncio.Event()
 
         async def local_only(route):
             url = urlsplit(route.request.url)
+            if url.path == "/content/data/t1-01/customers.csv":
+                await asyncio.wait_for(data_ready.wait(), timeout=20)
+            if url.path == "/content/grading.json":
+                await asyncio.wait_for(grading_ready.wait(), timeout=20)
             if bad_config and route.request.url == BASE + "/python-runner.json":
                 await route.fulfill(json={"origin": BASE})
             elif url.scheme in ("http", "https") and url.netloc not in (urlsplit(BASE).netloc, urlsplit(origin).netloc):
@@ -50,10 +55,35 @@ async def main():
         solution = json.loads((ROOT / "web/public/content/solutions/t1-01.json").read_text())["code"]
         await edit(solution)
         await run.click()
+        # Hold the first dataset until an edit is made during the active run.
+        await page.get_by_role("tab", name="답안 제출").click()
+        answer = page.locator(".numeric-answers input").first
+        await answer.fill("12345")
+        data_ready.set()
+        await expect(run).to_be_enabled(timeout=90000)
+        await expect(answer).to_have_value("12345")
+
+        await run.click()
         await expect(page.locator(".execution-badge.success")).to_be_visible(timeout=90000)
-        await page.get_by_test_id("grade-code").click()
-        await expect(page.get_by_test_id("grade-result")).to_contain_text("정답")
+        grade = page.get_by_test_id("grade-code")
+        verdict = page.get_by_test_id("grade-result")
+        await grade.click()
+        correct = await answer.input_value()
+        assert correct and correct != "12345"
+        await answer.fill("12345")
+        grading_ready.set()
+        await expect(grade).to_be_enabled()
+        await expect(verdict).to_have_count(0)
+        await answer.fill(correct)
+        await grade.click()
+        await expect(verdict).to_contain_text("정답")
+        await answer.fill("12345")
+        await expect(verdict).to_have_count(0)
+        await answer.fill(correct)
+        await grade.click()
+        await expect(verdict).to_contain_text("정답")
         await edit('import statsmodels.api as sm\nimport matplotlib.pyplot as plt\nplt.plot([1, 2, 3])')
+        await expect(verdict).to_have_count(0)
         await run.click()
         await expect(page.locator(".result-plot")).to_be_visible(timeout=120000)
         await edit("while True:\n    pass")
@@ -68,9 +98,19 @@ async def main():
         await page.get_by_role("button", name="응시 준비", exact=True).first.click()
         await page.get_by_role("button", name="시험 시작", exact=True).click(timeout=120000)
         await page.locator(".mock-number").nth(3).click()
-        await edit('import pandas as pd\ntest = pd.read_csv("data/test.csv")\npd.DataFrame({"pred": [1] * len(test)}).to_csv("result.csv", index=False)')
-        await page.get_by_role("button", name="코드 실행", exact=True).click()
-        await page.get_by_role("button", name="답안 파일 등록", exact=True).click(timeout=90000)
+        csv_code = 'import pandas as pd\ntest = pd.read_csv("data/test.csv")\npd.DataFrame({"pred": [1] * len(test)}).to_csv("result.csv", index=False)'
+        mock_run = page.get_by_role("button", name="코드 실행", exact=True)
+        register = page.get_by_role("button", name="답안 파일 등록", exact=True)
+        await edit(csv_code)
+        await mock_run.click()
+        await expect(register).to_be_enabled(timeout=90000)
+        await edit(csv_code.replace("[1]", "[0]"))
+        await expect(register).to_be_disabled()
+        await expect(page.locator(".mock-editor .stale-notice")).to_be_visible()
+        await mock_run.click()
+        await register.click(timeout=90000)
+        await edit(csv_code)
+        await expect(page.get_by_role("button", name="새 파일로 교체", exact=True)).to_be_disabled()
         await expect(page.locator(".mock-prediction")).to_contain_text("답안 등록됨")
 
         # A bad address must leave the editor usable; retry must use the configured isolated runtime.
