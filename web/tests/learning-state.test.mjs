@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import {
   sameState,
   normalizeState,
+  unsavedLearningItems,
   rebaseLearningState,
   resumePracticeId,
 } from "../src/learning-state.js";
-import { mergeMockRecords } from "../src/mock-records.js";
+import { mergeMockRecords, reconcileImportedExam } from "../src/mock-records.js";
 
 test("resume uses the last practice question or recovers legacy work when home was saved", () => {
   const catalog = ["t1-01", "t1-02", "t3-01"].map(id => ({ id }));
@@ -122,4 +123,31 @@ test("editing one question does not advance a neighboring legacy draft's timesta
     assert.equal(merged["r12-01"].code, "new 1");
     assert.deepEqual(merged["r12-02"], { code: "new 2", updatedAt: 20, bestEarned: 10 });
   }
+});
+
+test("explicit guest import can clear the last remote round without losing an active local exam", () => {
+  const cached = {
+    active: { id: "active" }, completed: { 11: { id: "old" }, 12: { id: "unrelated" } },
+    retryMarks: { 11: ["r11-01"] }, retryMarkTimes: { 11: 20 },
+  };
+  const remote = normalizeState({ mockExam: { completed: {} } });
+  const updated = reconcileImportedExam(cached, remote.mockExam, [
+    { path: ["mockExam", "completed", "11"] },
+    { path: ["mockExam", "retryMarks", "11", "r11-01"] },
+  ]);
+  assert.deepEqual(updated.completed, { 12: cached.completed[12] });
+  assert.deepEqual(updated.retryMarks[11], []);
+  assert.equal(updated.retryMarkTimes[11], 0);
+  assert.equal(updated.active, cached.active);
+  assert.equal(cached.completed[11].id, "old");
+});
+
+test("logout lists changed or removed fields once and ignores navigation and empty exam records", () => {
+  const saved = { selected: "home", notes: { "t1-01": "삭제 예정" }, answers: { "t1-02": { a: 1, b: 2 } } };
+  const local = { selected: "t1-02", answers: { "t1-02": { a: 3, b: 4 } }, mockExam: { completed: {} } };
+  assert.deepEqual(unsavedLearningItems(local, saved), ["t1-02 · 답안", "t1-01 · 노트"]);
+  assert.deepEqual(unsavedLearningItems({ ...saved, selected: "t1-01" }, saved), []);
+  assert.deepEqual(unsavedLearningItems({ mockExam: { retryMarks: { 2: ["r02-01"] } } }, {}), [
+    "모의시험 결과·재풀이 표시",
+  ]);
 });

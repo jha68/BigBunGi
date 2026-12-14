@@ -1,3 +1,4 @@
+import { validAnswerText } from "../shared/ai-limits.mjs";
 export const PRACTICE_AI_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 export async function workersAiAnswer(binding, payload, signal) {
@@ -31,7 +32,7 @@ export async function workersAiAnswer(binding, payload, signal) {
     // Native text results use token usage in place of a completion finish reason.
     const complete = stop === "stop" || (!choice && stop == null &&
       Number.isSafeInteger(generated) && generated > 0 && generated < maxTokens);
-    if (!complete || typeof text !== "string" || !text.trim() || text.length > 60000)
+    if (!complete || !validAnswerText(text))
       throw new Error("Workers AI response did not complete.");
     return text.trim();
   } finally {

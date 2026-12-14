@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generate } from "../credits.mjs";
+import { generate } from "../ai-generation.mjs";
 import { features } from "../features.mjs";
 import { PRACTICE_AI_MODEL } from "../practice-ai.mjs";
 import { verifyPracticeAI } from "../verify-practice-ai.mjs";
@@ -56,6 +56,8 @@ test("Workers AI partial responses are not charged, and legacy home requests are
   const complete = await generate(requestFor(input), env, user.id);
   assert.equal((await complete.json()).text, "완료 답변");
   const replay = await generate(requestFor(input), env, user.id);
-  assert.equal((await replay.json()).replayed, true);
+  const recovered = await (await f.call("/ai/" + input.requestId, { user })).json();
+  assert.deepEqual(recovered, { status: "succeeded", text: "완료 답변", truncated: false, requestId: input.requestId });
+  assert.deepEqual(await replay.json(), { ...recovered, replayed: true });
   assert.equal((await (await f.call("/session", { user })).json()).entitlements.total, 9);
 });

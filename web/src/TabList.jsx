@@ -18,3 +18,15 @@ export default function TabList({ label, className, listRef, children }) {
 
   return <div role="tablist" aria-label={label} className={className} ref={listRef} onKeyDown={moveFocus}>{children}</div>;
 }
+
+export function TabButton({ active, className = "", ...props }) {
+  return (
+    <button
+      {...props}
+      role="tab"
+      tabIndex={active ? 0 : -1}
+      aria-selected={active}
+      className={active ? ("active " + className).trim() : className}
+    />
+  );
+}

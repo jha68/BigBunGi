@@ -2,6 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fixture, state, turn } from "./helpers.mjs";
 import worker from "../worker.mjs";
+import { validConversation } from "../record-validation.mjs";
+import { MAX_ANSWER_CHARS, MAX_QUESTION_CHARS } from "../../shared/ai-limits.mjs";
+
+test("saved turns enforce the shared text limits, unique IDs and recovery metadata together", () => {
+  const entry = {
+    ...turn, question: "가".repeat(MAX_QUESTION_CHARS), answer: "나".repeat(MAX_ANSWER_CHARS),
+    aiRequestId: "test-request", aiTerminal: true, aiUnavailable: "expired",
+  };
+  assert.ok(validConversation([entry], "t1-01"));
+  assert.equal(validConversation([entry, entry], "t1-01"), false);
+  for (const changes of [
+    { aiRequestId: ["test-request"] }, { aiTerminal: "false" }, { aiUnavailable: "new" },
+    { question: entry.question + "?" }, { answer: entry.answer + "!" }, { unexpected: true },
+  ]) assert.equal(validConversation([{ ...entry, ...changes }], "t1-01"), false);
+});
 
 test("record throttling keeps read, edit, import, deletion and other accounts independent", async t => {
   const simple = { limit: 1, period: 10 };

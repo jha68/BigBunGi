@@ -19,12 +19,7 @@ from bigbungi.datasets import generate
 
 
 def original_problem_hash(problem):
-    """Exclude only metadata which prepare() adds to the in-memory file specs."""
-    p = json.loads(json.dumps(problem))
-    for file in p['files']:
-        for key in ('rows', 'missing', 'preview'):
-            file.pop(key, None)
-    return hashlib.sha256(json.dumps(p, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(problem, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 class ContentTests(unittest.TestCase):

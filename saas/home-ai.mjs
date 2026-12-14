@@ -1,3 +1,4 @@
+import { validAnswerText, MAX_QUESTION_CHARS } from "../shared/ai-limits.mjs";
 import { body, fail, json, PublicError } from "./common.mjs";
 import { homeAiEnabled } from "./features.mjs";
 import { STUDY_INPUT_TARGET, STUDY_SCOPES, STUDY_SOURCES, studyProblemId, studyTokenEstimate } from "../shared/study-filters.mjs";
@@ -70,7 +71,7 @@ async function openAI(key, path, payload, signal) {
 export async function routeHomeQuestion(request, env, userId) {
   if (!homeAiEnabled(env)) fail(503, "홈 AI를 준비 중입니다.");
   const { question } = (await body(request, 20000)) || {};
-  if (typeof question !== "string" || !question.trim() || question.length > 4000)
+  if (typeof question !== "string" || !question.trim() || question.length > MAX_QUESTION_CHARS)
     fail(400, "질문을 4,000자 이내로 입력해 주세요.");
   const limit = await env.HOME_AI_LIMITER.limit({ key: userId });
   if (!limit.success) return json({ error: "홈 AI 요청이 많습니다. 잠시 후 다시 시도해 주세요." },
@@ -115,7 +116,7 @@ async function decideHomeQuestion(key, question, signal) {
 }
 
 export function makeHomeAnswer(question, context) {
-  if (typeof question !== "string" || !question.trim() || question.length > 4000 ||
+  if (typeof question !== "string" || !question.trim() || question.length > MAX_QUESTION_CHARS ||
       !context || !Array.isArray(context.documents) || !context.documents.length || context.documents.length > 600 ||
       (context.whole !== undefined && typeof context.whole !== "boolean"))
     fail(400, "보낼 질문과 참고 기록을 확인해 주세요.");
@@ -166,7 +167,7 @@ async function responseText(key, question, documents, signal, maxOutputTokens = 
   const text = result?.output?.filter((item) => item.type === "message").flatMap((item) => item.content || [])
     .filter((part) => part.type === "output_text" && typeof part.text === "string")
     .map((part) => part.text).join("\n");
-  if (result?.status !== "completed" || !text?.trim() || text.length > 60000) throw new Error("incomplete");
+  if (result?.status !== "completed" || !validAnswerText(text)) throw new Error("incomplete");
   return text;
 }
 

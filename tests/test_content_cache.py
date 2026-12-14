@@ -9,6 +9,22 @@ from bigbungi import mock_exams, prepare
 
 
 class ContentCacheTests(unittest.TestCase):
+    def test_preview_metadata_is_only_written_to_the_public_copy(self):
+        problem = deepcopy(prepare.PROBLEMS[0])
+        original = deepcopy(problem)
+        pid = problem["id"]
+        with tempfile.TemporaryDirectory() as tmp:
+            data, public = Path(tmp) / "data", Path(tmp) / "public"
+            (data / pid).mkdir(parents=True)
+            for file in problem["files"]:
+                (data / pid / file["name"]).write_text("count\n1\n2\n")
+            with patch.multiple(prepare, PUBLIC=public, DATA=data, PROBLEMS=[problem],
+                                reference_result=Mock(return_value={}), generate=Mock(return_value={})):
+                prepare.prepare_practice()
+            built = json.loads((public / "problems" / f"{pid}.json").read_text())
+            self.assertEqual(built["files"][0]["preview"], [{"count": 1}, {"count": 2}])
+            self.assertEqual(problem, original)
+
     def test_practice_repairs_grading_and_question_files_then_skips(self):
         problem = deepcopy(prepare.PROBLEMS[0])
         pid = problem["id"]

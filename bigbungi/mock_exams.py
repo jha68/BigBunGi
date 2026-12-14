@@ -2,14 +2,12 @@
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-import hashlib
 import json
-from pathlib import Path
 from textwrap import dedent
 
 import numpy as np
 
-from .content_cache import is_current, finish_build
+from .content_cache import finish_build, is_current, source_fingerprint, write_json
 
 
 ROUNDS = {
@@ -132,20 +130,15 @@ def prepare_mock_exams(root, reference_result, force):
     from .mock_predictions import prediction
     from .mock_questions import SHORT_QUESTIONS, work_questions
 
-    sources = [Path(__file__).with_name(name) for name in (
+    fingerprint = source_fingerprint(
         "mock_exams.py", "mock_questions.py", "mock_predictions.py", "datasets.py", "prepare.py",
-    )]
-    fingerprint = hashlib.sha256(b"".join(source.read_bytes() for source in sources)).hexdigest()
+    )
     marker = root / "build.json"
     if not force and is_current(marker, fingerprint, mock_outputs(root)):
         print(f"Mock exams are current ({len(ROUNDS)} rounds).")
         return
 
     marker.unlink(missing_ok=True)
-
-    def write_json(path, data):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
 
     index = []
     for round_number, (date, summary, sources) in reversed(ROUNDS.items()):

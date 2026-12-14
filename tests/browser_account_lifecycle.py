@@ -112,6 +112,10 @@ async def main():
         await expect_profile(other, "서버 저장됨")
         await code(page, 'print("UNSAVED_LOCAL_RECORD")')
         await expect_profile(page, "기록 충돌")
+        # Opening account settings must not dismiss an unresolved sync error.
+        await profile_action(page, "계정 관리")
+        await page.get_by_role("dialog").get_by_role("button", name="닫기", exact=True).click()
+        await expect(page.get_by_role("button", name="충돌 해결", exact=True)).to_be_visible()
         await page.get_by_role("button", name="충돌 해결", exact=True).click()
         dialog = page.get_by_role("dialog")
         await expect(dialog).to_contain_text("저장된 기록이 서로 다릅니다")

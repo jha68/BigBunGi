@@ -1,3 +1,4 @@
+import { AD_FREE_PRICE, MONTHLY_PRICE } from "../shared/pricing.mjs";
 import { now, uuid, sha256, stmt, fail, json, body, PublicError } from "./common.mjs";
 import { entitlements } from "./credits.mjs";
 import { encryptBillingKey, decryptBillingKey } from "./billing-vault.mjs";
@@ -187,213 +188,206 @@ async function charge(env, order, subscription) {
   return reconcile(env, order, payment);
 }
 
-export async function billingRoute(request, env, user, path) {
-  // Reading receipts and reserving cancellation remain available while paused.
-  if (path.startsWith("/billing/") && request.method !== "GET" &&
-      path !== "/billing/cancel" && !paymentsEnabled(env))
-    fail(503, "결제 서비스를 준비 중입니다. 무료 학습은 계속 이용할 수 있습니다.");
-  if (path === "/billing/orders" && request.method === "GET")
-    return json({
-      orders: (
-        await stmt(
-          env,
-          "SELECT id,product,amount,status,created_at,period_end FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 50",
-          user.id,
-        ).all()
-      ).results,
-    });
-  if (path === "/billing/orders" && request.method === "POST") {
-    const { product } = await body(request, 4096);
-    if (!["ad_free", "subscription"].includes(product))
-      fail(400, "상품을 확인해 주세요.");
-    const billing = product === "subscription",
-      config = keys(env, billing),
-      rights = await entitlements(env, user.id);
-    if (!billing && rights.permanentAdFree)
-      fail(409, "이미 광고 영구 제거를 보유하고 있습니다.");
-    if (billing && rights.subscription?.period_end > now())
-      fail(409, "현재 구독 기간이 남아 있습니다.");
-    if (
-      billing &&
-      (await stmt(
+async function listOrders(env, userId) {
+  return json({
+    orders: (
+      await stmt(
         env,
-        "SELECT id FROM orders WHERE user_id=? AND product='renewal' AND status='pending'",
-        user.id,
-      ).first())
-    )
-      fail(409, "갱신 결제 확인이 먼저 필요합니다.");
-    const id = uuid(),
-      amount = billing ? rights.firstMonthPrice : 4900;
+        "SELECT id,product,amount,status,created_at,period_end FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 50",
+        userId,
+      ).all()
+    ).results,
+  });
+}
+
+async function createOrder(request, env, userId) {
+  const { product } = await body(request, 4096);
+  if (!["ad_free", "subscription"].includes(product)) fail(400, "상품을 확인해 주세요.");
+  const isSubscription = product === "subscription",
+    config = keys(env, isSubscription),
+    rights = await entitlements(env, userId);
+  if (!isSubscription && rights.permanentAdFree) fail(409, "이미 광고 영구 제거를 보유하고 있습니다.");
+  if (isSubscription && rights.subscription?.period_end > now())
+    fail(409, "현재 구독 기간이 남아 있습니다.");
+  if (
+    isSubscription &&
+    (await stmt(
+      env,
+      "SELECT id FROM orders WHERE user_id=? AND product='renewal' AND status='pending'",
+      userId,
+    ).first())
+  )
+    fail(409, "갱신 결제 확인이 먼저 필요합니다.");
+  const id = uuid(),
+    amount = isSubscription ? rights.firstMonthPrice : AD_FREE_PRICE;
+  const customerKey = "customer_" + userId;
+  await stmt(
+    env,
+    "INSERT OR IGNORE INTO orders(id,user_id,product,amount,created_at) VALUES(?,?,?,?,?)",
+    id,
+    userId,
+    product,
+    amount,
+    now(),
+  ).run();
+  if (isSubscription)
     await stmt(
       env,
-      "INSERT OR IGNORE INTO orders(id,user_id,product,amount,created_at) VALUES(?,?,?,?,?)",
-      id,
-      user.id,
-      product,
+      "UPDATE orders SET amount=? WHERE user_id=? AND product='subscription' AND status='pending' AND NOT EXISTS(SELECT 1 FROM billing_intents i WHERE i.id=orders.id AND i.billing_cipher IS NOT NULL)",
       amount,
-      now(),
+      userId,
     ).run();
-    if (billing)
-      await stmt(
-        env,
-        "UPDATE orders SET amount=? WHERE user_id=? AND product='subscription' AND status='pending' AND NOT EXISTS(SELECT 1 FROM billing_intents i WHERE i.id=orders.id AND i.billing_cipher IS NOT NULL)",
-        amount,
-        user.id,
-      ).run();
-    const order = await stmt(
+  const order = await stmt(
+    env,
+    "SELECT * FROM orders WHERE user_id=? AND product=? AND status='pending'",
+    userId,
+    product,
+  ).first();
+  if (isSubscription) {
+    await stmt(
       env,
-      "SELECT * FROM orders WHERE user_id=? AND product=? AND status='pending'",
-      user.id,
-      product,
-    ).first();
-    if (billing) {
-      await stmt(
-        env,
-        "INSERT INTO subscriptions(user_id,customer_key) VALUES(?,?) ON CONFLICT(user_id) DO NOTHING",
-        user.id,
-        "customer_" + user.id,
-      ).run();
-      await stmt(
-        env,
-        "INSERT OR IGNORE INTO billing_intents(id,customer_key) VALUES(?,?)",
-        order.id,
-        "customer_" + user.id,
-      ).run();
-    }
-    return json({
-      orderId: order.id,
-      amount: order.amount,
-      product,
-      clientKey: config.client,
-      customerKey: "customer_" + user.id,
-      successUrl:
-        env.APP_ORIGIN +
-        (billing
-          ? "/billing/billing-success?orderId=" + order.id
-          : "/billing/success"),
-      failUrl: env.APP_ORIGIN + "/billing/fail",
-      testMode: env.PAYMENTS_MODE !== "live",
-    });
-  }
-  if (path === "/billing/confirm" && request.method === "POST") {
-    const input = await body(request, 4096),
-      order = await ownOrder(env, user.id, input.orderId);
-    if (
-      order.product !== "ad_free" ||
-      input.amount !== order.amount ||
-      typeof input.paymentKey !== "string" ||
-      input.paymentKey.length > 200
-    )
-      fail(400, "결제 요청이 주문과 일치하지 않습니다.");
-    if (order.status !== "pending") return json({ order });
-    let payment;
-    try {
-      payment = await toss(
-        env,
-        false,
-        "/v1/payments/confirm",
-        {
-          paymentKey: input.paymentKey,
-          orderId: order.id,
-          amount: order.amount,
-        },
-        order.id,
-      );
-    } catch (error) {
-      if (error.providerCode !== "ALREADY_PROCESSED_PAYMENT") throw error;
-      payment = await retrieve(env, order);
-    }
-    return json({ order: await reconcile(env, order, payment) });
-  }
-  if (path === "/billing/authorize" && request.method === "POST") {
-    const input = await body(request, 4096),
-      order = await ownOrder(env, user.id, input.orderId);
-    if (order.product !== "subscription") fail(400, "구독 주문이 아닙니다.");
-    if (order.status !== "pending") return json({ order });
-    keys(env, true);
-    let intent = await stmt(
+      "INSERT INTO subscriptions(user_id,customer_key) VALUES(?,?) ON CONFLICT(user_id) DO NOTHING",
+      userId,
+      customerKey,
+    ).run();
+    await stmt(
       env,
-      "SELECT * FROM billing_intents WHERE id=?",
+      "INSERT OR IGNORE INTO billing_intents(id,customer_key) VALUES(?,?)",
       order.id,
-    ).first();
-    if (!intent || input.customerKey !== intent.customer_key)
-      fail(400, "결제 고객이 일치하지 않습니다.");
-    if (!intent.billing_cipher) {
-      if (
-        typeof input.authKey !== "string" ||
-        !input.authKey ||
-        input.authKey.length > 512
-      )
-        fail(400, "카드 인증 정보가 필요합니다.");
-      const result = await toss(
-        env,
-        true,
-        "/v1/billing/authorizations/issue",
-        { authKey: input.authKey, customerKey: intent.customer_key },
-        "issue-" + order.id,
-      );
-      if (
-        result.customerKey !== intent.customer_key ||
-        typeof result.billingKey !== "string"
-      )
-        fail(409, "카드 등록 결과가 일치하지 않습니다.");
-      const cipher = await encryptBillingKey(
-        result.billingKey,
-        env.BILLING_ENCRYPTION_KEY,
-        user.id,
-      );
-      await stmt(
-        env,
-        "UPDATE billing_intents SET billing_cipher=? WHERE id=? AND billing_cipher IS NULL",
-        cipher,
-        order.id,
-      ).run();
-      intent = await stmt(
-        env,
-        "SELECT * FROM billing_intents WHERE id=?",
-        order.id,
-      ).first();
-    }
-    await stmt(
-      env,
-      "UPDATE subscriptions SET billing_cipher=?,status='pending',cancel_at_period_end=0 WHERE user_id=? AND (period_end IS NULL OR period_end<=?)",
-      intent.billing_cipher,
-      user.id,
-      now(),
+      customerKey,
     ).run();
-    return json({ order: await charge(env, order, intent) });
   }
-  if (path === "/billing/cancel" && request.method === "POST") {
-    await stmt(
+  return json({
+    orderId: order.id,
+    amount: order.amount,
+    product,
+    clientKey: config.client,
+    customerKey,
+    successUrl:
+      env.APP_ORIGIN +
+      (isSubscription ? "/billing/billing-success?orderId=" + order.id : "/billing/success"),
+    failUrl: env.APP_ORIGIN + "/billing/fail",
+    testMode: env.PAYMENTS_MODE !== "live",
+  });
+}
+
+async function confirmPurchase(env, order, input) {
+  if (
+    order.product !== "ad_free" ||
+    input.amount !== order.amount ||
+    typeof input.paymentKey !== "string" ||
+    input.paymentKey.length > 200
+  )
+    fail(400, "결제 요청이 주문과 일치하지 않습니다.");
+  if (order.status !== "pending") return json({ order });
+  let payment;
+  try {
+    payment = await toss(
       env,
-      "UPDATE subscriptions SET status='cancelling',cancel_at_period_end=1 WHERE user_id=? AND status IN ('active','past_due')",
-      user.id,
-    ).run();
-    return json({ entitlements: await entitlements(env, user.id) });
-  }
-  if (path === "/billing/refund" && request.method === "POST") {
-    const input = await body(request, 4096),
-      order = await ownOrder(env, user.id, input.orderId);
-    if (order.status === "refunded") return json({ order });
-    if (order.status !== "paid" || !order.payment_key)
-      fail(409, "승인된 주문만 전액 환불할 수 있습니다.");
-    const payment = await toss(
-      env,
-      order.product !== "ad_free",
-      "/v1/payments/" + encodeURIComponent(order.payment_key) + "/cancel",
-      { cancelReason: "사용자 전액 환불 요청" },
-      "refund-" + order.id,
+      false,
+      "/v1/payments/confirm",
+      {
+        paymentKey: input.paymentKey,
+        orderId: order.id,
+        amount: order.amount,
+      },
+      order.id,
     );
-    return json({ order: await reconcile(env, order, payment) });
+  } catch (error) {
+    if (error.providerCode !== "ALREADY_PROCESSED_PAYMENT") throw error;
+    payment = await retrieve(env, order);
   }
-  if (path === "/billing/reconcile" && request.method === "POST") {
-    const input = await body(request, 4096),
-      order = await ownOrder(env, user.id, input.orderId);
-    return json({
-      order: await reconcile(env, order, await retrieve(env, order)),
-    });
+  return json({ order: await reconcile(env, order, payment) });
+}
+
+async function authorizeSubscription(env, order, input) {
+  if (order.product !== "subscription") fail(400, "구독 주문이 아닙니다.");
+  if (order.status !== "pending") return json({ order });
+  keys(env, true);
+  let intent = await stmt(env, "SELECT * FROM billing_intents WHERE id=?", order.id).first();
+  if (!intent || input.customerKey !== intent.customer_key) fail(400, "결제 고객이 일치하지 않습니다.");
+  if (!intent.billing_cipher) {
+    if (typeof input.authKey !== "string" || !input.authKey || input.authKey.length > 512)
+      fail(400, "카드 인증 정보가 필요합니다.");
+    const result = await toss(
+      env,
+      true,
+      "/v1/billing/authorizations/issue",
+      { authKey: input.authKey, customerKey: intent.customer_key },
+      "issue-" + order.id,
+    );
+    if (result.customerKey !== intent.customer_key || typeof result.billingKey !== "string")
+      fail(409, "카드 등록 결과가 일치하지 않습니다.");
+    const cipher = await encryptBillingKey(result.billingKey, env.BILLING_ENCRYPTION_KEY, order.user_id);
+    await stmt(
+      env,
+      "UPDATE billing_intents SET billing_cipher=? WHERE id=? AND billing_cipher IS NULL",
+      cipher,
+      order.id,
+    ).run();
+    intent = await stmt(env, "SELECT * FROM billing_intents WHERE id=?", order.id).first();
   }
-  return null;
+  await stmt(
+    env,
+    "UPDATE subscriptions SET billing_cipher=?,status='pending',cancel_at_period_end=0 WHERE user_id=? AND (period_end IS NULL OR period_end<=?)",
+    intent.billing_cipher,
+    order.user_id,
+    now(),
+  ).run();
+  return json({ order: await charge(env, order, intent) });
+}
+
+async function cancelSubscription(env, userId) {
+  await stmt(
+    env,
+    "UPDATE subscriptions SET status='cancelling',cancel_at_period_end=1 WHERE user_id=? AND status IN ('active','past_due')",
+    userId,
+  ).run();
+  return json({ entitlements: await entitlements(env, userId) });
+}
+
+async function refundOrder(env, order) {
+  if (order.status === "refunded") return json({ order });
+  if (order.status !== "paid" || !order.payment_key) fail(409, "승인된 주문만 전액 환불할 수 있습니다.");
+  const payment = await toss(
+    env,
+    order.product !== "ad_free",
+    "/v1/payments/" + encodeURIComponent(order.payment_key) + "/cancel",
+    { cancelReason: "사용자 전액 환불 요청" },
+    "refund-" + order.id,
+  );
+  return json({ order: await reconcile(env, order, payment) });
+}
+
+async function refreshOrder(env, order) {
+  return json({
+    order: await reconcile(env, order, await retrieve(env, order)),
+  });
+}
+
+// Every action on an existing order goes through the same ownership check.
+const orderActions = new Map([
+  ["/billing/confirm", confirmPurchase],
+  ["/billing/authorize", authorizeSubscription],
+  ["/billing/refund", refundOrder],
+  ["/billing/reconcile", refreshOrder],
+]);
+
+export async function billingRoute(request, env, user, path) {
+  if (!path.startsWith("/billing/")) return null;
+  // Receipts and cancellation stay available when new payments are paused.
+  if (request.method === "GET") return path === "/billing/orders" ? listOrders(env, user.id) : null;
+  if (path !== "/billing/cancel" && !paymentsEnabled(env))
+    fail(503, "결제 서비스를 준비 중입니다. 무료 학습은 계속 이용할 수 있습니다.");
+  if (request.method !== "POST") return null;
+  if (path === "/billing/cancel") return cancelSubscription(env, user.id);
+  if (path === "/billing/orders") return createOrder(request, env, user.id);
+
+  const action = orderActions.get(path);
+  if (!action) return null;
+  const input = await body(request, 4096);
+  const order = await ownOrder(env, user.id, input.orderId);
+  return action(env, order, input);
 }
 export async function webhook(request, env) {
   if (!paymentsEnabled(env)) fail(503, "결제 서비스를 준비 중입니다.");
@@ -444,9 +438,10 @@ export async function renewSubscriptions(env) {
       ).slice(0, 48);
     await stmt(
       env,
-      "INSERT OR IGNORE INTO orders(id,user_id,product,amount,created_at,period_start,period_end) VALUES(?,?,'renewal',6900,?,?,?)",
+      "INSERT OR IGNORE INTO orders(id,user_id,product,amount,created_at,period_start,period_end) VALUES(?,?,'renewal',?,?,?,?)",
       id,
       subscription.user_id,
+      MONTHLY_PRICE,
       at,
       subscription.period_end,
       nextMonth(subscription.period_end),

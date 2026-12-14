@@ -1,24 +1,8 @@
 import { stmt, now, fail, json, body } from "./common.mjs";
 import { validState, validConversation, validConversationId } from "./record-validation.mjs";
 import { conversationEpoch } from "./ai-responses.mjs";
-import { studyProblemId, validStudyScope } from "../shared/study-filters.mjs";
+import { studyProblemId } from "../shared/study-filters.mjs";
 
-const validTurns = (turns, pid) =>
-  Array.isArray(turns) &&
-  turns.every(
-    (turn) =>
-      (turn?.aiRequestId === undefined || (typeof turn.aiRequestId === "string" && /^[a-zA-Z0-9_-]{8,120}$/.test(turn.aiRequestId))) &&
-      (turn?.aiTerminal === undefined || typeof turn.aiTerminal === "boolean") &&
-      (turn?.studyScope === undefined || (pid === "home" && validStudyScope(turn.studyScope))),
-  ) &&
-  validConversation(
-    turns.map((turn) => {
-      if (!turn || typeof turn !== "object") return turn;
-      const { aiRequestId, aiTerminal, aiUnavailable, studyScope, ...value } = turn;
-      if (aiUnavailable !== undefined && !["deleted", "expired"].includes(aiUnavailable)) return null;
-      return value;
-    }),
-  );
 export async function recordRoute(request, env, userId, path) {
   if (path === "/conversations" && request.method === "GET") {
     const search = new URL(request.url).searchParams;
@@ -110,7 +94,7 @@ export async function recordRoute(request, env, userId, path) {
   if (
     !Number.isSafeInteger(value.revision) ||
     value.revision < 0 ||
-    !(field === "state" ? validState(value[field]) : validTurns(value[field], pid))
+    !(field === "state" ? validState(value[field]) : validConversation(value[field], pid))
   )
     fail(400, "저장할 기록을 확인해 주세요.");
   const result =

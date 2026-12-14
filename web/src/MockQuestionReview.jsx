@@ -80,13 +80,7 @@ export default function MockQuestionReview({
       <div id={`${id}-panel-note`} role="tabpanel" aria-labelledby={`${id}-tab-note`}
         className="mock-review-body" hidden={tab !== "note"}>
         {tab === "note" && (
-          <PracticeNotes problem={problem}
-            practiceSaveFailed={noteRecords.practiceSaveFailed}
-            value={noteRecords.notes[id] || ""}
-            highlights={noteRecords.highlights[id] || []}
-            onHighlightsChange={(items) => noteRecords.updateHighlights(id, items)}
-            onChange={(value) => noteRecords.updateNote(id, value)}
-            onAppend={(value) => noteRecords.appendNote(id, value)}
+          <PracticeNotes problem={problem} noteRecords={noteRecords}
             onOpenAI={() => {
               setTab("ai");
               tabList.current.children[1]?.focus();

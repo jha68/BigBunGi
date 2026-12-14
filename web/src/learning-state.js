@@ -41,6 +41,29 @@ export function sameState(a, b) {
   return equal(normalizeState(a), normalizeState(b));
 }
 
+const learningLabels = {
+  drafts: "코드",
+  answers: "답안",
+  notes: "노트",
+  highlights: "강조",
+  progress: "학습 결과",
+};
+
+// Summarize additions, edits and deletions once per problem and field for logout.
+export function unsavedLearningItems(snapshot, baseline) {
+  const current = normalizeState(snapshot);
+  const saved = normalizeState(baseline);
+  const items = [];
+  for (const [field, label] of Object.entries(learningLabels)) {
+    const ids = new Set([...Object.keys(current[field]), ...Object.keys(saved[field])]);
+    for (const id of ids) {
+      if (!equal(current[field][id], saved[field][id])) items.push(`${id} · ${label}`);
+    }
+  }
+  if (!equal(current.mockExam, saved.mockExam)) items.push("모의시험 결과·재풀이 표시");
+  return items;
+}
+
 // Both devices edited from baseline. Apply independent fields to the latest
 // server revision, and leave overlapping edits or replaced attempts for review.
 export function rebaseLearningState(baseline, local, remote) {

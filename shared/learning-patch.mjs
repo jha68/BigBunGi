@@ -19,6 +19,11 @@ export function validPath(path) {
     (path.length === 7 ? ["answers", "files"].includes(path[5]) : ["code", "grade", "bestEarned"].includes(path[5]));
   return path[1] === "retryMarks" && path.length === 4 && /^r\d{2}-\d{2}$/.test(path[3]) && Number(path[3].slice(1,3)) === Number(path[2]);
 }
+// Compare the submitted attempt independently of clock changes and subsequent retries.
+function submittedAttempt({ retries, updatedAt, ...submitted }) {
+  return submitted;
+}
+
 export function learningEntries(state = {}) {
   const entries = [];
   for (const field of ["drafts", "notes", "highlights", "answers", "progress"]) {
@@ -29,9 +34,8 @@ export function learningEntries(state = {}) {
     }
   }
   for (const [round, value] of Object.entries(state.mockExam?.completed || {})) {
-    const { retries, updatedAt, ...submitted } = value;
-    entries.push({ path: ["mockExam", "completed", round], after: box(submitted) });
-    for (const [id, retry] of Object.entries(retries || {})) {
+    entries.push({ path: ["mockExam", "completed", round], after: box(submittedAttempt(value)) });
+    for (const [id, retry] of Object.entries(value.retries || {})) {
       for (const [field, item] of Object.entries(retry)) {
         if (["answers", "files"].includes(field)) {
           for (const [key, answer] of Object.entries(item || {}))
@@ -73,8 +77,7 @@ export function readPatchValue(state, path) {
   if (path[0] === "mockExam" && path[1] === "completed") {
     const attempt = state.mockExam?.completed?.[path[2]];
     if (!attempt) return box(undefined);
-    const { retries, updatedAt, ...submitted } = attempt;
-    return box(submitted);
+    return box(submittedAttempt(attempt));
   }
   return box(path.reduce((value, key) => value?.[key], state));
 }

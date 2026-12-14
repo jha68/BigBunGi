@@ -104,21 +104,30 @@ APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python 
 
 ## 파일 구성
 
+[2026년 12월 코드 리뷰와 리팩터링 기록](docs/refactoring-review-2026-12-14.md)에서 모듈을 분리한 이유와 검증 결과를 확인할 수 있습니다.
+
 | 경로 | 역할 |
 |---|---|
 | `docs/saas-deployment.md` | 로컬 검증, 스테이징 설정, 운영 출시 절차 |
 | `saas/` | Google 로그인·계정 D1·AI 원장·토스 결제·R2 배포 |
-| `web/src/SaaSGate.jsx` | SaaS 계정 전환·이용권·광고 위치·결제 화면 |
+| `saas/ai-generation.mjs` · `saas/ai-prompts.mjs` | AI 요청 검증·모델 입력 구성·제공업체 호출 |
+| `saas/credits.mjs` · `saas/ai-responses.mjs` | AI 사용권 예약·차감·취소와 응답 복구 |
+| `saas/billing.mjs` · `shared/pricing.mjs` | 주문 소유자 확인·결제·갱신과 공통 상품 가격 |
+| `shared/` | 브라우저와 서버가 공유하는 학습 기록 변경 형식, AI 대화·입력 한도·복구 규칙 |
+| `web/src/SaaSGate.jsx` · `web/src/AccountDialogs.jsx` | 계정 전환·동기화와 계정 관리 대화상자 |
+| `web/src/Billing.jsx` | 이용권·광고 위치·결제 화면 |
 | `tests/browser_saas.py` | 동일 브라우저 계정 전환과 SaaS UI 검증 |
 | `bigbungi/extra_content.py` | 추가 34문제의 조건·스키마·기준 풀이·힌트·해설 |
 | `bigbungi/extra_datasets.py` | 기존 데이터와 독립된 시드로 추가 합성 데이터 생성 |
 | `bigbungi/content.py` | 기존 문제와 공통 출제·제출 계약, 50문제 카탈로그 조립 |
 | `bigbungi/datasets.py` | 합성 데이터 생성 |
 | `bigbungi/prepare.py` | 배포 자료와 정답 생성 |
-| `web/src/main.jsx` | 연습 화면·자동 저장·실행 관리 |
+| `web/src/main.jsx` · `web/src/App.jsx` | 서비스 진입점과 홈·연습·모의시험 화면 전환 |
+| `web/src/PracticeReading.jsx` · `PracticeEditor.jsx` · `PracticeResults.jsx` | 문제·해설·노트, 코드 편집, 출력·답안·채점 화면 |
+| `web/src/usePracticeRecords.js` · `web/src/usePracticeExecution.js` | 학습 기록 편집·저장과 Python 실행·채점 |
 | `web/src/CodeEditor.jsx` | 공용 Python 편집기·읽기 전용 코드 표시 |
-| `web/src/AITutor.jsx` | 문제별 대화·홈 AI·복습 노트 UI |
-| `web/src/ai-prompts.js` | 문제와 학습 기록을 담는 AI 요청 구성 |
+| `web/src/AIProvider.jsx` · `AITutor.jsx` · `AINoteGenerator.jsx` | 대화 상태와 요청 관리, 튜터 화면, 복습 노트 생성 화면 |
+| `web/src/ai-context.js` · `scoped-study.js` · `study-context.js` | 질문에 첨부할 풀이와 학습 자료 선택 |
 | `web/public/python-worker.js` | 실제 Python 실행·결과 수집 |
 | `web/src/grading.js` | 수치 답안·CSV 검증·AUC/F1/RMSE 채점 |
 | `tests/` · `web/tests/` | 콘텐츠·채점·실제 브라우저 검증 |

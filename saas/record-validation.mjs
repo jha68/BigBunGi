@@ -1,4 +1,6 @@
-import { MAX_CONVERSATION_TURNS } from "../shared/ai-limits.mjs";
+import { validAIRequestId } from "../shared/ai-recovery.mjs";
+import { validStudyScope } from "../shared/study-filters.mjs";
+import { MAX_QUESTION_CHARS, MAX_ANSWER_CHARS, MAX_CONVERSATION_TURNS } from "../shared/ai-limits.mjs";
 
 const PRACTICE_PROBLEM_ID = /^(?:t1-(?:0[1-9]|[12]\d|30)|t[23]-(?:0[1-9]|10))$/;
 const MOCK_PROBLEM_ID = /^r(?:0[2-5]-(?:0[1-9]|1[0-4])|(?:0[6-9]|1[0-2])-0[1-6])$/;
@@ -7,57 +9,41 @@ const MOCK_ROUND = /^(?:[2-9]|1[0-2])$/;
 export const validConversationId = id => typeof id === "string" &&
   (id === "home" || PRACTICE_PROBLEM_ID.test(id) || MOCK_PROBLEM_ID.test(id));
 
-export function validConversation(turns) {
+const turnFields = new Set([
+  "id", "question", "answer", "error", "status", "model", "contextLines", "withExecution", "at",
+  "truncated", "keyNumber", "retryError", "aiRequestId", "aiTerminal", "aiUnavailable", "studyScope",
+]);
+
+function validTurn(turn, conversationId) {
+  if (!isRecord(turn) || Object.keys(turn).some(key => !turnFields.has(key))) return false;
+  if (turn.studyScope !== undefined && (conversationId !== "home" || !validStudyScope(turn.studyScope)))
+    return false;
+  return (
+    text(turn.id) && /^[a-zA-Z0-9_-]{1,120}$/.test(turn.id) &&
+    text(turn.question) && turn.question.length <= MAX_QUESTION_CHARS &&
+    text(turn.answer) && turn.answer.length <= MAX_ANSWER_CHARS &&
+    text(turn.error) &&
+    ["pending", "complete", "error"].includes(turn.status) &&
+    text(turn.model) && (turn.model === "server" || /^models\/gemini-[a-zA-Z0-9._-]{1,180}$/.test(turn.model)) &&
+    Number.isSafeInteger(turn.contextLines) && turn.contextLines >= 0 &&
+    flag(turn.withExecution) && text(turn.at) && turn.at.length <= 40 &&
+    (turn.keyNumber === undefined || [1, 2].includes(turn.keyNumber)) &&
+    (turn.retryError === undefined || text(turn.retryError)) &&
+    (turn.truncated === undefined || flag(turn.truncated)) &&
+    (turn.aiRequestId === undefined || validAIRequestId(turn.aiRequestId)) &&
+    (turn.aiTerminal === undefined || flag(turn.aiTerminal)) &&
+    (turn.aiUnavailable === undefined || ["deleted", "expired"].includes(turn.aiUnavailable))
+  );
+}
+
+export function validConversation(turns, conversationId) {
   if (!Array.isArray(turns) || turns.length > MAX_CONVERSATION_TURNS) return false;
   const ids = new Set();
-  return turns.every((turn) => {
-    if (!turn || typeof turn !== "object" || Array.isArray(turn)) return false;
-    if (
-      Object.keys(turn).some(
-        (key) =>
-          ![
-            "id",
-            "question",
-            "answer",
-            "error",
-            "status",
-            "model",
-            "contextLines",
-            "withExecution",
-            "at",
-            "truncated",
-            "keyNumber",
-            "retryError",
-          ].includes(key),
-      )
-    )
-      return false;
-    if (
-      typeof turn.id !== "string" ||
-      !/^[a-zA-Z0-9_-]{1,120}$/.test(turn.id) ||
-      ids.has(turn.id)
-    )
-      return false;
+  for (const turn of turns) {
+    if (!validTurn(turn, conversationId) || ids.has(turn.id)) return false;
     ids.add(turn.id);
-    return (
-      typeof turn.question === "string" &&
-      turn.question.length <= 4000 &&
-      typeof turn.answer === "string" &&
-      turn.answer.length <= 60000 &&
-      typeof turn.error === "string" &&
-      (turn.keyNumber === undefined || [1, 2].includes(turn.keyNumber)) &&
-      (turn.retryError === undefined || typeof turn.retryError === "string") &&
-      ["pending", "complete", "error"].includes(turn.status) &&
-      typeof turn.model === "string" &&
-      (turn.model === "server" || /^models\/gemini-[a-zA-Z0-9._-]{1,180}$/.test(turn.model)) &&
-      Number.isSafeInteger(turn.contextLines) &&
-      turn.contextLines >= 0 &&
-      typeof turn.withExecution === "boolean" &&
-      typeof turn.at === "string" &&
-      turn.at.length <= 40 &&
-      (turn.truncated === undefined || typeof turn.truncated === "boolean")
-    );
-  });
+  }
+  return true;
 }
 
 function validProblemKeys(values, allowMock) {

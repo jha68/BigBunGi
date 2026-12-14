@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense } from "react";
+import { lazy, Suspense } from "react";
 
 // Keep editing and reading possible if a chunk is offline or a deployment
 // retires it while a learner has an older tab open. Never reload a draft.
@@ -25,10 +25,6 @@ function PlainEditor({ readOnly, value, onChange, onRun, label, fontSize = 14 })
 }
 
 const Editor = lazy(() => import("./CodeEditor.jsx").catch(() => ({ default: PlainEditor })));
-function PlainText({ text }) {
-  return <pre className="plain-reading">{text}</pre>;
-}
-const Renderer = lazy(() => import("./Markdown.jsx").catch(() => ({ default: PlainText })));
 
 export function CodeEditor(props) {
   return (
@@ -37,11 +33,3 @@ export function CodeEditor(props) {
     </Suspense>
   );
 }
-
-export const Markdown = memo(function Markdown({ text }) {
-  return (
-    <Suspense fallback={<PlainText text={text} />}>
-      <Renderer text={text} />
-    </Suspense>
-  );
-});

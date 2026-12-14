@@ -1,8 +1,10 @@
+import { validAIRequestId } from "../shared/ai-recovery.mjs";
 import { now, stmt, fail, json, body, redirect, requireAccount, PublicError } from "./common.mjs";
 import { session, login, callback, logout, clearOAuthCookie } from "./auth.mjs";
 import { deleteAccount } from "./account.mjs";
 import { importGuest } from "./guest-import.mjs";
-import { entitlements, generate, cancelAI } from "./credits.mjs";
+import { generate } from "./ai-generation.mjs";
+import { entitlements, cancelAI } from "./credits.mjs";
 import { limitRecordRequest } from "./record-policy.mjs";
 import { recordRoute } from "./records.mjs";
 import { billingRoute, webhook, renewSubscriptions } from "./billing.mjs";
@@ -80,8 +82,8 @@ export default {
           return await routeHomeQuestion(request, env, user.id);
         if (path === "/api/ai" && request.method === "POST")
           return await generate(request, env, user.id);
-        const aiResult = /^\/api\/ai\/([a-zA-Z0-9_-]{8,120})$/.exec(path);
-        if (aiResult && request.method === "GET") {
+        const aiResult = /^\/api\/ai\/([^/]+)$/.exec(path);
+        if (aiResult && request.method === "GET" && validAIRequestId(aiResult[1])) {
           return json(await storedAI(env, user.id, aiResult[1]));
         }
         const cancel = /^\/api\/ai\/([a-zA-Z0-9_-]+)\/cancel$/.exec(path);

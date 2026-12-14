@@ -5,8 +5,8 @@ import {
   noteHash,
   rebaseHighlights,
 } from "../src/note-highlights.js";
-import { makeStudyContext } from "../src/study-context.js";
-import { makeStudyRequest } from "../src/ai-prompts.js";
+import { loadStudyContext, makeStudyContext } from "../src/study-context.js";
+import { makeStudyRequest } from "../../saas/ai-prompts.mjs";
 
 const note =
   "Q. 결측치는?\nA. 중앙값으로 대체합니다.\n```python\ndf.fillna(df.median())\n```";
@@ -29,6 +29,20 @@ const data = {
   progress: {},
   serverEnabled: true,
 };
+
+test("home data falls back to local notes without misreporting unseen conversations as empty", async () => {
+  const context = await loadStudyContext({ ...data, syncStatus: "saved" }, "요약", {
+    api: async (path) => { throw new Error(path + " offline"); },
+    snapshots: () => ({ "t1-01": { turns: [{ id: "local", question: "왜?" }] } }),
+    signal: new AbortController().signal,
+  });
+  assert.equal(context.coverage.noteSource, "current-browser");
+  assert.equal(context.coverage.notesLoadError, "/state offline");
+  assert.equal(context.coverage.loadError, "/conversations offline");
+  assert.equal(context.problems[0].note, note);
+  assert.equal(context.problems[0].aiQuestionCount, 1);
+  assert.equal(context.problems[1].aiQuestionCount, null);
+});
 
 test("home context uses all usage IDs and merges unsaved questions without counting its own home chat", () => {
   const context = makeStudyContext(

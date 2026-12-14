@@ -1,3 +1,4 @@
+import { head } from "../../shared/ai-limits.mjs";
 import { activeHighlights } from "./note-highlights.js";
 
 export const HOME_PROBLEM = {
@@ -31,7 +32,7 @@ export function makeStudyContext(
   const truncated = [];
   const take = (text, pid) => {
     text ||= "";
-    const result = text.slice(0, Math.max(0, budget));
+    const result = head(text, Math.max(0, budget));
     budget -= result.length;
     if (result.length < text.length && !truncated.includes(pid))
       truncated.push(pid);
@@ -82,8 +83,8 @@ export function makeStudyContext(
         : {
             note: take(note, pid),
             recentQuestions: recent.slice(-5).map((turn) => ({
-              question: take(turn.question?.slice(0, 1000), pid),
-              answer: take(turn.answer?.slice(0, 1500), pid),
+              question: take(head(turn.question || "", 1000), pid),
+              answer: take(head(turn.answer || "", 1500), pid),
               status: turn.status,
             })),
           }),
@@ -104,4 +105,47 @@ export function makeStudyContext(
     },
     capturedAt: new Date().toISOString(),
   };
+}
+
+// The unfiltered home tutor prefers confirmed server data and falls back to local notes.
+export async function loadStudyContext(studyData, question, { api, snapshots, signal }) {
+  let records = null,
+    loadError = "";
+  let currentData = {
+    ...studyData,
+    serverEnabled: !!api,
+    noteSource: "current-browser",
+  };
+  if (api) {
+    const [historyResult, stateResult] = await Promise.allSettled([api("/conversations"), api("/state")]);
+    if (historyResult.status === "fulfilled") records = historyResult.value;
+    else loadError = historyResult.reason.message;
+    if (
+      stateResult.status === "fulfilled" &&
+      stateResult.value.state &&
+      studyData.syncStatus === "saved"
+    ) {
+      const saved = stateResult.value.state;
+      currentData = {
+        ...currentData,
+        notes: saved.notes || {},
+        highlights: saved.highlights || {},
+        progress: saved.progress || {},
+        noteSource: "server",
+      };
+    } else if (stateResult.status === "rejected") {
+      currentData.notesLoadError = stateResult.reason.message;
+    }
+  }
+  signal.throwIfAborted();
+  return makeStudyContext(currentData, records, snapshots(), question, loadError);
+}
+
+export function describeStudyCoverage(coverage) {
+  const messages = [`${coverage.totalProblems}문제의 노트·강조·질문 이력을 참고합니다.`];
+  if (coverage.truncated.length) messages.push("일부 긴 내용은 길이 제한으로 생략됐습니다.");
+  if (coverage.loadError || coverage.unavailable.length)
+    messages.push("일부 질문 이력을 불러오지 못해 이력 조회 범위가 제한됩니다.");
+  if (coverage.notesLoadError) messages.push("노트는 현재 브라우저에 남아 있는 기록을 사용합니다.");
+  return messages.join(" ");
 }

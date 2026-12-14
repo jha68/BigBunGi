@@ -1,42 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Eye, Pencil, Highlighter, X } from "lucide-react";
-import { AINoteGenerator } from "./AITutor.jsx";
-import { Markdown } from "./LearningTools.jsx";
-import {
-  noteHash,
-  paintHighlights,
-  rebaseHighlights,
-  selectedHighlight,
-} from "./note-highlights.js";
+import { AINoteGenerator } from "./AINoteGenerator.jsx";
+import { Markdown } from "./LazyMarkdown.jsx";
+import { noteHash, paintHighlights, rebaseHighlights, selectedHighlight } from "./note-highlights.js";
 
-export default function PracticeNotes({
-  problem,
-  practiceSaveFailed,
-  value,
-  onChange,
-  onAppend,
-  onOpenAI,
-  highlights = [],
-  onHighlightsChange,
-}) {
+const EMPTY_HIGHLIGHTS = [];
+
+export default function PracticeNotes({ problem, noteRecords, onOpenAI }) {
+  const { id } = problem;
+  const { practiceSaveFailed, updateHighlights } = noteRecords;
+  const value = noteRecords.notes[id] || "";
+  const highlights = noteRecords.highlights[id] || EMPTY_HIGHLIGHTS;
   const [editing, setEditing] = useState(!value);
   const [selection, setSelection] = useState(null),
     [highlightError, setHighlightError] = useState("");
   const preview = useRef(null),
     previous = useRef(value);
   const hash = useMemo(() => noteHash(value), [value]);
-  const active = useMemo(() => highlights.filter(item => item.noteHash === hash), [highlights, hash]);
+  const active = useMemo(() => highlights.filter((item) => item.noteHash === hash), [highlights, hash]);
   useEffect(() => {
     if (previous.current !== value) {
       const next = rebaseHighlights(previous.current, value, highlights);
-      if (next.some((item, index) => item !== highlights[index]))
-        onHighlightsChange?.(next);
+      if (next.some((item, index) => item !== highlights[index])) updateHighlights(id, next);
       previous.current = value;
     }
-  }, [value, highlights, onHighlightsChange]);
+  }, [value, highlights, updateHighlights, id]);
   useEffect(() => {
-    const changed = () =>
-      setSelection(editing ? null : selectedHighlight(preview.current, hash));
+    const changed = () => setSelection(editing ? null : selectedHighlight(preview.current, hash));
     document.addEventListener("selectionchange", changed);
     return () => document.removeEventListener("selectionchange", changed);
   }, [hash, editing]);
@@ -76,13 +66,11 @@ export default function PracticeNotes({
       )
     )
       return;
-    onHighlightsChange?.([
+    updateHighlights(id, [
       ...highlights,
       {
         ...selection,
-        id:
-          crypto.randomUUID?.() ||
-          `highlight-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        id: crypto.randomUUID?.() || `highlight-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       },
     ]);
     window.getSelection()?.removeAllRanges();
@@ -110,8 +98,7 @@ export default function PracticeNotes({
       {editing ? (
         <>
           <p className="note-help">
-            Markdown으로 작성할 수 있습니다. 코드 블록의 줄바꿈과 들여쓰기를
-            그대로 저장합니다.
+            Markdown으로 작성할 수 있습니다. 코드 블록의 줄바꿈과 들여쓰기를 그대로 저장합니다.
           </p>
           <textarea
             className="notes-editor"
@@ -120,17 +107,12 @@ export default function PracticeNotes({
               "예: 표준편차의 ddof 기본값 확인하기\n\n1. 접근 방법\n2. 틀린 이유\n3. 기억할 한 줄"
             }
             value={value}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={(event) => noteRecords.updateNote(id, event.target.value)}
             spellCheck={false}
           />
         </>
       ) : (
-        <div
-          ref={preview}
-          className="saved-note"
-          role="region"
-          aria-label="저장된 풀이 노트"
-        >
+        <div ref={preview} className="saved-note" role="region" aria-label="저장된 풀이 노트">
           {value ? (
             <Markdown text={value} />
           ) : (
@@ -150,20 +132,17 @@ export default function PracticeNotes({
       )}
       {!!highlights.length && (
         <details className="note-highlights-list">
-          <summary>
-            강조한 내용 {active.length}개
-          </summary>
+          <summary>강조한 내용 {active.length}개</summary>
           {highlights.map((item) => (
             <div key={item.id}>
               <mark>{item.text}</mark>
-              {item.noteHash !== hash && (
-                <small>원문이 변경되어 다시 강조해야 합니다.</small>
-              )}
+              {item.noteHash !== hash && <small>원문이 변경되어 다시 강조해야 합니다.</small>}
               <button
                 type="button"
                 aria-label="강조 지우기"
                 onClick={() =>
-                  onHighlightsChange?.(
+                  updateHighlights(
+                    id,
                     highlights.filter((entry) => entry.id !== item.id),
                   )
                 }
@@ -174,14 +153,16 @@ export default function PracticeNotes({
           ))}
         </details>
       )}
-      {!practiceSaveFailed && <span className="note-saved">
-        <Check size={12} /> 이 브라우저에 자동 저장
-      </span>}
+      {!practiceSaveFailed && (
+        <span className="note-saved">
+          <Check size={12} /> 이 브라우저에 자동 저장
+        </span>
+      )}
       <AINoteGenerator
         problem={problem}
         onOpenAI={onOpenAI}
         onAppend={(text) => {
-          onAppend(text);
+          noteRecords.appendNote(id, text);
           setEditing(false);
         }}
       />

@@ -3,11 +3,11 @@ import {
   ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Check, ChevronDown, ClipboardCheck,
   Clock3, FileSpreadsheet, Flag, SquareTerminal, Minus, Play, Terminal,
 } from "lucide-react";
-import { CodeEditor } from "./LearningTools.jsx";
+import { CodeEditor } from "./LazyCodeEditor.jsx";
 import { ExamAnswerFields, ExamConsole, MockRunToolbar, TaskFiles } from "./MockExamControls.jsx";
 import MockQuestionReview from "./MockQuestionReview.jsx";
 import RetryMark from "./RetryMark.jsx";
-import { AdSlot } from "./SaaSGate.jsx";
+import { AdSlot } from "./Billing.jsx";
 import { preserveRetryScore } from "./mock-records.js";
 import {
   answerStatus, EXAM_SECTIONS, gradeExam, MOCK_CONTENT, MOCK_PREDICTION_FILE,

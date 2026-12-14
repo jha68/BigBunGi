@@ -1,0 +1,370 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { makeContext } from "./ai-context.js";
+import { createConversationStore } from "./conversation-store.js";
+import { describeStudyCoverage, loadStudyContext } from "./study-context.js";
+import { planStudySelection, prepareStudyReply } from "./scoped-study.js";
+import { MAX_CONVERSATION_TURNS, MAX_QUESTION_CHARS } from "../../shared/ai-limits.mjs";
+
+function generationError(error, task) {
+  if (error.name === "AbortError") return `${task} 생성을 중지했습니다.`;
+  return error instanceof TypeError ? `${error.name}: ${error.message}` : error.message;
+}
+
+const TutorContext = createContext(null);
+
+export const useTutor = () => useContext(TutorContext);
+
+export function AIProvider({ children, registerBeforeLogout, account }) {
+  const { user, api, features, serverAI } = account;
+  const accountId = user?.id;
+  const accountApi = user ? api : null;
+  const aiReady = Boolean(user && features?.ai);
+  const [drafts, setDrafts] = useState({});
+  const [conversationStates, setConversationStates] = useState({});
+  const historyStore = useMemo(
+    () =>
+      createConversationStore(
+        accountApi,
+        (pid, record) => {
+          setConversationStates((previous) => ({ ...previous, [pid]: record }));
+        },
+        2000,
+        (pid, epoch) => {
+          try {
+            localStorage.setItem(
+              "bigbungi.saas.conversation-event",
+              JSON.stringify({
+                account: accountId,
+                pid,
+                epoch,
+                nonce: crypto.randomUUID(),
+              }),
+            );
+          } catch {
+            /* Server deletion is already confirmed. */
+          }
+        },
+      ),
+    [accountApi, accountId],
+  );
+  useEffect(() => {
+    if (!accountId) return;
+    const cleared = (event) => {
+      if (event.key !== "bigbungi.saas.conversation-event") return;
+      try {
+        const value = JSON.parse(event.newValue);
+        if (value.account === accountId) historyStore.retry(value.pid);
+      } catch {
+        /* Unrelated storage. */
+      }
+    };
+    window.addEventListener("storage", cleared);
+    return () => window.removeEventListener("storage", cleared);
+  }, [historyStore, accountId]);
+  const [pending, setPending] = useState(null);
+  const [studyCoverage, setStudyCoverage] = useState("");
+  const [noteGenerations, setNoteGenerations] = useState({});
+  const [noteInstructions, setNoteInstructions] = useState({});
+  const request = useRef(null),
+    requestDone = useRef(null);
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    historyStore.start();
+    const warn = (event) => {
+      if (historyStore.hasUnsaved()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      historyStore.stop();
+    };
+  }, [historyStore]);
+  useEffect(
+    () =>
+      registerBeforeLogout?.(
+        async () => {
+          request.current?.abort();
+          if (requestDone.current) await requestDone.current.catch(() => {});
+          return historyStore.flushAll();
+        },
+        {
+          snapshot: () => historyStore.snapshots(),
+          discard: () => {
+            request.current?.abort();
+            historyStore.stop();
+          },
+        },
+      ),
+    [historyStore, registerBeforeLogout],
+  );
+  async function requestAI(params) {
+    const promise = serverAI(params);
+    requestDone.current = promise;
+    try {
+      return await promise;
+    } finally {
+      if (requestDone.current === promise) requestDone.current = null;
+    }
+  }
+  function updateTurn(pid, id, change) {
+    historyStore.update(
+      pid,
+      (current) =>
+        current.some((turn) => turn.id === id)
+          ? current.map((turn) => (turn.id === id ? { ...turn, ...change } : turn))
+          : current,
+      Boolean(change.status),
+    );
+  }
+  function finishRequest(controller) {
+    if (request.current !== controller) return;
+    request.current = null;
+    setPending(null);
+  }
+
+  async function send({
+    problem,
+    code,
+    result,
+    question,
+    includeExecution,
+    retryId,
+    studyData,
+    studyFilters,
+    studyShortcut,
+    confirmedStudy,
+    examReview,
+  }) {
+    const scopedStudy = !!studyData && studyFilters !== undefined;
+    if (request.current || (!scopedStudy && !aiReady)) return;
+    const turns = conversationStates[problem.id]?.turns || [];
+    const previousTurn = retryId && turns.find((turn) => turn.id === retryId);
+    const savedSelection = previousTurn?.studyScope?.selection;
+    if (
+      scopedStudy &&
+      !studyShortcut &&
+      !features?.homeAI &&
+      (savedSelection?.action ?? confirmedStudy?.action ?? "answer") === "answer"
+    )
+      return "홈 AI 연결을 확인한 뒤 질문해 주세요.";
+    if (!historyStore.ready(problem.id)) return "AI 대화 저장·복원이 완료된 뒤 다시 보내 주세요.";
+    if (!retryId && turns.length >= MAX_CONVERSATION_TURNS)
+      return `대화가 ${MAX_CONVERSATION_TURNS}개에 도달했습니다. 내 프로필의 계정 관리에서 기록을 백업한 뒤 이 대화를 지우면 새 질문을 보낼 수 있습니다.`;
+    let context;
+    try {
+      context = makeContext(problem, code, result, includeExecution, examReview);
+    } catch (error) {
+      return error.message;
+    }
+    if (!question.trim()) return "질문을 입력해 주세요.";
+    if (question.length > MAX_QUESTION_CHARS) return "질문은 4,000자 이내로 입력해 주세요.";
+    const pid = problem.id,
+      id =
+        retryId ||
+        globalThis.crypto?.randomUUID?.() ||
+        `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      controller = new AbortController();
+    const history = turns.filter((turn) => turn.id !== retryId && turn.answer && !turn.error);
+    const turn = {
+      id,
+      question: question.trim(),
+      status: "pending",
+      answer: "",
+      error: "",
+      model: "server",
+      contextLines: code.split("\n").length,
+      withExecution: !!context.lastExecution,
+      at: new Date().toISOString(),
+      ...(!scopedStudy
+        ? {
+            aiRequestId:
+              retryId && !previousTurn?.aiTerminal
+                ? previousTurn?.aiRequestId || id
+                : crypto.randomUUID(),
+            aiTerminal: false,
+          }
+        : {}),
+    };
+    let recorded = false;
+    // Bind the request to the conversation that supplied its history, even across async reads.
+    const epoch = historyStore.epoch(pid);
+    const recordTurn = () => {
+      if (retryId) updateTurn(pid, id, turn);
+      else {
+        historyStore.update(pid, (current) => [...current, turn], true);
+        setDrafts((previous) => ({ ...previous, [pid]: "" }));
+      }
+      recorded = true;
+    };
+    if (!scopedStudy) recordTurn();
+    request.current = controller;
+    setPending({ pid, id, routing: scopedStudy && !studyShortcut && !confirmedStudy && !savedSelection });
+    try {
+      if (scopedStudy) {
+        setStudyCoverage("");
+        let selection = confirmedStudy || savedSelection;
+        if (!selection) {
+          const proposed =
+            studyShortcut ||
+            (await accountApi(
+              "/ai/study/route",
+              "POST",
+              { question: turn.question },
+              { signal: controller.signal },
+            ));
+          controller.signal.throwIfAborted();
+          if (proposed.action === "clarify") return "찾을 목록이나 요약할 기록을 질문에 적어 주세요.";
+          const plan = planStudySelection(proposed, studyFilters, history);
+          if (plan.conflict) return { conflict: { ...plan.conflict, epoch } };
+          selection = plan.selection;
+        }
+        setPending({ pid, id });
+        const reply = await prepareStudyReply(studyData, selection, turn.question, {
+          api: accountApi,
+          snapshots: historyStore.snapshots,
+          signal: controller.signal,
+        });
+        if (epoch !== historyStore.epoch(pid) || !historyStore.ready(pid))
+          return "대화가 변경되었습니다. 최신 대화를 확인한 뒤 다시 보내 주세요.";
+        turn.studyScope = reply.scope;
+        setStudyCoverage(reply.coverage);
+        if (reply.answer !== undefined) {
+          turn.answer = reply.answer;
+          turn.status = "complete";
+          recordTurn();
+          return;
+        }
+        if (!features?.homeAI) return "홈 AI 연결을 확인한 뒤 질문해 주세요.";
+        turn.aiRequestId =
+          previousTurn?.aiRequestId && !previousTurn.aiTerminal
+            ? previousTurn.aiRequestId
+            : crypto.randomUUID();
+        turn.aiTerminal = false;
+        context = reply.context;
+        recordTurn();
+      } else if (studyData) {
+        context = await loadStudyContext(studyData, question, {
+          api: accountApi,
+          snapshots: historyStore.snapshots,
+          signal: controller.signal,
+        });
+        setStudyCoverage(describeStudyCoverage(context.coverage));
+      }
+      const response = await requestAI({
+        task: scopedStudy ? "study-filtered" : studyData ? "study" : "chat",
+        requestId: turn.aiRequestId || id,
+        conversationId: pid,
+        epoch,
+        context,
+        question,
+        history: scopedStudy ? [] : history,
+        signal: controller.signal,
+        onText: (answer) => updateTurn(pid, id, { answer }),
+      });
+      updateTurn(pid, id, {
+        answer: response.text,
+        truncated: response.truncated,
+        status: "complete",
+      });
+    } catch (error) {
+      const message = generationError(error, "응답");
+      if (!recorded) return message;
+      updateTurn(pid, id, {
+        error: message,
+        status: "error",
+        aiTerminal: Boolean(error.terminal),
+        ...(error.unavailable ? { aiUnavailable: error.unavailable } : {}),
+      });
+    } finally {
+      finishRequest(controller);
+    }
+  }
+  async function generateNote({ problem, instructions = "" }) {
+    if (request.current || !aiReady) return;
+    if (!historyStore.ready(problem.id)) return;
+    const pid = problem.id;
+    const controller = new AbortController();
+    const update = (change) =>
+      setNoteGenerations((previous) => ({
+        ...previous,
+        [pid]: { ...previous[pid], ...change },
+      }));
+    request.current = controller;
+    setPending({ pid, kind: "note" });
+    update({ status: "pending", error: "" });
+    const epoch = historyStore.epoch(pid);
+    const noteRequestKey = `bigbungi.saas.${accountId}.note-request.${pid}`;
+    try {
+      const history = conversationStates[pid]?.turns || [];
+      const bytes = new TextEncoder().encode(JSON.stringify({ instructions, history }));
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const signature = [...new Uint8Array(digest)]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+      let previous;
+      try {
+        previous = JSON.parse(sessionStorage.getItem(noteRequestKey));
+      } catch {
+        /* No saved request. */
+      }
+      const requestId = previous?.signature === signature ? previous.id : crypto.randomUUID();
+      sessionStorage.setItem(noteRequestKey, JSON.stringify({ id: requestId, signature }));
+      const response = await requestAI({
+        task: "notes",
+        requestId,
+        conversationId: pid,
+        epoch,
+        instructions,
+        history,
+        signal: controller.signal,
+      });
+      update({
+        status: "complete",
+        text: response.text,
+        truncated: response.truncated,
+        model: "BigBunGi AI",
+      });
+      sessionStorage.removeItem(noteRequestKey);
+    } catch (error) {
+      if (error.terminal) sessionStorage.removeItem(noteRequestKey);
+      update({
+        status: "error",
+        error: generationError(error, "노트"),
+      });
+    } finally {
+      finishRequest(controller);
+    }
+  }
+  return (
+    <TutorContext.Provider
+      value={{
+        user,
+        features,
+        aiReady,
+        historyEnabled: Boolean(accountApi),
+        studyCoverage,
+        historyStore,
+        conversationStates,
+        drafts,
+        setDrafts,
+        pending,
+        send,
+        generateNote,
+        noteGenerations,
+        noteInstructions,
+        setNoteInstructions,
+        clearNote: (pid) => setNoteGenerations((previous) => ({ ...previous, [pid]: null })),
+        cancel: () => request.current?.abort(),
+        clear: (pid) => {
+          historyStore.update(pid, () => [], true);
+          if (!historyStore.ready(pid)) historyStore.retry(pid);
+        },
+      }}
+    >
+      {children}
+    </TutorContext.Provider>
+  );
+}

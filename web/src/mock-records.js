@@ -96,3 +96,24 @@ export function createMockStorage(key) {
     },
   };
 }
+
+// An explicit guest import takes precedence over device timestamps for the
+// selected rounds only. The in-progress exam is always local to the device.
+export function reconcileImportedExam(cached, restored, entries) {
+  const server = mockRecords(restored);
+  const local = mockRecords(cached);
+  const completed = { ...local.completed };
+  const retryMarks = { ...local.retryMarks };
+  const retryMarkTimes = { ...local.retryMarkTimes };
+  for (const { path: [scope, field, round] } of entries) {
+    if (scope !== "mockExam") continue;
+    if (field === "retryMarks") {
+      retryMarks[round] = server.retryMarks[round] || [];
+      retryMarkTimes[round] = server.retryMarkTimes[round] || 0;
+    } else if (field === "completed" || field === "retries") {
+      if (server.completed[round]) completed[round] = server.completed[round];
+      else delete completed[round];
+    }
+  }
+  return { ...cached, completed, retryMarks, retryMarkTimes };
+}

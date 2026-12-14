@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeContext, makeRequest, makeNoteRequest } from "../src/ai-prompts.js";
+import { makeContext } from "../src/ai-context.js";
+import { makeRequest, makeNoteRequest } from "../../saas/ai-prompts.mjs";
 
 const problem = {
   id: "t1-01",

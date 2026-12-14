@@ -1,7 +1,21 @@
 """A build is reusable only after completion and while all its outputs exist."""
+import hashlib
 import json
 from tempfile import NamedTemporaryFile
 from pathlib import Path
+
+
+def source_fingerprint(*names):
+    """Invalidate both catalogs when their shared output format changes."""
+    digest = hashlib.sha256()
+    for name in ("content_cache.py", *names):
+        digest.update(Path(__file__).with_name(name).read_bytes())
+    return digest.hexdigest()
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
 
 
 def is_current(marker, fingerprint, outputs):

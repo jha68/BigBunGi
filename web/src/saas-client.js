@@ -1,5 +1,6 @@
+import { recoveryMessage } from "../../shared/ai-recovery.mjs";
 import { AI_REQUEST_MAX_BYTES } from "../../shared/ai-limits.mjs";
-import { chatHistory, completedHistory } from "./ai-prompts.js";
+import { chatHistory, completedHistory } from "../../shared/ai-history.mjs";
 
 export const accountStorage = (userId = "guest") => ({
   practice: `bigbungi.saas.${userId}.practice`,
@@ -18,41 +19,48 @@ export function accountApi(userId, fetcher = fetch) {
     const timeout = AbortSignal.timeout(path === "/ai" ? 100000 : 20000);
     try {
       response = await fetcher("/api" + path, {
-      method,
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: {
-        ...(userId ? { "X-BigBunGi-Account": userId } : {}),
-        ...(data === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: data === undefined ? undefined : JSON.stringify(data),
-      ...options,
-      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
-    });
+        method,
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          ...(userId ? { "X-BigBunGi-Account": userId } : {}),
+          ...(data === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: data === undefined ? undefined : JSON.stringify(data),
+        ...options,
+        signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+      });
     } catch (error) {
       if (options.signal?.aborted) throw error;
-      throw Object.assign(new Error(timeout.aborted
-        ? "서버 응답이 늦어지고 있습니다. 잠시 후 다시 시도해 주세요."
-        : "서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요."), { status: 0 });
+      throw Object.assign(
+        new Error(
+          timeout.aborted
+            ? "서버 응답이 늦어지고 있습니다. 잠시 후 다시 시도해 주세요."
+            : "서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
+        ),
+        { status: 0 },
+      );
     }
     let value;
     try {
       value = await response.json();
     } catch {
-      throw Object.assign(new Error("서버 응답을 확인하지 못했습니다. 잠시 후 다시 시도하거나 문의해 주세요."), { status: response.status });
+      throw Object.assign(
+        new Error("서버 응답을 확인하지 못했습니다. 잠시 후 다시 시도하거나 문의해 주세요."),
+        { status: response.status },
+      );
     }
     if (!value || typeof value !== "object")
-      throw Object.assign(new Error("서버 응답 형식이 올바르지 않습니다. 다시 연결해 주세요."), { status: response.status });
+      throw Object.assign(new Error("서버 응답 형식이 올바르지 않습니다. 다시 연결해 주세요."), {
+        status: response.status,
+      });
     if (!response.ok) {
-      if (
-        response.status === 401 ||
-        value.error?.startsWith("로그인 계정이 바뀌었습니다")
-      )
+      if (response.status === 401 || value.error?.startsWith("로그인 계정이 바뀌었습니다"))
         window.dispatchEvent(new Event("bigbungi-account-changed"));
-      throw Object.assign(
-        new Error(value.error || "요청을 완료하지 못했습니다."),
-        { status: response.status, ...value },
-      );
+      throw Object.assign(new Error(value.error || "요청을 완료하지 못했습니다."), {
+        status: response.status,
+        ...value,
+      });
     }
     return value;
   };
@@ -62,7 +70,11 @@ function prepareAIRequest(requestId, params) {
   const { task, context, question, instructions, conversationId, epoch } = params;
   const notes = task === "notes";
   const skipHistory = task === "study-filtered" || (task === "study" && context?.highlightOnly);
-  const history = notes ? completedHistory(params.history) : skipHistory ? [] : chatHistory(params.history);
+  const history = notes
+    ? completedHistory(params.history)
+    : skipHistory
+      ? []
+      : chatHistory(params.history);
   const request = notes
     ? { requestId, task, history, instructions, conversationId, epoch }
     : { requestId, task, context, question, history, conversationId, epoch };
@@ -78,7 +90,10 @@ function prepareAIRequest(requestId, params) {
         : task === "study-filtered" || task === "study"
           ? "참고 기록이 너무 깁니다. 문제나 자료 범위를 줄여 주세요."
           : "첨부 내용이 너무 큽니다. 실행 결과 첨부를 끄거나 코드를 줄여 주세요.";
-      throw Object.assign(new Error(message + " 횟수는 차감되지 않았습니다."), { status: 413, terminal: true });
+      throw Object.assign(new Error(message + " 횟수는 차감되지 않았습니다."), {
+        status: 413,
+        terminal: true,
+      });
     }
     history.shift();
   }
@@ -87,12 +102,10 @@ function prepareAIRequest(requestId, params) {
 // Keep the exact payload and request ID only while the outcome is uncertain.
 export function createServerAI(api, refresh) {
   const attempts = new Map();
-  const unavailable = result => {
-    if (!["deleted", "expired"].includes(result.status)) return;
-    throw Object.assign(new Error(result.status === "deleted"
-      ? "삭제된 답변입니다. 같은 요청으로 다시 생성하거나 차감하지 않습니다. 새 질문을 작성해 주세요."
-      : "답변 복구 기간(24시간)이 지났습니다. 저장된 대화를 확인하거나 새 질문을 작성해 주세요."), { unavailable: result.status });
-  };
+  function checkRecovery(result) {
+    const message = recoveryMessage(result.status);
+    if (message) throw Object.assign(new Error(message), { unavailable: result.status });
+  }
   return async (params) => {
     const logicalId = params.requestId || crypto.randomUUID();
     let requestCancel;
@@ -104,28 +117,25 @@ export function createServerAI(api, refresh) {
       return result;
     };
     try {
-      if (params.signal?.aborted)
-        throw new DOMException("Aborted", "AbortError");
+      if (params.signal?.aborted) throw new DOMException("Aborted", "AbortError");
       const previous = await api("/ai/" + logicalId, undefined, undefined, { signal: params.signal });
-      unavailable(previous);
+      checkRecovery(previous);
       if (previous.status === "succeeded") return complete(previous);
       if (["failed", "cancelled"].includes(previous.status))
         throw Object.assign(
-          new Error(
-            "이전 요청은 차감 없이 종료됐습니다. 다시 시도하면 새 요청을 보냅니다.",
-          ),
+          new Error("이전 요청은 차감 없이 종료됐습니다. 다시 시도하면 새 요청을 보냅니다."),
           { terminal: true },
         );
       if (previous.status === "pending")
-        throw Object.assign(
-          new Error("같은 요청을 처리 중입니다. 잠시 후 다시 확인해 주세요."),
-          { pending: true },
-        );
+        throw Object.assign(new Error("같은 요청을 처리 중입니다. 잠시 후 다시 확인해 주세요."), {
+          pending: true,
+        });
       if (params.signal?.aborted)
         throw Object.assign(new DOMException("Aborted", "AbortError"), {
           terminal: true,
         });
-      if (previous.status !== "new") throw new Error("이전 요청 상태를 확인하지 못했습니다. 다시 시도해 주세요.");
+      if (previous.status !== "new")
+        throw new Error("이전 요청 상태를 확인하지 못했습니다. 다시 시도해 주세요.");
       const body = attempts.get(logicalId) ?? prepareAIRequest(logicalId, params);
       attempts.set(logicalId, body);
       // Cancellation is acknowledged by the server, including the complete/cancel race.
@@ -133,7 +143,7 @@ export function createServerAI(api, refresh) {
         requestCancel = () =>
           resolve(
             api(`/ai/${logicalId}/cancel`, "POST", {}).then((value) => {
-              unavailable(value);
+              checkRecovery(value);
               if (value.status === "succeeded") return value;
               if (!["cancelled", "failed"].includes(value.status))
                 throw new Error("중지 결과를 확인하지 못했습니다. 다시 시도해 주세요.");
@@ -146,11 +156,15 @@ export function createServerAI(api, refresh) {
       });
       const operation = api("/ai", "POST", JSON.parse(body));
       const result = await Promise.race([operation, cancellation]);
-      unavailable(result);
+      checkRecovery(result);
       return complete(result);
     } catch (error) {
-      const rejected = error.status >= 400 && error.status < 500 &&
-        error.status !== 408 && !error.pending && !params.signal?.aborted;
+      const rejected =
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 408 &&
+        !error.pending &&
+        !params.signal?.aborted;
       if (error.terminal || error.unavailable || rejected) attempts.delete(logicalId);
       throw error;
     } finally {
