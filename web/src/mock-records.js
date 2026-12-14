@@ -77,3 +77,22 @@ function isNewerAttempt(attempt, other) {
     attempt.submittedAt === other.submittedAt && attempt.startedAt > other.startedAt
   );
 }
+
+// Account backup, logout and the exam all need the same failed write.
+// Keep it in this session only, including across a server record reload.
+export function createMockStorage(key) {
+  let unsaved = null;
+  return {
+    key,
+    get failed() { return unsaved !== null; },
+    read: () => unsaved ?? readMockExam(key),
+    save(next) {
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+        unsaved = null;
+      } catch {
+        unsaved = next;
+      }
+    },
+  };
+}

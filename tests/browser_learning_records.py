@@ -39,7 +39,9 @@ async def until_state(page, user, predicate, seconds=10):
         row = await record_request(page, user)
         if predicate(row) or asyncio.get_running_loop().time() >= deadline:
             return row
-        await asyncio.sleep(0.10)
+        # The app debounces saves for 500 ms. Keep this observer below the
+        # account read budget, leaving room for both tabs' conflict recovery.
+        await asyncio.sleep(0.45)
 
 
 async def notes_tab(page):

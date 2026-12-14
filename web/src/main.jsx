@@ -41,7 +41,7 @@ import {
 import Brand, { BrandName } from "./Brand.jsx";
 import Dialog from "./Dialog.jsx";
 import TabList from "./TabList.jsx";
-import CodeEditor from "./CodeEditor.jsx";
+import { CodeEditor } from "./LearningTools.jsx";
 import { AIProvider, AITutor } from "./AITutor.jsx";
 import PracticeNotes from "./PracticeNotes.jsx";
 import DataTable from "./DataTable.jsx";
@@ -130,7 +130,7 @@ function RetryProblemDialog({ problem, onContinue, onReset }) {
   );
 }
 
-function App({ initialState, onStateChange, syncControls, storageKey, mockStorageKey, restoreServer }) {
+function App({ initialState, onStateChange, syncControls, storageKey, examStorage, restoreServer }) {
   const [catalogData, setCatalog] = useState(null),
     [selected, setSelected] = useState(() => location.hash.slice(1) || "home");
   const catalog = catalogData ?? [];
@@ -159,7 +159,7 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
   const [aiExpanded, setAiExpanded] = useState(false);
   const [homeMode, setHomeMode] = useState("overview");
   const [mockExamView, setMockExamView] = useState(null);
-  const mockExam = useMockExam(initialState.mockExam, mockStorageKey, restoreServer);
+  const mockExam = useMockExam(initialState.mockExam, examStorage, restoreServer);
   const { completed, retryMarks, retryMarkTimes } = mockExam.saved;
   const [retryProblem, setRetryProblem] = useState(null);
   const [solutions, setSolutions] = useState({}),
@@ -778,16 +778,22 @@ function App({ initialState, onStateChange, syncControls, storageKey, mockStorag
           </div>
           <ThemeToggle />
         </header>
-        {practiceSaveFailed && (
+        {(practiceSaveFailed || mockExam.saveError) && (
           <div className="sync-error" role="alert">
-            <span>연습 기록을 브라우저에 저장하지 못했습니다. {guest
+            {practiceSaveFailed && <span>연습 기록을 브라우저에 저장하지 못했습니다. {guest
               ? "탭을 닫기 전에 백업하거나 저장 공간을 확보해 주세요."
-              : "내 프로필에서 서버 저장 상태를 확인해 주세요."}</span>
+              : "내 프로필에서 서버 저장 상태를 확인해 주세요."}</span>}
+            {mockExam.saveError && <span>모의시험 기록을 브라우저에 저장하지 못했습니다. {mockExam.saved.active || guest
+              ? "이 탭을 닫기 전에 백업하거나 저장 공간을 확보해 주세요."
+              : "내 프로필에서 제출 결과의 서버 저장 상태를 확인해 주세요."}</span>}
             <button onClick={syncControls.backup}>현재 기록 백업</button>
-            <button onClick={() => setSaveRetry(value => value + 1)}>브라우저에 다시 저장</button>
+            <button onClick={() => {
+              if (practiceSaveFailed) setSaveRetry(value => value + 1);
+              if (mockExam.saveError) mockExam.retrySave();
+            }}>브라우저에 다시 저장</button>
           </div>
         )}
-        {syncControls.error && <div className="sync-error" role="alert">{syncControls.error}{!practiceSaveFailed && <button onClick={syncControls.backup}>현재 기록 백업</button>}<button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
+        {syncControls.error && <div className="sync-error" role="alert">{syncControls.error}{!practiceSaveFailed && !mockExam.saveError && <button onClick={syncControls.backup}>현재 기록 백업</button>}<button onClick={syncControls.retry}>{syncControls.status === "conflict" ? "충돌 해결" : "다시 저장"}</button><ServiceLink href="/support">문의하기</ServiceLink></div>}
         {inMockExam ? (
           <MockExam
             load={jsonFile}
@@ -1586,7 +1592,7 @@ const application = SERVICE_PATHS.has(location.pathname) ? (
           onStateChange={onStateChange}
           syncControls={syncControls}
           storageKey={identity.storage.practice}
-          mockStorageKey={identity.storage.mock}
+          examStorage={identity.examStorage}
         />
       </AIProvider>
     )}

@@ -22,7 +22,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { LoginLink } from "./ServicePages.jsx";
-import Answer from "./Markdown.jsx";
+import { Markdown as Answer } from "./LearningTools.jsx";
 import { makeContext } from "./ai-prompts.js";
 import { createConversationStore } from "./conversation-store.js";
 import "./ai-tutor.css";

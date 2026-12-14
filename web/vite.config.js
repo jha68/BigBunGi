@@ -52,20 +52,7 @@ export default defineConfig({
     },
   ],
   define: { __PYTHON_WORKER_VERSION__: JSON.stringify(workerVersion) },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          markdown: ["react-markdown", "remark-gfm"],
-          math: ["remark-math", "rehype-katex", "katex"],
-          editor: [
-            "codemirror",
-            "@codemirror/lang-python",
-          ],
-        },
-      },
-    },
-  },
+  // Let Vite split the dynamic editor and Markdown imports without pulling React into a preload.
   server: { proxy: { "/api": "http://127.0.0.1:8787" }, headers: { "Content-Security-Policy": "worker-src 'none'" } },
   preview: { headers: { "Content-Security-Policy": "worker-src 'none'" } },
 });

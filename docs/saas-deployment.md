@@ -81,6 +81,8 @@ node saas/test-server.mjs
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas.py
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas_availability.py
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_saas_runner.py
+APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_resilience.py
+APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_learning_records.py
 APP_URL=http://127.0.0.1:3000 .venv/bin/python tests/browser_smoke.py
 ```
 
@@ -98,6 +100,13 @@ AI·결제가 없는 기본 배포를 로컬에서 확인하려면 서버를 `SA
 - 세션 또는 서버 기록 조회에 실패하거나 확인이 4초 넘게 걸리면 **비회원으로 계속하기**를 제공한다. 이 모드의 코드·답안·노트는 브라우저의 비회원 기록에 저장된다. **다시 연결**이 성공하면 확인된 계정 기록을 불러오고, 가져올 비회원 변경은 기존 가져오기 화면에서 사용자가 선택한다.
 - 코드·답안·노트·진행률은 `records(user_id, kind)`에 저장한다. AI 대화도 같은 계정으로 분리한다. 수정은 revision 비교로 충돌을 감지한다. 충돌 시 자동 덮어쓰지 않고 백업/새로고침을 안내한다.
 - 시험 진행 중 자료는 해당 계정의 브라우저에, 제출 결과는 D1에 저장한다. 다른 기기 간 시험 실시간 공동 편집은 지원하지 않는다.
+- 모의시험 저장 실패 시 이 탭의 최신 사본을 백업과 재시도에 쓴다. 탭을 닫거나 다른 계정으로 전환하기 전에 백업한다. 종료 경고가 모든 모바일 환경에서 작동하지는 않는다.
+
+### 학습 기록 보호
+
+인증과 계정 일치 확인 후 상태와 개별 대화는 계정·작업 종류·HTTP 메서드별로 10초당 40회까지 허용한다. 대화 일괄 조회와 비회원 가져오기는 각각 10초당 10회다. 초과하면 429와 `Retry-After: 10`을 보낸다. 로그아웃·계정 삭제·AI 응답 복구는 이 제한과 독립적이다. [Cloudflare 위치별 근사 한도](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)이므로 총비용 상한은 별도로 관리한다. `saas/record-policy.mjs`, 배포 설정과 `wrangler.jsonc`의 바인딩을 함께 관리한다.
+
+상태·대화·가져오기 요청은 UTF-8 JSON 객체로 최대 1MiB다. 깊이 24를 초과하거나 유한하지 않은 숫자, 지원하지 않는 진도·시험 구조는 저장 전에 거절한다. 기존 기록의 저장이 거절되면 현재 탭에서 백업한 후 필드 호환성과 크기를 확인한다. 원문을 로그에 남기지 않는다.
 
 ## AI 요청과 브라우저 보호
 
@@ -130,7 +139,7 @@ AI 요청은 서버가 예약할 사용권을 원자적으로 선택한다. 처�
 - `/api/billing/cancel`: 기간 말 해지 예약. 현재 주기의 권리·노트·별도 영구 광고 제거는 유지.
 - `/api/billing/refund`: 해당 계정 주문의 **전액** 취소. 해당 grant의 미사용분과 권리만 회수하며 노트는 보존. 부분 환불은 자동 처리하지 않고 운영자 확인 오류를 반환한다.
 - `/api/billing/reconcile`: 응답 유실 등 미확정 주문의 토스 상태 조회.
-- `/api/billing/webhook`: 수신 내용으로 권리를 지급하지 않고, 서버 인증으로 토스 주문을 다시 조회해 금액·통화·주문 ID·결제 상태를 검증한다. 중복 통지는 상태 전이와 유일한 grant로 멱등 처리한다.
+- `/api/billing/webhook`은 [토스 헤더 규격](https://docs.tosspayments.com/reference/using-api/webhook-events#웹훅-헤더)에 따라 원본 본문과 발송 시각을 콜론으로 연결한 값의 HMAC-SHA256을 확인한다. 시각 차이는 최대 5분이며 쉼표로 구분한 v1 서명 중 하나가 일치해야 한다. `PAYMENT_STATUS_CHANGED`에 한해 주문의 상점 키를 확인하고 서버 인증으로 토스 주문을 다시 조회해 금액·통화·주문 ID·결제 상태를 검증한다. 중복 통지는 상태 전이와 유일한 grant로 멱등 처리한다.
 - 15분 주기 Cron이 월 갱신을 처리한다. 주문 ID는 계정과 주기에서 결정하고 항상 6,900원이다. 재시도 전 토스 조회를 수행한다. 24시간 넘은 미확정 주문은 새 승인 없이 운영자 대조가 필요하다. 결제 실패 시 지난 기간의 월 횟수·광고 제거가 연장되지 않는다.
 
 ## Cloudflare 스테이징 준비
@@ -169,9 +178,11 @@ GitHub `saas-staging` environment는 스테이징 Worker, D1, R2에 연결한다
 | 기능 | environment variable | 추가 environment secrets |
 | --- | --- | --- |
 | AI 생성 | `SAAS_AI_ENABLED=true` | Gemini를 선택한다면 `GEMINI_API_KEY` |
-| 테스트 결제 | `SAAS_PAYMENTS_ENABLED=true` | `TOSS_PAYMENT_CLIENT_KEY`, `TOSS_PAYMENT_SECRET_KEY`, `TOSS_BILLING_CLIENT_KEY`, `TOSS_BILLING_SECRET_KEY`, `BILLING_ENCRYPTION_KEY` |
+| 테스트 결제 | `SAAS_PAYMENTS_ENABLED=true` | `TOSS_PAYMENT_CLIENT_KEY`, `TOSS_PAYMENT_SECRET_KEY`, `TOSS_PAYMENT_WEBHOOK_KEY`, `TOSS_BILLING_CLIENT_KEY`, `TOSS_BILLING_SECRET_KEY`, `TOSS_BILLING_WEBHOOK_KEY`, `BILLING_ENCRYPTION_KEY` |
 
-연결 전에 AI 제공자/모델을 확정하고 실제 호출을 검증해야 한다. 현재 Gemini 기본 모델 이름은 `gemini-2.5-flash`이며, [제공자 모델 변경 안내](https://ai.google.dev/gemini-api/docs/deprecations)에 맞춘 모델·요금·요청 호환성 검토는 후속 작업이다. 다른 제공자를 선택하면 서버 어댑터와 전송 안내를 바꾼다. 토스도 [최신 웹훅 서명 검증](https://docs.tosspayments.com/guides/v2/webhook)과 검증용 키의 배포 연결을 추가해야 한다. 현재 서버 결제 재조회 검증은 유지하지만 서명 검증은 아직 미구현이다. 이 보완과 실제 테스트 없이 AI·결제를 출시하지 않는다.
+연결 전에 AI 제공자/모델을 확정하고 실제 호출을 검증해야 한다. 현재 Gemini 기본 모델 이름은 `gemini-2.5-flash`이며, [제공자 모델 변경 안내](https://ai.google.dev/gemini-api/docs/deprecations)에 맞춘 모델·요금·요청 호환성 검토는 후속 작업이다. 다른 제공자를 선택하면 서버 어댑터와 전송 안내를 바꾼다.
+
+두 `*_WEBHOOK_KEY`에는 각각 일반 결제와 자동결제 상점(MID)의 [보안 키](https://docs.tosspayments.com/guides/v2/payouts#보안-키)를 GitHub 환경 시크릿으로 등록한다. 키가 빠지거나 64자리 16진수 형식이 아니면 결제를 켠 배포는 중단된다. 무료 베타에는 필요 없다. 현재 서명 검사는 키 문자열을 UTF-8로 인코딩한다. 로컬 모의 검사와 별개로 [토스 테스트 상점에서 발송한 통지](https://docs.tosspayments.com/guides/v2/webhook)로 두 상점 모두 키 인코딩·시각대·재전송과 주문 반영을 확인한 후 유료 출시를 판단한다. 실패 시 서명 검사를 우회하지 않고 결제를 끈 상태에서 원인을 확인한다.
 
 토스 키는 일반 결제/자동결제를 지원하는 API 개별 연동 `test_ck_`/`test_sk_` 쌍을 사용한다. `BILLING_ENCRYPTION_KEY`는 32바이트 무작위 값의 64자리 hex이며 배포마다 바꾸지 않고 안전하게 백업한다. SDK는 성공 URL `<스테이징>/billing/success`, 자동결제 성공 URL `<스테이징>/billing/billing-success`, 실패 URL `<스테이징>/billing/fail`을 사용한다. 토스 개발자센터에는 웹훅 `<스테이징>/api/billing/webhook`을 등록한다. 카드 정보는 토스 결제창에만 입력한다.
 

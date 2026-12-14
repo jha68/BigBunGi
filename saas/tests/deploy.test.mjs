@@ -178,6 +178,7 @@ test("basic staging requires only Google secrets; optional providers must be exp
     GEMINI_API_KEY: "gemini-secret",
     TOSS_PAYMENT_CLIENT_KEY: "test_ck_payment", TOSS_PAYMENT_SECRET_KEY: "test_sk_payment",
     TOSS_BILLING_CLIENT_KEY: "test_ck_billing", TOSS_BILLING_SECRET_KEY: "test_sk_billing",
+    TOSS_PAYMENT_WEBHOOK_KEY: "b".repeat(64), TOSS_BILLING_WEBHOOK_KEY: "c".repeat(64),
     BILLING_ENCRYPTION_KEY: "a".repeat(64),
   };
   // Existing environment secrets must not silently turn services on.
@@ -193,6 +194,8 @@ test("basic staging requires only Google secrets; optional providers must be exp
     ["TOSS_PAYMENT_CLIENT_KEY", "live_ck_no"],
     ["TOSS_BILLING_SECRET_KEY", "live_sk_no"],
     ["TOSS_PAYMENT_CLIENT_KEY", "test_gck_widget"],
+    ["TOSS_PAYMENT_WEBHOOK_KEY", "short"],
+    ["TOSS_BILLING_WEBHOOK_KEY", "x".repeat(64)],
     ["BILLING_ENCRYPTION_KEY", "short"],
   ]) assert.throws(() => deploymentSecrets({ ...all, [key]: value }), new RegExp(key));
   const home = { ...google, OPENAI_API_KEY: "server-only-openai" };

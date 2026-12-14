@@ -1,3 +1,5 @@
+import { validWebhookKey } from "./toss-webhook.mjs";
+
 // Explicit switches also keep retained Worker secrets inactive after redeployment.
 export function practiceAiProvider(env) {
   if (env.AI_ENABLED !== "true") return null;
@@ -21,6 +23,7 @@ export function paymentsEnabled(env) {
       : null;
   return !!prefix &&
     ["PAYMENT", "BILLING"].every((kind) =>
+      validWebhookKey(env[`TOSS_${kind}_WEBHOOK_KEY`]) &&
       env[`TOSS_${kind}_CLIENT_KEY`]?.startsWith(prefix + "ck_") &&
       env[`TOSS_${kind}_SECRET_KEY`]?.startsWith(prefix + "sk_")) &&
     /^[a-f0-9]{64}$/.test(env.BILLING_ENCRYPTION_KEY || "");

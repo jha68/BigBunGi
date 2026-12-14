@@ -8,7 +8,7 @@ for (const retainedKeys of [false, true]) {
       AI_ENABLED: "false", PAYMENTS_ENABLED: "false",
       ...(retainedKeys ? {} : {
         GEMINI_API_KEY: "", TOSS_PAYMENT_CLIENT_KEY: "", TOSS_PAYMENT_SECRET_KEY: "",
-        TOSS_BILLING_CLIENT_KEY: "", TOSS_BILLING_SECRET_KEY: "", BILLING_ENCRYPTION_KEY: "",
+        TOSS_BILLING_CLIENT_KEY: "", TOSS_BILLING_SECRET_KEY: "", TOSS_PAYMENT_WEBHOOK_KEY: "", TOSS_BILLING_WEBHOOK_KEY: "", BILLING_ENCRYPTION_KEY: "",
       }),
     });
     t.after(() => f.close());
@@ -74,6 +74,10 @@ test("each service can be enabled independently and missing credentials fail clo
   const incomplete = await fixture({ GEMINI_API_KEY: "", TOSS_BILLING_SECRET_KEY: "" });
   t.after(() => incomplete.close());
   assert.deepEqual((await (await incomplete.call("/session")).json()).features, { ai: false, payments: false });
+  const noSignature = await fixture({ TOSS_PAYMENT_WEBHOOK_KEY: "" });
+  t.after(noSignature.close);
+  assert.equal((await (await noSignature.call("/health")).json()).features.payments, false);
+  assert.equal((await noSignature.call("/billing/webhook", { method: "POST", body: {} })).status, 503);
   const basic = await fixture({ AI_ENABLED: "", PAYMENTS_ENABLED: "" });
   t.after(() => basic.close());
   assert.deepEqual((await (await basic.call("/session")).json()).features, { ai: false, payments: false });

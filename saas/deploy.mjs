@@ -5,11 +5,13 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { verifyDeployment, verifyRunner } from "./verify-deployment.mjs";
 import { configureRunnerAssets } from "./build.mjs";
+import { RECORD_RATE, BULK_RECORD_RATE } from "./record-policy.mjs";
 import { GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import { AI_GENERATION_RATE } from "./ai-policy.mjs";
 import { ensureLoginWaf } from "./login-waf.mjs";
 import { assertServiceContact } from "../shared/service-policy.mjs";
 import { HOME_AI_RATE, verifyHomeAI } from "./home-ai.mjs";
+import { validWebhookKey } from "./toss-webhook.mjs";
 import { verifyPracticeAI } from "./verify-practice-ai.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
 function enabled(vars, name) {
@@ -33,13 +35,17 @@ export function deploymentSecrets(vars) {
     names.push(
       "TOSS_PAYMENT_CLIENT_KEY", "TOSS_PAYMENT_SECRET_KEY",
       "TOSS_BILLING_CLIENT_KEY", "TOSS_BILLING_SECRET_KEY",
-      "BILLING_ENCRYPTION_KEY",
+      "TOSS_PAYMENT_WEBHOOK_KEY", "TOSS_BILLING_WEBHOOK_KEY", "BILLING_ENCRYPTION_KEY",
     );
   const secrets = Object.fromEntries(names.map((name) => {
     if (!vars[name]?.trim()) throw new Error("Missing Worker secret: " + name);
     return [name, vars[name]];
   }));
   for (const name of names.filter((x) => x.startsWith("TOSS_"))) {
+    if (name.endsWith("_WEBHOOK_KEY")) {
+      if (!validWebhookKey(secrets[name])) throw new Error(name + " must be the 64-character Toss security key.");
+      continue;
+    }
     const prefix = name.endsWith("CLIENT_KEY") ? "test_ck_" : "test_sk_";
     if (!secrets[name].startsWith(prefix))
       throw new Error("Only Toss test API individual integration keys are accepted: " + name);
@@ -101,6 +107,16 @@ export function deploymentConfig(environment, vars) {
         name: "AI_GENERATION_LIMITER",
         namespace_id: environment === "production" ? "1652078106" : "1652078105",
         simple: AI_GENERATION_RATE,
+      },
+      {
+        name: "RECORD_LIMITER",
+        namespace_id: environment === "production" ? "1652078108" : "1652078107",
+        simple: RECORD_RATE,
+      },
+      {
+        name: "BULK_RECORD_LIMITER",
+        namespace_id: environment === "production" ? "1652078110" : "1652078109",
+        simple: BULK_RECORD_RATE,
       },
     ],
     ...(environment === "production"

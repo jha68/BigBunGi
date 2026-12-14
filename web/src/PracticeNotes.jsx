@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Eye, Pencil, Highlighter, X } from "lucide-react";
 import { AINoteGenerator } from "./AITutor.jsx";
-import Markdown from "./Markdown.jsx";
+import { Markdown } from "./LearningTools.jsx";
 import {
   noteHash,
   paintHighlights,

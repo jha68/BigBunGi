@@ -95,13 +95,19 @@ test("CSV rejects malformed headers, duplicates, missing IDs, bad probabilities 
       }),
     /없습니다/,
   );
-  for (const p of [NaN, "", Infinity, 1.1, -0.1])
+  for (const p of [NaN, "", "   ", false, "0x1", [1], Infinity, 1.1, -0.1])
     assert.throws(() =>
       gradePrediction(spec, {
         ...valid,
         rows: [{ id: 40, p }, ...valid.rows.slice(1)],
       }),
     );
+});
+test("CSV accepts trimmed scientific notation and rejects non-decimal IDs and metric overflow", () => {
+  const first = (row) => ({ ...valid, rows: [row, ...valid.rows.slice(1)] });
+  assert.equal(gradePrediction(spec, first({ id: "40", p: " 9e-1 " })).metric, 1);
+  assert.throws(() => gradePrediction(spec, first({ id: "0x28", p: 0.9 })), /정수/);
+  assert.throws(() => gradePrediction({ ...spec, metric: "rmse" }, first({ id: 40, p: "1e308" })), /범위/);
 });
 test("RMSE and macro F1 use their specified direction and labels", () => {
   const regression = {

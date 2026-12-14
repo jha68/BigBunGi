@@ -1,8 +1,9 @@
-import { now, stmt, fail, json, body, redirect, requireAccount } from "./common.mjs";
+import { now, stmt, fail, json, body, redirect, requireAccount, PublicError } from "./common.mjs";
 import { session, login, callback, logout, clearOAuthCookie } from "./auth.mjs";
 import { deleteAccount } from "./account.mjs";
 import { importGuest } from "./guest-import.mjs";
 import { entitlements, generate, cancelAI } from "./credits.mjs";
+import { limitRecordRequest } from "./record-policy.mjs";
 import { recordRoute } from "./records.mjs";
 import { billingRoute, webhook, renewSubscriptions } from "./billing.mjs";
 import { features, paymentsEnabled } from "./features.mjs";
@@ -65,6 +66,8 @@ export default {
             features: features(env),
           });
         requireAccount(request, user);
+        const limited = await limitRecordRequest(env, user.id, path, request.method);
+        if (limited) return limited;
         if (path === "/api/state/import" && request.method === "POST")
           return await importGuest(request, env, user.id);
         if (path === "/api/account" && request.method === "DELETE")
@@ -99,14 +102,8 @@ export default {
         return redirect(env.APP_ORIGIN + "/auth/error?reason=" + reason, [clearOAuthCookie()]);
       }
       // Never return provider payloads, credentials, tokens, or SQL diagnostics.
-      return json(
-        {
-          error: error.status
-            ? error.message
-            : "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
-        },
-        error.status || 500,
-      );
+      if (error instanceof PublicError) return json({ error: error.message }, error.status);
+      return json({ error: "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요." }, 500);
     }
   },
   async scheduled(_event, env, ctx) {

@@ -78,6 +78,12 @@ export function macroF1(truth, predictions, labels = [0, 1, 2]) {
   );
 }
 
+function decimalCell(value) {
+  if (typeof value === "number") return value;
+  if (typeof value !== "string" || !DECIMAL_ANSWER.test(value.trim())) return NaN;
+  return Number(value);
+}
+
 function submissionPredictions(spec, submission) {
   if (!submission)
     throw new Error(
@@ -99,12 +105,9 @@ function submissionPredictions(spec, submission) {
   for (const [index, row] of rows.entries()) {
     if (!spec.ordered && !validRow(row)) throw new Error(rowError);
     const rawId = spec.ordered ? spec.ids[index] : row.id;
-    const id = Number(rawId);
-    const value =
-      row[spec.prediction] === "" || row[spec.prediction] == null
-        ? NaN
-        : Number(row[spec.prediction]);
-    if (!Number.isSafeInteger(id) || String(rawId).trim() === "")
+    const id = decimalCell(rawId);
+    const value = decimalCell(row[spec.prediction]);
+    if (!Number.isSafeInteger(id))
       throw new Error("id는 누락되지 않은 정수여야 합니다.");
     if (byId.has(id)) throw new Error(`중복된 id가 있습니다: ${id}`);
     if (!Number.isFinite(value))
@@ -146,6 +149,7 @@ function predictionMetric(spec, predictions) {
 export function gradePrediction(spec, submission) {
   const predictions = submissionPredictions(spec, submission);
   const metric = predictionMetric(spec, predictions);
+  if (!Number.isFinite(metric)) throw new Error("평가 지표를 계산할 수 없습니다. 예측값의 범위를 확인하세요.");
   const passed = spec.higher
     ? metric >= spec.threshold
     : metric <= spec.threshold;

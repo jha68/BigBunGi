@@ -1,5 +1,5 @@
 import { CheckCircle2, ClipboardCheck, Pencil, Terminal } from "lucide-react";
-import CodeEditor from "./CodeEditor.jsx";
+import { CodeEditor } from "./LearningTools.jsx";
 import { ExamAnswerFields, ExamConsole, MockRunToolbar, TaskFiles } from "./MockExamControls.jsx";
 import {
   gradeMockQuestion,

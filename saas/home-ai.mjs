@@ -1,4 +1,4 @@
-import { body, fail, json } from "./common.mjs";
+import { body, fail, json, PublicError } from "./common.mjs";
 import { homeAiEnabled } from "./features.mjs";
 import { STUDY_INPUT_TARGET, STUDY_SCOPES, STUDY_SOURCES, studyProblemId, studyTokenEstimate } from "../shared/study-filters.mjs";
 
@@ -60,8 +60,8 @@ async function openAI(key, path, payload, signal) {
     const knownCodes = ["insufficient_quota", "rate_limit_exceeded", "invalid_api_key", "model_not_found",
       "unsupported_country_region_territory", "insufficient_permissions", "billing_hard_limit_reached",
       "invalid_request_error", "unsupported_parameter", "invalid_value", "server_error"];
-    throw Object.assign(new Error(message), {
-      status: 502, providerStatus: response.status, providerCode: knownCodes.includes(code) ? code : null,
+    throw Object.assign(new PublicError(502, message), {
+      providerStatus: response.status, providerCode: knownCodes.includes(code) ? code : null,
     });
   }
   return response.json();

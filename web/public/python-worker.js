@@ -42,30 +42,56 @@ def _run_source(source, submission_name):
                 value = eval(compile(ast.Expression(last.value), 'solution.py', 'eval'), scope)
                 if value is not None:
                     if hasattr(value, 'to_json') and hasattr(value, 'columns'):
-                        table = json.loads(value.head(20).to_json(orient='split', force_ascii=False))
+                        preview = value.iloc[:20, :64]
+                        if len(value.columns) > 64:
+                            print(f'[전체 {len(value.columns)}열 중 처음 64열만 표시합니다.]', file=sys.stderr)
+                        table = json.loads(preview.to_json(orient='split', force_ascii=False))
                         result['display'] = {'kind': 'table', 'columns': table['columns'], 'rows': table['data'], 'total': len(value)}
                     else:
                         result['display'] = {'kind': 'text', 'text': repr(value)[:12000]}
             if isinstance(scope.get('answers'), dict):
-                result['answers'] = _clean(scope['answers'])
+                if len(scope['answers']) > 64:
+                    raise ValueError('answers에는 문항에서 요구하는 답안만 담아 주세요. 최대 64개입니다.')
+                answers = _clean(scope['answers'])
+                if len(json.dumps(answers, ensure_ascii=False)) > 65536:
+                    raise ValueError('answers가 너무 큽니다. 표 대신 문항에서 요구하는 값만 담아 주세요.')
+                result['answers'] = answers
             if os.path.isfile(submission_name):
                 if os.path.getsize(submission_name) > 1048576:
                     raise ValueError(f'{submission_name} 파일은 1MB 이하여야 합니다.')
                 with open(submission_name, encoding='utf-8-sig', newline='') as handle:
                     reader = csv.DictReader(handle)
-                    rows = list(reader)
+                    if len(reader.fieldnames or []) > 32 or any(len(key) > 128 for key in reader.fieldnames or []):
+                        raise ValueError('제출 파일의 열이 너무 많거나 열 이름이 너무 깁니다.')
+                    rows = []
+                    for row in reader:
+                        if len(rows) >= 10000:
+                            raise ValueError('제출 파일은 10,000행 이내로 저장하세요.')
+                        if None in row or None in row.values():
+                            raise ValueError('제출 파일의 각 행이 열 이름과 같은 개수의 값을 갖는지 확인하세요.')
+                        rows.append(row)
                     result['submission'] = {'columns': reader.fieldnames or [], 'rows': rows}
                 with open(submission_name, encoding='utf-8-sig') as handle:
                     result['submissionText'] = handle.read()
             if 'matplotlib.pyplot' in sys.modules:
                 plt = sys.modules['matplotlib.pyplot']
+                plot_bytes = 0
                 for number in plt.get_fignums()[:4]:
+                    figure = plt.figure(number)
+                    width, height = figure.get_size_inches() * 100
+                    if width * height > 8000000 or max(width, height) > 8192:
+                        raise ValueError('그래프가 너무 큽니다. figsize를 줄여 주세요.')
                     buffer = io.BytesIO()
-                    plt.figure(number).savefig(buffer, format='png', bbox_inches='tight', dpi=100)
+                    figure.savefig(buffer, format='png', bbox_inches='tight', dpi=100)
+                    plot_bytes += buffer.tell()
+                    if plot_bytes > 3 * 1024 * 1024:
+                        raise ValueError('그래프 파일의 합계가 3MiB를 넘습니다. 크기나 개수를 줄여 주세요.')
                     result['plots'].append(base64.b64encode(buffer.getvalue()).decode('ascii'))
-                plt.close('all')
         except BaseException:
             result['error'] = traceback.format_exc()[-12000:]
+        finally:
+            if 'matplotlib.pyplot' in sys.modules:
+                sys.modules['matplotlib.pyplot'].close('all')
     result['stdout'] = output.getvalue() + ('\n[출력은 40,000자까지 표시됩니다.]' if output.tell() >= 40000 else '')
     result['stderr'] = errors.getvalue()
     return json.dumps(_clean(result), ensure_ascii=False, allow_nan=False)
@@ -111,6 +137,8 @@ async function run(data, postMessage) {
     const raw = await runtime.runPythonAsync("_run_source(_source_text, _submission_name)");
     runtime.globals.delete("_source_text");
     runtime.globals.delete("_submission_name");
+    if (typeof raw !== "string" || raw.length > 8 * 1024 * 1024)
+      throw new Error("실행 결과가 너무 큽니다. 표나 그래프 크기를 줄여 다시 실행해 주세요.");
     postMessage({
       type: "result",
       id,
@@ -124,7 +152,7 @@ async function run(data, postMessage) {
       result: {
         stdout: "",
         stderr: "",
-        error: String(error.message || error),
+        error: String(error.message || error).slice(-12000),
         answers: {},
         submission: null,
         plots: [],

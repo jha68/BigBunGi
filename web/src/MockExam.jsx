@@ -3,7 +3,7 @@ import {
   ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Check, ChevronDown, ClipboardCheck,
   Clock3, FileSpreadsheet, Flag, SquareTerminal, Minus, Play, Terminal,
 } from "lucide-react";
-import CodeEditor from "./CodeEditor.jsx";
+import { CodeEditor } from "./LearningTools.jsx";
 import { ExamAnswerFields, ExamConsole, MockRunToolbar, TaskFiles } from "./MockExamControls.jsx";
 import MockQuestionReview from "./MockQuestionReview.jsx";
 import RetryMark from "./RetryMark.jsx";
@@ -435,7 +435,7 @@ function ExamResults({
 }
 
 export default function MockExam({ load, noteRecords, records, syncEnabled, view: selectedView, onNavigate: goTo, ...runner }) {
-  const { saved, saveError, changeSaved, finish } = records;
+  const { saved, changeSaved, finish } = records;
   const [initialView] = useState(() => saved.active
     ? { mode: "attempt", round: saved.active.round }
     : { mode: "list" });
@@ -513,13 +513,6 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
         <button className="mock-back" onClick={() => goTo("list")}>
           <ArrowLeft size={16} /> 회차 목록
         </button>
-      )}
-      {saveError && (
-        <p className="mock-error" role="alert">
-          브라우저에 저장하지 못했습니다. {syncEnabled && !attempt
-            ? "내 프로필에서 제출 결과의 서버 저장 상태를 확인해 주세요."
-            : "이 탭을 닫으면 작성한 내용이 사라질 수 있습니다."}
-        </p>
       )}
       {view.mode === "list" ? (
         <LoadState {...index}>

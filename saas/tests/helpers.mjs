@@ -3,6 +3,7 @@ import { fetch as mockFetch, MockAgent } from "undici";
 import { build } from "esbuild";
 import { readFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
+import { RECORD_RATE, BULK_RECORD_RATE } from "../record-policy.mjs";
 import { GOOGLE_LOGIN_RATE } from "../login-rate-limit.mjs";
 import { HOME_AI_RATE } from "../home-ai.mjs";
 import { AI_GENERATION_RATE } from "../ai-policy.mjs";
@@ -51,6 +52,7 @@ export async function fixture(overrides = {}, options = {}) {
     TOSS_PAYMENT_SECRET_KEY: "test_sk_payment",
     TOSS_BILLING_CLIENT_KEY: "test_ck_billing",
     TOSS_BILLING_SECRET_KEY: "test_sk_billing",
+    TOSS_PAYMENT_WEBHOOK_KEY: "b".repeat(64), TOSS_BILLING_WEBHOOK_KEY: "c".repeat(64),
     BILLING_ENCRYPTION_KEY: "a".repeat(64),
     ...overrides,
   };
@@ -63,6 +65,8 @@ export async function fixture(overrides = {}, options = {}) {
     ratelimits: {
       GOOGLE_LOGIN_LIMITER: { namespace_id: "1652078101", simple: GOOGLE_LOGIN_RATE },
       HOME_AI_LIMITER: { namespace_id: "1652078103", simple: HOME_AI_RATE },
+      RECORD_LIMITER: { namespace_id: "1652078107", simple: RECORD_RATE },
+      BULK_RECORD_LIMITER: { namespace_id: "1652078109", simple: BULK_RECORD_RATE },
       AI_GENERATION_LIMITER: { namespace_id: "1652078105", simple: AI_GENERATION_RATE },
     },
     bindings,
@@ -165,12 +169,13 @@ export const aiBody = (requestId = randomUUID()) => ({
 
 export function tossProvider(f) {
   const payments = new Map(),
-    counts = { approved: 0, refunds: 0, issued: 0 };
+    counts = { approved: 0, refunds: 0, issued: 0, queries: 0 };
   const controls = { dropNextApproval: false };
   f.mock
     .get("https://api.tosspayments.com")
     .intercept({ path: /^\/v1\//, method: "GET" })
     .reply((options) => {
+      counts.queries++;
       const id = decodeURIComponent(options.path.split("/").at(-1));
       const payment = payments.get(id);
       return {

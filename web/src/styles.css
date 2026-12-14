@@ -2186,3 +2186,14 @@ html:has(dialog[open], .sidebar.open) { overflow: hidden; }
 @media (max-height: 600px) {
   .sidebar-navigation .question-list { flex: none; overflow: visible; }
 }
+
+.plain-editor { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.plain-editor textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  font-family: var(--font-mono);
+  color: var(--text-highlighted);
+  background: var(--theme-inset);
+}
+.plain-reading { white-space: pre-wrap; overflow-wrap: anywhere; }

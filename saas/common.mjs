@@ -10,8 +10,14 @@ export const sha256 = async (value) =>
     .join("");
 export const stmt = (env, sql, ...values) =>
   env.DB.prepare(sql).bind(...values);
+export class PublicError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 export function fail(status, message) {
-  throw Object.assign(new Error(message), { status });
+  throw new PublicError(status, message);
 }
 export function json(data, status = 200, headers = {}) {
   return Response.json(data, {
@@ -23,7 +29,7 @@ export function json(data, status = 200, headers = {}) {
     },
   });
 }
-export async function body(request, limit = 1024 * 1024) {
+export async function readJsonBytes(request, limit) {
   const mediaType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
   if (mediaType !== "application/json")
     fail(415, "JSON 요청이 필요합니다.");
@@ -50,14 +56,36 @@ export async function body(request, limit = 1024 * 1024) {
       bytes.set(chunk, offset);
       offset += chunk.length;
     }
-    const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (!value || typeof value !== "object" || Array.isArray(value))
-      fail(400, "JSON 객체가 필요합니다.");
-    return value;
+    return bytes;
   } catch (error) {
-    if (error.status) throw error;
+    if (error instanceof PublicError) throw error;
+    fail(400, "요청 본문을 읽지 못했습니다.");
+  }
+}
+
+// Bound nesting before recursive patch comparison, cloning or re-serialization.
+function checkStructure(value, depth = 0) {
+  if (depth > 24 || (typeof value === "number" && !Number.isFinite(value)))
+    fail(400, "JSON 구조나 숫자 범위를 확인해 주세요.");
+  if (value && typeof value === "object")
+    for (const key of Object.keys(value)) checkStructure(value[key], depth + 1);
+}
+
+export function parseJsonObject(bytes) {
+  let value;
+  try {
+    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
     fail(400, "올바른 JSON이 아닙니다.");
   }
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    fail(400, "JSON 객체가 필요합니다.");
+  checkStructure(value);
+  return value;
+}
+
+export async function body(request, limit = 1024 * 1024) {
+  return parseJsonObject(await readJsonBytes(request, limit));
 }
 export const cookieValue = (request, name) =>
   request.headers

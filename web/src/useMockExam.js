@@ -1,35 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { mergeMockRecords, mockRecords, readMockExam } from "./mock-records.js";
+import { mergeMockRecords, mockRecords } from "./mock-records.js";
 
-export default function useMockExam(initialRecords, storageKey, restoreServer = false) {
+export default function useMockExam(initialRecords, storage, restoreServer = false) {
   const [saved, setSaved] = useState(() => {
-    const local = readMockExam(storageKey);
+    const local = storage.read();
     const records = restoreServer ? mockRecords(initialRecords) : mergeMockRecords(initialRecords, local);
     return { active: local.active, ...records };
   });
   const [saveError, setSaveError] = useState(false);
   const restored = useRef(initialRecords);
   const current = useRef(saved);
-  const storageFailed = useRef(false);
   const persist = useCallback((next) => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      storageFailed.current = false;
-    } catch {
-      storageFailed.current = true;
-    }
-    setSaveError(storageFailed.current);
+    storage.save(next);
+    setSaveError(storage.failed);
     current.current = next;
     setSaved(next);
-  }, [storageKey]);
+  }, [storage]);
 
   const changeSaved = useCallback((change) => {
-    const previous = storageFailed.current ? current.current : readMockExam(storageKey);
+    const previous = storage.read();
     const next = change(previous);
     if (next === previous) return false;
     persist(next);
     return true;
-  }, [persist, storageKey]);
+  }, [persist, storage]);
 
   const finish = useCallback((id) => {
     changeSaved((previous) => {
@@ -64,13 +58,22 @@ export default function useMockExam(initialRecords, storageKey, restoreServer = 
   useEffect(() => {
     persist(current.current);
     function refresh(event) {
-      if (event.key !== storageKey || storageFailed.current) return;
-      current.current = readMockExam(storageKey);
+      if (event.key !== storage.key || storage.failed) return;
+      current.current = storage.read();
       setSaved(current.current);
     }
+    function warn(event) {
+      if (!storage.failed) return;
+      event.preventDefault();
+      event.returnValue = "";
+    }
     window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
-  }, [persist]);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [persist, storage]);
 
   useEffect(() => {
     if (initialRecords === restored.current) return;
@@ -79,5 +82,5 @@ export default function useMockExam(initialRecords, storageKey, restoreServer = 
     persist({ ...current.current, ...mockRecords(initialRecords) });
   }, [initialRecords, persist]);
 
-  return { saved, saveError, changeSaved, finish, reconciling: initialRecords !== restored.current };
+  return { saved, saveError, retrySave: () => persist(current.current), changeSaved, finish, reconciling: initialRecords !== restored.current };
 }

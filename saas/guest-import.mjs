@@ -1,11 +1,13 @@
 import { body, stmt, fail, json, now, sha256 } from "./common.mjs";
-import { applyLearningPatch, pathKey, stable } from "../shared/learning-patch.mjs";
+import { applyLearningPatch, pathKey, stable, validPath } from "../shared/learning-patch.mjs";
 import { validState } from "./record-validation.mjs";
 
 export async function importGuest(request, env, userId) {
   const { importId, revision, changes } = await body(request);
-  if (!/^[a-zA-Z0-9_-]{8,120}$/.test(importId || "") || !Number.isSafeInteger(revision) || revision < 0 ||
+  if (typeof importId !== "string" || !/^[a-zA-Z0-9_-]{8,120}$/.test(importId) ||
+      !Number.isSafeInteger(revision) || revision < 0 ||
       !Array.isArray(changes) || !changes.length || changes.length > 2000 ||
+      !changes.every(change => validPath(change?.path)) ||
       new Set(changes.map(change => pathKey(change?.path))).size !== changes.length)
     fail(400, "가져올 변경 내역을 확인해 주세요.");
   const fingerprint = await sha256(JSON.stringify(stable(changes)));

@@ -16,6 +16,7 @@ import {
   readStored,
   createServerAI,
 } from "./saas-client.js";
+import { createMockStorage } from "./mock-records.js";
 import { normalizeState, sameState, rebaseLearningState } from "./learning-state.js";
 import { LoginLink, ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import "./saas.css";
@@ -86,9 +87,10 @@ export default function SaaSGate({ children }) {
     const initialState = previousGuest?.snapshot ?? normalizeState(
       user ? snapshot : { ...snapshot, selected: snapshot.selected || "home" },
     );
+    const storage = accountStorage(user?.id);
     const next = {
-      user, api, initialState, offline,
-      storage: accountStorage(user?.id),
+      user, api, initialState, offline, storage,
+      examStorage: previousGuest?.examStorage ?? createMockStorage(storage.mock),
       testMode: session?.testMode,
       features: session?.features || unavailableFeatures,
       serverAI: api ? createServerAI(api, refresh) : null,
@@ -259,7 +261,7 @@ export default function SaaSGate({ children }) {
     const c = current.current;
     const url = URL.createObjectURL(new Blob([JSON.stringify({
       format: "bigbungi.account-backup.v1", exportedAt: new Date().toISOString(),
-      practice: c.snapshot, mockExam: readStored(c.storage.mock),
+      practice: c.snapshot, mockExam: c.examStorage.read(),
       conversations: beforeLogout.current?.snapshot?.() || {},
     }, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
@@ -277,7 +279,8 @@ export default function SaaSGate({ children }) {
       }
     }
     if (!sameState({ mockExam: c.snapshot.mockExam }, { mockExam: c.baseline.mockExam })) items.push("모의시험 결과·재풀이 표시");
-    if (readStored(c.storage.mock).active) items.push("진행 중인 모의시험 · 이 브라우저에만 저장됨");
+    if (c.examStorage.failed) items.push("모의시험 · 브라우저에 저장하지 못함");
+    else if (c.examStorage.read().active) items.push("진행 중인 모의시험 · 이 브라우저에만 저장됨");
     for (const [id, value] of Object.entries(beforeLogout.current?.snapshot?.() || {}))
       if (value.unsaved) items.push(`${id} · AI 대화`);
     return items;
@@ -304,7 +307,8 @@ export default function SaaSGate({ children }) {
     setBusy(true);
     try {
       if (!discard) {
-        if (readStored(current.current.storage.mock).active) {
+        const { examStorage } = current.current;
+        if (examStorage.failed || examStorage.read().active) {
           setDialogKind("unsaved");
           return;
         }

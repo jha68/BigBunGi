@@ -71,11 +71,56 @@ function isRecord(value) {
   return value && typeof value === "object" && !Array.isArray(value);
 }
 
+const timestamp = value => Number.isSafeInteger(value) && value >= 0;
+const text = value => typeof value === "string";
+const flag = value => typeof value === "boolean";
+const score = value => Number.isFinite(value) && value >= 0 && value <= 100;
+const scalar = value => value === null || text(value) || flag(value) || Number.isFinite(value);
+
+// Older clients omit fields they have not used yet. Validate fields present
+// without manufacturing defaults, changing a grade or discarding a draft.
+function fieldsMatch(value, schema) {
+  return isRecord(value) && Object.entries(value).every(([key, item]) =>
+    Object.hasOwn(schema, key) && schema[key](item));
+}
+
+function validAnswers(value) {
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value);
+  return keys.length <= 64 && keys.every(key => /^[\w-]{1,128}$/.test(key) &&
+    !["__proto__", "constructor", "prototype"].includes(key) && scalar(value[key]));
+}
+
+const validProgress = value => fieldsMatch(value, {
+  attempts: timestamp, score, passed: flag, retryMarked: flag, viewed: flag,
+  at: date => text(date) && date.length <= 40 && Number.isFinite(Date.parse(date)),
+});
+
+function validSubmission(file) {
+  return isRecord(file) && Object.keys(file).every(key => ["columns", "rows"].includes(key)) &&
+    Array.isArray(file.columns) && file.columns.length === 1 && file.columns[0] === "pred" &&
+    Array.isArray(file.rows) && file.rows.length <= 10000 && file.rows.every(row =>
+      isRecord(row) && Object.keys(row).length === 1 && (text(row.pred) || Number.isFinite(row.pred)));
+}
+
+const validGrade = grade => score(grade?.earned) &&
+  (grade.metric === undefined || Number.isFinite(grade.threshold)) && fieldsMatch(grade, {
+    earned: score, score, passed: flag, higher: flag, metric: Number.isFinite,
+    threshold: Number.isFinite, metricName: text, message: text, rows: timestamp, error: text,
+    details: items => Array.isArray(items) && items.length <= 64 && items.every(item => fieldsMatch(item, {
+      key: text, label: text, correct: flag, actual: scalar, expected: scalar, formatError: text,
+    })),
+  });
+
+const validRetry = retry => fieldsMatch(retry, {
+  code: text, answers: validAnswers, bestEarned: score, updatedAt: timestamp, grade: validGrade,
+  files: files => isRecord(files) && Object.values(files).every(validSubmission),
+});
+
 function validMockRecords(value) {
   if (!isRecord(value) || Object.keys(value).some(
     (key) => !["completed", "retryMarks", "retryMarkTimes"].includes(key),
   )) return false;
-  const timestamp = (time) => Number.isSafeInteger(time) && time >= 0;
   const rounds = (map, valid) => isRecord(map) && Object.entries(map).every(
     ([round, entry]) => MOCK_ROUND.test(round) && valid(round, entry),
   );
@@ -93,11 +138,13 @@ function validMockRecords(value) {
     typeof attempt.id === "string" && attempt.id.length > 0 && attempt.id.length <= 128 &&
     [attempt.startedAt, attempt.deadline, attempt.submittedAt].every(timestamp) &&
     (attempt.updatedAt === undefined || timestamp(attempt.updatedAt)) &&
-    questionMap(round, attempt.answers, isRecord) &&
+    (attempt.memo === undefined || text(attempt.memo)) &&
+    (attempt.index === undefined || (timestamp(attempt.index) && attempt.index < (Number(round) <= 5 ? 14 : 6))) &&
+    questionMap(round, attempt.answers, validAnswers) &&
     questionMap(round, attempt.code, (code) => typeof code === "string") &&
-    questionMap(round, attempt.files, isRecord) &&
+    questionMap(round, attempt.files, validSubmission) &&
     (attempt.flags === undefined || questionMap(round, attempt.flags, (flag) => typeof flag === "boolean")) &&
-    (attempt.retries === undefined || questionMap(round, attempt.retries, isRecord))
+    (attempt.retries === undefined || questionMap(round, attempt.retries, validRetry))
   )) && rounds(value.retryMarks, (round, ids) => (
     Array.isArray(ids) && ids.length <= 14 && ids.every((id) => inRound(round, id))
   )) && rounds(value.retryMarkTimes, (_round, time) => timestamp(time));
@@ -119,7 +166,7 @@ export function validState(state) {
   if (
     state.selected != null &&
     state.selected !== "home" &&
-    !PRACTICE_PROBLEM_ID.test(state.selected)
+    (!text(state.selected) || !PRACTICE_PROBLEM_ID.test(state.selected))
   )
     return false;
   for (const field of fields.slice(0, 4)) {
@@ -127,11 +174,8 @@ export function validState(state) {
     if (!values || typeof values !== "object" || Array.isArray(values))
       return false;
     if (!validProblemKeys(values, field === "notes")) return false;
-    if (
-      (field === "drafts" || field === "notes") &&
-      Object.values(values).some((value) => typeof value !== "string")
-    )
-      return false;
+    const valid = field === "answers" ? validAnswers : field === "progress" ? validProgress : text;
+    if (!Object.values(values).every(valid)) return false;
   }
   if (state.highlights !== undefined) {
     if (

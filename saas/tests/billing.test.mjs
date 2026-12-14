@@ -1,6 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { fixture, tossProvider, timestamp, state, hash } from "./helpers.mjs";
+import { createHmac } from "node:crypto";
+import { fixture, tossProvider, timestamp, state, hash, origin } from "./helpers.mjs";
 import { nextMonth } from "../billing.mjs";
 let f, provider;
 before(async () => {
@@ -12,6 +13,23 @@ after(async () => {
 });
 const rights = async (user) =>
   (await (await f.call("/session", { user })).json()).entitlements;
+function signedHook(data, options = {}) {
+  const event = { eventType: "PAYMENT_STATUS_CHANGED", data };
+  const raw = JSON.stringify(event, null, 2) + "\n";
+  const time = options.time ?? new Date().toISOString();
+  const secret = options.billing ? f.bindings.TOSS_BILLING_WEBHOOK_KEY : f.bindings.TOSS_PAYMENT_WEBHOOK_KEY;
+  const tag = createHmac("sha256", secret).update(raw + ":" + time).digest("base64");
+  return f.mf.dispatchFetch(origin + "/api/billing/webhook", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json; charset=UTF-8",
+      "tosspayments-webhook-transmission-time": time,
+      "tosspayments-webhook-signature": options.signature ?? "v1:" + Buffer.alloc(32).toString("base64") + ", v1:" + tag,
+    },
+    body: options.changed ? JSON.stringify(event) : raw,
+  });
+}
+
 async function order(user, product) {
   const r = await f.call("/billing/orders", {
     user,
@@ -54,7 +72,23 @@ async function cron() {
   await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() });
 }
 
-test("one-time payment is 4900; concurrent confirmation and duplicate/forged webhooks grant exactly 30", async () => {
+test("payment notifications require the correct merchant, exact bytes and fresh time before provider lookup", async () => {
+  const user = await f.user(), o = await order(user, "ad_free");
+  const data = { orderId: o.orderId, orderName: "학습 이용권" };
+  const lookups = provider.counts.queries;
+  const plain = await f.call("/billing/webhook", { method: "POST", body: { data } });
+  assert.equal(plain.status, 401);
+  for (const options of [
+    { time: "invalid" }, { time: new Date(Date.now() - 310000).toISOString() },
+    { time: new Date(Date.now() + 310000).toISOString() }, { changed: true },
+    { signature: "v1:invalid" }, { billing: true },
+  ]) assert.equal((await signedHook(data, options)).status, 401);
+  assert.equal(provider.counts.queries, lookups);
+  assert.equal((await f.db.prepare("SELECT COUNT(*) AS n FROM webhook_events WHERE order_id=?").bind(o.orderId).first()).n, 0);
+  assert.equal((await rights(user)).permanent, 10);
+});
+
+test("one-time payment is 4900; concurrent confirmation and duplicate signed webhooks grant exactly 30", async () => {
   const user = await f.user(),
     o = await order(user, "ad_free");
   assert.equal(o.amount, 4900);
@@ -87,7 +121,7 @@ test("one-time payment is 4900; concurrent confirmation and duplicate/forged web
   };
   const hooks = await Promise.all(
     [1, 2, 3].map(() =>
-      f.call("/billing/webhook", { method: "POST", body: event }),
+      signedHook(event.data),
     ),
   );
   assert.ok(hooks.every((x) => x.status === 200));
@@ -203,10 +237,7 @@ test("full refunds revoke only that order benefits; duplicate refunds/webhooks c
     method: "POST",
     body: { orderId: purchase.orderId },
   });
-  await f.call("/billing/webhook", {
-    method: "POST",
-    body: { data: { orderId: purchase.orderId, status: "DONE" } },
-  });
+  assert.equal((await signedHook({ orderId: purchase.orderId, status: "DONE" })).status, 200);
   assert.equal((await rights(user)).permanent, 10);
   assert.equal((await rights(user)).adFree, false);
   const stranger = await f.user();
@@ -233,10 +264,7 @@ test("untrusted amount/currency cannot grant entitlements", async () => {
   });
   assert.equal(
     (
-      await f.call("/billing/webhook", {
-        method: "POST",
-        body: { data: { orderId: o.orderId } },
-      })
+      await signedHook({ orderId: o.orderId })
     ).status,
     409,
   );
@@ -317,10 +345,7 @@ test("cancellation received before approval still consumes the lifetime first su
   });
   assert.equal(
     (
-      await f.call("/billing/webhook", {
-        method: "POST",
-        body: { data: { orderId: o.orderId } },
-      })
+      await signedHook({ orderId: o.orderId }, { billing: true })
     ).status,
     200,
   );

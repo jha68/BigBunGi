@@ -1,6 +1,7 @@
-import { now, uuid, sha256, stmt, fail, json, body } from "./common.mjs";
+import { now, uuid, sha256, stmt, fail, json, body, PublicError } from "./common.mjs";
 import { entitlements } from "./credits.mjs";
 import { encryptBillingKey, decryptBillingKey } from "./billing-vault.mjs";
+import { verifiedWebhook } from "./toss-webhook.mjs";
 import { paymentsEnabled } from "./features.mjs";
 
 export function nextMonth(seconds) {
@@ -59,10 +60,8 @@ async function toss(env, billing, path, value, idempotency) {
   }
   if (!response.ok)
     throw Object.assign(
-      new Error(
-        "결제사에서 요청을 완료하지 못했습니다. 같은 주문으로 다시 확인해 주세요.",
-      ),
-      { status: 502, providerStatus: response.status, providerCode: data.code },
+      new PublicError(502, "결제사에서 요청을 완료하지 못했습니다. 같은 주문으로 다시 확인해 주세요."),
+      { providerStatus: response.status, providerCode: data.code },
     );
   return data;
 }
@@ -398,21 +397,24 @@ export async function billingRoute(request, env, user, path) {
 }
 export async function webhook(request, env) {
   if (!paymentsEnabled(env)) fail(503, "결제 서비스를 준비 중입니다.");
-  const input = await body(request, 32768),
-    data = input.data;
-  if (!data?.orderId) fail(400, "주문 정보가 필요합니다.");
+  const { event, requireMerchant } = await verifiedWebhook(request, env);
+  if (event.eventType !== "PAYMENT_STATUS_CHANGED") return json({ ignored: true });
+  const id = event.data?.orderId;
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{6,64}$/.test(id))
+    fail(400, "주문 정보가 필요합니다.");
   const order = await stmt(
     env,
     "SELECT * FROM orders WHERE id=?",
-    data.orderId,
+    id,
   ).first();
   if (!order) return json({ ignored: true });
+  requireMerchant(order.product);
   // Webhook bodies are untrusted. Only the authenticated provider lookup can grant/revoke.
   const result = await reconcile(env, order, await retrieve(env, order));
   await stmt(
     env,
     "INSERT OR IGNORE INTO webhook_events VALUES(?,?,?)",
-    await sha256(JSON.stringify(input)),
+    await sha256(JSON.stringify(event)),
     order.id,
     now(),
   ).run();
