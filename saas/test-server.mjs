@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fixture, gemini, tossProvider } from "./tests/helpers.mjs";
+import { fixture, gemini } from "./tests/helpers.mjs";
 import { startLocalRunner } from "./runner/local.mjs";
 import { appHeaders } from "./app-headers.mjs";
 const port = Number(process.env.SAAS_TEST_PORT || 3000),
@@ -12,7 +12,6 @@ const root = fileURLToPath(new URL("./dist/assets/", import.meta.url));
 const staticHeaders = appHeaders(
   await readFile(resolve(root, "index.html"), "utf8"),
   JSON.parse(await readFile(resolve(root, "python-runner.json"))).origin,
-  process.env.SAAS_TEST_BASIC !== "true",
 );
 const types = {
   ".html": "text/html; charset=utf-8",
@@ -27,10 +26,8 @@ const f = await fixture(
   {
     APP_ORIGIN: origin,
     ...(process.env.SAAS_TEST_BASIC === "true" ? {
-      AI_ENABLED: "false", PAYMENTS_ENABLED: "false", PAYMENTS_MODE: "disabled",
-      GEMINI_API_KEY: "", TOSS_PAYMENT_CLIENT_KEY: "", TOSS_PAYMENT_SECRET_KEY: "",
-      TOSS_BILLING_CLIENT_KEY: "", TOSS_BILLING_SECRET_KEY: "", TOSS_PAYMENT_WEBHOOK_KEY: "", TOSS_BILLING_WEBHOOK_KEY: "", BILLING_ENCRYPTION_KEY: "",
-    } : {}),
+      AI_ENABLED: "false", GEMINI_API_KEY: "",
+    } : { HOME_AI_ENABLED: "true", OPENAI_API_KEY: "loopback-test-only" }),
   },
   {
     serviceBindings: {
@@ -61,7 +58,11 @@ const f = await fixture(
 );
 if (process.env.SAAS_TEST_BASIC !== "true") {
   gemini(f).persist();
-  tossProvider(f);
+  f.mock.get("https://api.openai.com").intercept({ path: "/v1/responses", method: "POST" })
+    .reply(200, {
+      status: "completed",
+      output: [{ type: "message", content: [{ type: "output_text", text: "모의 홈 AI 답변" }] }],
+    }).persist();
 }
 const users = {
   A: await f.user("test-account-A"),

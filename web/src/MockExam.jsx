@@ -7,7 +7,6 @@ import { CodeEditor } from "./LazyCodeEditor.jsx";
 import { ExamAnswerFields, ExamConsole, MockRunToolbar, TaskFiles } from "./MockExamControls.jsx";
 import MockQuestionReview from "./MockQuestionReview.jsx";
 import RetryMark from "./RetryMark.jsx";
-import { AdSlot } from "./Billing.jsx";
 import { preserveRetryScore } from "./mock-records.js";
 import {
   answerStatus, EXAM_SECTIONS, gradeExam, MOCK_CONTENT, MOCK_PREDICTION_FILE,
@@ -91,7 +90,6 @@ function ExamList({ exams, saved, onSelect, onResume, onResults }) {
           <button className="mock-primary" onClick={onResume}>이어서 응시 <ArrowRight size={16} /></button>
         </section>
       )}
-      <AdSlot eligible={!saved.active} />
       <div className="mock-rounds" aria-label="회차 목록">
         {exams.map((exam) => {
           const markedCount = saved.retryMarks?.[exam.round]?.length ?? 0;
@@ -334,7 +332,7 @@ function ExamWorkspace({ exam, attempt, update, onSubmit, runner }) {
 
 function ExamResults({
   exam, attempt, load, noteRecords, runner, updateRetry,
-  markedIds, showMarked, onToggleRetryMark, adsEligible,
+  markedIds, showMarked, onToggleRetryMark,
 }) {
   const [openId, setOpenId] = useState(null);
   const [markedOnly, setMarkedOnly] = useState(showMarked);
@@ -367,7 +365,6 @@ function ExamResults({
               {grade.total > grade.originalTotal && <small>최초 제출 {grade.originalTotal}점</small>}
             </div>
           </header>
-          <AdSlot eligible={adsEligible && !openId} />
           <div className="mock-review-tools">
             <button ref={markFilter} className="mock-secondary mock-review-filter"
               aria-pressed={markedOnly} aria-controls="mock-review-questions"
@@ -548,7 +545,6 @@ export default function MockExam({ load, noteRecords, records, syncEnabled, view
                   markedIds={saved.retryMarks?.[exam.round] ?? []}
                   showMarked={view.mode === "marked"}
                   onToggleRetryMark={(problemId) => toggleRetryMark(exam.round, problemId)}
-                  adsEligible={!saved.active}
                 />
               );
             }

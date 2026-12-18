@@ -25,7 +25,7 @@ export default function HomeScreen({ studyData, resumeId, mode, onModeChange, on
         <div className="home-overview">
           <header className="home-intro">
             <h1 className="home-wordmark"><BrandLogo /></h1>
-            <p>빅데이터분석기사 실기 연습실</p>
+            <p>빅데이터분석기사 실기 연습실 · 무료 베타</p>
           </header>
           <div className="home-practice">
             <div id="home-practice-context">

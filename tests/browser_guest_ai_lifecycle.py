@@ -125,6 +125,9 @@ async def main():
     context=await browser.new_context(viewport={'width':1440,'height':1000})
     page=await context.new_page();page.on('pageerror',lambda e: errors.append(str(e)))
     await login(context,page,'A','ai-a')
+    async def remaining():
+        return (await api(page,'/session'))['data']['entitlements']['total']
+    initial=await remaining()
     await page.get_by_role('tab',name='AI 질문',exact=True).click()
     captured=[]
     page.on('request',lambda request: captured.append(request.post_data_json) if request.method=='POST' and request.url==BASE+'/api/ai' else None)
@@ -132,6 +135,7 @@ async def main():
     await page.get_by_role('button',name='AI 질문 보내기').click()
     await expect(page.locator('.gemini-turn')).to_contain_text('모의 AI 답변')
     await expect(page.locator('.gemini-history-status')).to_contain_text('AI 대화 저장됨')
+    assert await remaining()==initial-1
     other=await context.new_page();await other.goto(BASE+'/?ai=second#t1-01')
     await other.get_by_role('tab',name='AI 질문',exact=True).click()
     await expect(other.locator('.gemini-turn')).to_contain_text('모의 AI 답변')
@@ -143,11 +147,13 @@ async def main():
     old=captured[0]
     assert (await api(page,'/ai/'+old['requestId'],account=aid))['data']['status']=='deleted'
     assert (await api(page,'/ai','POST',old,aid))['status']==410
+    assert await remaining()==initial-1, 'Clearing history or replaying a deleted request must not reset or consume allowance'
     await page.get_by_label('AI에게 질문',exact=True).fill('새 대화 질문')
     await page.get_by_role('button',name='AI 질문 보내기').click()
     await expect(page.locator('.gemini-turn')).to_contain_text('모의 AI 답변')
     assert captured[-1]['epoch']==1 and captured[-1]['requestId']!=old['requestId']
-    print('AI transcript and recovery erasure, cross-tab clear and fresh post-clear conversation passed.',flush=True)
+    assert await remaining()==initial-2
+    print('AI transcript and recovery erasure, cross-tab clear and account allowance after deletion passed.',flush=True)
     assert errors==[],errors
     await browser.close()
 

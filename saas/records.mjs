@@ -97,9 +97,9 @@ export async function recordRoute(request, env, userId, path) {
     !(field === "state" ? validState(value[field]) : validConversation(value[field], pid))
   )
     fail(400, "저장할 기록을 확인해 주세요.");
-  const result =
+  const write =
     value.revision === 0
-      ? await stmt(
+      ? stmt(
           env,
           "INSERT OR IGNORE INTO records(user_id,kind,data,updated_at) SELECT ?,?,?,? WHERE COALESCE((SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?),0)=?",
           userId,
@@ -107,8 +107,8 @@ export async function recordRoute(request, env, userId, path) {
           JSON.stringify(value[field]),
           now(),
           userId, pid || "", epoch || 0,
-        ).run()
-      : await stmt(
+        )
+      : stmt(
           env,
           "UPDATE records SET data=?,revision=revision+1,updated_at=? WHERE user_id=? AND kind=? AND revision=? AND COALESCE((SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?),0)=?",
           JSON.stringify(value[field]),
@@ -117,7 +117,12 @@ export async function recordRoute(request, env, userId, path) {
           kind,
           value.revision,
           userId, pid || "", epoch || 0,
-        ).run();
+        );
+  const result = await write.run().catch(error => {
+    if (field === "turns" && error.message?.includes("conversation_storage_limit"))
+      fail(413, "계정의 AI 대화 저장 한도(8 MiB)를 초과했습니다. 필요한 대화를 백업한 뒤 오래된 대화를 지우고 다시 저장해 주세요.");
+    throw error;
+  });
   if (!result.meta.changes)
     fail(409, "다른 접속에서 기록이 바뀌었습니다. 백업 후 새로고침해 주세요.");
   // Report the epoch of this write, not a later clear that may have committed

@@ -46,7 +46,7 @@
 .guest-import .service-check { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 600px) { .guest-import-values { grid-template-columns: 1fr; } }
 .saas-loading .service-links { justify-content: center; margin-top: 24px; }
-:where(.service-dialog, .account-dialog, .profile-dialog, .saas-plans) {
+:where(.service-dialog, .account-dialog, .profile-dialog) {
   --dialog-padding: clamp(16px, 3vw, 28px);
   width: min(740px, calc(100% - 24px));
   max-height: min(820px, calc(100dvh - 24px));
@@ -60,7 +60,7 @@
   box-shadow: var(--card-shadow);
 }
 .account-dialog { width: min(560px, calc(100% - 24px)); }
-:is(.service-dialog, .account-dialog, .profile-dialog, .saas-plans)[open] { display: flex; flex-direction: column; }
+:is(.service-dialog, .account-dialog, .profile-dialog)[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: var(--scrim); backdrop-filter: blur(4px); }
 .dialog-heading {
   flex: none;

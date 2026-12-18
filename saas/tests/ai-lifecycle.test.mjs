@@ -23,7 +23,7 @@ test("conversation deletion atomically erases recovery copies but keeps debit me
     assert.equal((await read(f,other,"/ai/"+input.requestId)).status,"new");
     assert.equal((await read(f,user,"/ai/"+otherInput.requestId)).text,"KEEP_OTHER_PROBLEM");
     assert.equal((await f.call("/ai",{user,method:"POST",body:input})).status,410);
-    assert.equal((await read(f,user,"/session")).entitlements.total,8);
+    assert.equal((await read(f,user,"/session")).entitlements.total,98);
     const ledger=await f.db.prepare("SELECT status,response,grant_id FROM ai_requests WHERE user_id=? AND id=?").bind(user.id,input.requestId).first();
     assert.equal(ledger.status,"succeeded"); assert.equal(ledger.response,null); assert.ok(ledger.grant_id);
     const stale=await f.call("/conversations/t1-01",{user,method:"PUT",body:{revision:2,epoch:0,turns:[savedTurn]}});
@@ -47,7 +47,7 @@ test("clearing during generation prevents completion, persistence and debit; old
     assert.equal((await f.call("/conversations/t1-01",{user,method:"DELETE",body:{revision:0,epoch:0}})).status,200);
     assert.equal((await pending).status,409);
     assert.equal((await read(f,user,"/ai/"+input.requestId)).status,"deleted");
-    assert.equal((await read(f,user,"/session")).entitlements.total,10);
+    assert.equal((await read(f,user,"/session")).entitlements.total,100);
     assert.equal((await f.call("/ai",{user,method:"POST",body:aiBody()})).status,409);
     assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM ai_requests WHERE user_id=?").bind(user.id).first()).n,1);
   }finally{await f.close();}
@@ -65,7 +65,7 @@ test("expired recovery bodies are inaccessible before cleanup; cleanup preserves
     await expireResponses({DB:f.db});
     assert.equal((await f.db.prepare("SELECT response FROM ai_requests WHERE user_id=?").bind(user.id).first()).response,null);
     assert.equal((await read(f,user,"/conversations/t1-01")).turns[0].answer,turn.answer);
-    assert.equal((await read(f,user,"/session")).entitlements.total,9);
+    assert.equal((await read(f,user,"/session")).entitlements.total,99);
   }finally{await f.close();}
 });
 test("a completed write never adopts a later deletion epoch in its response",async()=>{
@@ -107,7 +107,7 @@ test("rollout migration removes unlinked recovery bodies without erasing transcr
     assert.ok(rows.every(row=>row.response===null));
     assert.equal(rows.find(row=>row.id==="legacy-success").status,"succeeded");
     assert.equal(rows.find(row=>row.id==="legacy-pending").status,"cancelled");
-    assert.equal((await read(f,user,"/session")).entitlements.total,9);
+    assert.equal((await read(f,user,"/session")).entitlements.total,99);
     assert.equal((await read(f,user,"/conversations/t1-01")).turns[0].answer,turn.answer);
     assert.equal((await read(f,user,"/ai/legacy-success")).status,"deleted");
   }finally{await f.close();}

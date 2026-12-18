@@ -1,3 +1,4 @@
+import { restoreUsage } from "./beta-quota.mjs";
 import {
   now,
   uuid,
@@ -167,6 +168,7 @@ export async function callback(request, env) {
     stmt(env,
       "INSERT INTO users(id,google_sub,email,name,created_at) VALUES(?,?,?,?,?) ON CONFLICT(google_sub) DO UPDATE SET email=excluded.email,name=excluded.name",
       uuid(), claims.sub, claims.email, String(claims.name || "").slice(0, 120), now()),
+    ...await restoreUsage(env, claims.sub),
     stmt(env,
       "INSERT OR IGNORE INTO account_agreements(user_id,terms_version,privacy_version,accepted_at) SELECT id,?,?,? FROM users WHERE google_sub=?",
       agreement.terms_version, agreement.privacy_version, agreement.accepted_at, claims.sub),

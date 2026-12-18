@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ChevronRight, CircleUserRound, LogIn, LogOut, Settings, Ticket, X } from "lucide-react";
+import { ChevronRight, CircleUserRound, LogIn, LogOut, Settings, X } from "lucide-react";
 import Dialog from "./Dialog.jsx";
 import { LoginLink, ServiceLink } from "./ServicePages.jsx";
+import { AI_BETA_POLICY } from "./ai-quota.js";
 import { useSaaS } from "./saas-context.js";
 
 export function AccountDialog({
@@ -48,12 +49,12 @@ export function AccountDialog({
               현재 계정: <strong>{user.email}</strong>
             </p>
             <p>
-              탈퇴하면 코드·답안·노트·학습 결과·AI 대화와 응답·가입 사용권이 삭제되고, 모든 기기의
+              탈퇴하면 코드·답안·노트·학습 결과·AI 대화와 응답이 삭제되고, 모든 기기의
               로그인이 종료됩니다. 이 작업은 되돌릴 수 없습니다.
             </p>
             <p>
-              비회원 기록은 유지됩니다. 결제 요청·구독 기록이 있다면{" "}
-              <ServiceLink href="/support">문의하기</ServiceLink>를 통해 처리합니다.
+              같은 Google 계정으로 30일 안에 다시 가입하면 이전 AI 사용 횟수가 이어집니다.
+              비회원 학습 기록은 이 브라우저에 남습니다.
             </p>
             <p>
               <ServiceLink href="/privacy">삭제 범위와 복구용 사본 보관 안내</ServiceLink>
@@ -104,7 +105,7 @@ export function AccountDialog({
             )}
             <p>
               백업 파일에는 현재 학습 기록·진행 중인 모의시험과 이 화면에서 불러온 AI 대화가 포함됩니다.
-              연결 설정의 API 키는 포함하지 않습니다.
+              백업한 파일은 안전한 곳에 보관하세요.
             </p>
             <div className="service-actions">
               <button onClick={onBackup} disabled={busy}>
@@ -204,12 +205,13 @@ export function SaaSProfile({ solved, total, practiceSaveFailed }) {
                 <div>
                   <dt>남은 AI 횟수</dt>
                   <dd>
-                    {saas.rights?.total ?? 0}
+                    {saas.rights?.total ?? "–"}
                     <small>회</small>
                   </dd>
                 </div>
               )}
             </dl>
+            <p className="profile-ai-policy">{AI_BETA_POLICY}</p>
             <div className="profile-actions">
               {saas.offline ? (
                 <button onClick={saas.connect} disabled={connecting}>
@@ -222,9 +224,6 @@ export function SaaSProfile({ solved, total, practiceSaveFailed }) {
                       <LogIn size={17} /> Google 로그인
                     </LoginLink>
                   )}
-                  <button onClick={() => openAction(saas.openPlans)}>
-                    <Ticket size={17} /> 이용권
-                  </button>
                   {saas.user && (
                     <>
                       <button onClick={() => openAction(saas.openAccount)}>

@@ -1,6 +1,9 @@
-import { recoveryMessage } from "../../shared/ai-recovery.mjs";
+import { recoveryMessage, validAIRequestId } from "../../shared/ai-recovery.mjs";
 import { AI_REQUEST_MAX_BYTES } from "../../shared/ai-limits.mjs";
 import { chatHistory, completedHistory } from "../../shared/ai-history.mjs";
+
+export const storedNoteRequestKey = (accountId, pid) =>
+  `bigbungi.saas.${accountId}.note-request.${pid}`;
 
 export const accountStorage = (userId = "guest") => ({
   practice: `bigbungi.saas.${userId}.practice`,
@@ -57,7 +60,16 @@ export function accountApi(userId, fetcher = fetch) {
     if (!response.ok) {
       if (response.status === 401 || value.error?.startsWith("로그인 계정이 바뀌었습니다"))
         window.dispatchEvent(new Event("bigbungi-account-changed"));
-      throw Object.assign(new Error(value.error || "요청을 완료하지 못했습니다."), {
+      let message = value.error || "요청을 완료하지 못했습니다.";
+      if (path === "/ai" && response.status === 429) {
+        const seconds = Number(response.headers.get("Retry-After"));
+        if (Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 86400) {
+          // A relative wait would be misleading when a saved conversation is re-opened later.
+          const retryAt = new Date(Date.now() + seconds * 1000);
+          message += " 재시도 가능 시각은 " + retryAt.toLocaleString("ko-KR") + "입니다.";
+        }
+      }
+      throw Object.assign(new Error(message), {
         status: response.status,
         ...value,
       });
@@ -107,7 +119,9 @@ export function createServerAI(api, refresh) {
     if (message) throw Object.assign(new Error(message), { unavailable: result.status });
   }
   return async (params) => {
-    const logicalId = params.requestId || crypto.randomUUID();
+    const logicalId = params.requestId || (params.recoveryOnly ? null : crypto.randomUUID());
+    if (!validAIRequestId(logicalId))
+      throw Object.assign(new Error("AI 요청 번호를 확인할 수 없습니다."), { terminal: true });
     let requestCancel;
     const complete = (result) => {
       if (typeof result.text !== "string" || !result.text.trim())
@@ -136,6 +150,10 @@ export function createServerAI(api, refresh) {
         });
       if (previous.status !== "new")
         throw new Error("이전 요청 상태를 확인하지 못했습니다. 다시 시도해 주세요.");
+      if (params.recoveryOnly)
+        throw Object.assign(new Error("복구할 답변이 없습니다. 무료 AI 횟수를 모두 사용했습니다."), {
+          terminal: true,
+        });
       const body = attempts.get(logicalId) ?? prepareAIRequest(logicalId, params);
       attempts.set(logicalId, body);
       // Cancellation is acknowledged by the server, including the complete/cancel race.

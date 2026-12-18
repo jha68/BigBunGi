@@ -10,8 +10,8 @@ export async function prepareProduction(vars, { fetcher = fetch } = {}) {
     SAAS_D1_ID: "11111111-1111-1111-1111-111111111111",
   });
   deploymentSecrets(vars);
-  if (config.PAYMENTS_ENABLED === "true" || (config.AI_ENABLED === "true" && config.AI_PROVIDER !== "workers-ai"))
-    throw new Error("The free beta release supports Workers AI for problem practice and requires payments to be disabled.");
+  if (config.AI_ENABLED === "true" && config.AI_PROVIDER !== "workers-ai")
+    throw new Error("The free beta release supports Workers AI for problem practice.");
 
   const name = "bigbungi-saas-production", bucket = name + "-runtime";
   async function api(path, data, allowMissing = false) {

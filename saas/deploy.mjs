@@ -10,8 +10,7 @@ import { GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import { AI_GENERATION_RATE } from "./ai-policy.mjs";
 import { ensureLoginWaf } from "./login-waf.mjs";
 import { assertServiceContact } from "../shared/service-policy.mjs";
-import { HOME_AI_RATE, verifyHomeAI } from "./home-ai.mjs";
-import { validWebhookKey } from "./toss-webhook.mjs";
+import { verifyHomeAI } from "./home-ai.mjs";
 import { verifyPracticeAI } from "./verify-practice-ai.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
 function enabled(vars, name) {
@@ -31,34 +30,17 @@ export function deploymentSecrets(vars) {
   const names = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];
   if (enabled(vars, "SAAS_AI_ENABLED") && configuredAiProvider(vars) === "gemini") names.push("GEMINI_API_KEY");
   if (enabled(vars, "SAAS_HOME_AI_ENABLED")) names.push("OPENAI_API_KEY");
-  if (enabled(vars, "SAAS_PAYMENTS_ENABLED"))
-    names.push(
-      "TOSS_PAYMENT_CLIENT_KEY", "TOSS_PAYMENT_SECRET_KEY",
-      "TOSS_BILLING_CLIENT_KEY", "TOSS_BILLING_SECRET_KEY",
-      "TOSS_PAYMENT_WEBHOOK_KEY", "TOSS_BILLING_WEBHOOK_KEY", "BILLING_ENCRYPTION_KEY",
-    );
-  const secrets = Object.fromEntries(names.map((name) => {
+  return Object.fromEntries(names.map((name) => {
     if (!vars[name]?.trim()) throw new Error("Missing Worker secret: " + name);
     return [name, vars[name]];
   }));
-  for (const name of names.filter((x) => x.startsWith("TOSS_"))) {
-    if (name.endsWith("_WEBHOOK_KEY")) {
-      if (!validWebhookKey(secrets[name])) throw new Error(name + " must be the 64-character Toss security key.");
-      continue;
-    }
-    const prefix = name.endsWith("CLIENT_KEY") ? "test_ck_" : "test_sk_";
-    if (!secrets[name].startsWith(prefix))
-      throw new Error("Only Toss test API individual integration keys are accepted: " + name);
-  }
-  if (enabled(vars, "SAAS_PAYMENTS_ENABLED") &&
-      !/^[a-f0-9]{64}$/.test(secrets.BILLING_ENCRYPTION_KEY))
-    throw new Error("BILLING_ENCRYPTION_KEY must be 32 random bytes as hex. Preserve it across deployments.");
-  return secrets;
 }
 
 export function deploymentConfig(environment, vars) {
   if (!["staging", "production"].includes(environment))
     throw new Error("Choose staging or production.");
+  if (enabled(vars, "SAAS_PAYMENTS_ENABLED"))
+    throw new Error("Payments are unavailable in the free beta.");
   if (environment === "production" && vars.SAAS_RELEASE_APPROVED !== "true")
     throw new Error(
       "Production is a release step. Set SAAS_RELEASE_APPROVED only after staging acceptance.",
@@ -99,11 +81,6 @@ export function deploymentConfig(environment, vars) {
         simple: GOOGLE_LOGIN_RATE,
       },
       {
-        name: "HOME_AI_LIMITER",
-        namespace_id: environment === "production" ? "1652078104" : "1652078103",
-        simple: HOME_AI_RATE,
-      },
-      {
         name: "AI_GENERATION_LIMITER",
         namespace_id: environment === "production" ? "1652078106" : "1652078105",
         simple: AI_GENERATION_RATE,
@@ -134,9 +111,6 @@ export function deploymentConfig(environment, vars) {
       AI_ENABLED: String(practiceEnabled),
       AI_PROVIDER: practiceProvider,
       HOME_AI_ENABLED: String(enabled(vars, "SAAS_HOME_AI_ENABLED")),
-      PAYMENTS_ENABLED: String(enabled(vars, "SAAS_PAYMENTS_ENABLED")),
-      PAYMENTS_MODE: enabled(vars, "SAAS_PAYMENTS_ENABLED") ? "test" : "disabled",
-      LIVE_PAYMENTS_ENABLED: "false",
       GEMINI_MODEL: vars.GEMINI_MODEL || "gemini-2.5-flash",
     },
     d1_databases: [
@@ -208,7 +182,7 @@ export async function prepareReleaseSecrets(config, vars, { fetcher = fetch, ver
   const secrets = deploymentSecrets({ ...vars, SAAS_HOME_AI_ENABLED: String(uploadHomeKey) });
   if (secrets.OPENAI_API_KEY) {
     await verify(secrets.OPENAI_API_KEY);
-    console.log("GPT-6 Luna Decisions and Responses verified with a synthetic question.");
+    console.log("GPT-6 Luna Responses verified with a synthetic question.");
   }
   return secrets;
 }
@@ -219,12 +193,17 @@ async function deploy(environment) {
   );
   const config = deploymentConfig(environment, process.env),
     path = resolve(root, ".deploy-" + environment + ".json");
+  const index = await readFile(resolve(root, "dist/assets/index.html"), "utf8");
+  const entry = index.match(/<script[^>]*\bsrc="(\/assets\/index-[\w-]+\.js)"/)?.[1];
+  if (!entry) throw new Error("Missing the Vite entry script in the built app.");
+  const entryHash = createHash("sha256")
+    .update(await readFile(resolve(root, "dist/assets", entry.slice(1)))).digest("hex");
   const runner = runnerDeployment(config, await workersSubdomain(process.env), manifest);
   const runnerPath = resolve(root, ".deploy-python-" + environment + ".json");
   const secrets = await prepareReleaseSecrets(config, process.env);
   await writeFile(path, JSON.stringify(config, null, 2));
   try {
-    await configureRunnerAssets(resolve(root, "dist"), config.vars.APP_ORIGIN, runner.origin, config.vars.PAYMENTS_ENABLED === "true");
+    await configureRunnerAssets(resolve(root, "dist"), config.vars.APP_ORIGIN, runner.origin);
     await writeFile(runnerPath, JSON.stringify(runner.config, null, 2));
     for (const asset of Object.values(manifest)) {
       const file = resolve(root, "dist/r2", asset.key),
@@ -257,13 +236,15 @@ async function deploy(environment) {
     wrangler(["secret", "bulk", "--config", path], JSON.stringify(secrets));
     wrangler(["deploy", "--config", path]);
     await verifyDeployment(config, runner.origin, {
+      entry, entryHash,
       // A newly attached domain also needs DNS and its managed certificate.
       attempts: environment === "production" ? 36 : 12,
     });
-    if (config.ai) {
-      await verifyPracticeAI(config.vars.APP_ORIGIN, (sql) =>
-        wrangler(["d1", "execute", "DB", "--remote", "--config", path, "--command", sql]));
-      console.log("Workers AI problem questions, notes and successful credit debits verified.");
+    const practice = !!config.ai, home = config.vars.HOME_AI_ENABLED === "true";
+    if (practice || home) {
+      const sql = command => wrangler(["d1", "execute", "DB", "--remote", "--config", path, "--command", command]);
+      await verifyPracticeAI(config.vars.APP_ORIGIN, sql, fetch, { practice, home });
+      console.log("Synthetic AI generations and the shared account balance verified.", { practice, home });
     }
     if (environment === "production") {
       try {

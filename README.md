@@ -1,27 +1,21 @@
 # BigBunGi · 빅데이터분석기사 실기 연습실
 
-브라우저에서 Python을 실행하며 빅데이터분석기사 실기를 준비하는 학습 서비스입니다. 현재 공개된 문제은행 50문제와 모의시험 11회차를 기반으로, 모든 문제를 무료로 제공하고 광고 제거와 AI 학습 기능을 판매하는 SaaS를 개발합니다.
+브라우저에서 Python을 실행하며 빅데이터분석기사 실기를 준비하는 학습 서비스입니다. 문제은행 50문제와 모의시험 11회차를 광고와 결제 없이 제공합니다.
 
-**공개 운영 주소는 `https://bigbungi.com/`입니다.** Google 로그인과 무료 학습을 제공하며, 운영 전용 Worker·D1·R2를 사용하는 수동 배포 workflow가 있습니다. [무료 베타 도메인 배포 및 출시 절차](docs/saas-deployment.md#무료-베타-도메인-배포)
+**[무료 베타 열기](https://bigbungi.com/)** · [배포 및 복구 절차](docs/saas-deployment.md) · [보안 검토와 남은 위험](docs/beta-review-2026-12-18.md)
 
-## SaaS 상품 정책
+## 무료 베타 이용 기준
 
-아래 상품은 외부 계정 설정과 스테이징 인수 검증을 거쳐 출시합니다.
+| 기능 | 이용 범위 |
+| --- | --- |
+| 문제 풀이·모의시험·Python 실행·채점·수동 노트 | 비회원도 무료로 이용합니다. |
+| 여러 기기에서 기록 이어가기 | Google 계정으로 로그인합니다. |
+| 문제·모의시험 질문, 복습 노트 생성, 홈 AI 답변 | 기존에 성공한 사용분을 포함해 **계정당 합계 100회**입니다. 매월 초기화되지 않습니다. |
+| AI 생성 요청 | **최근 10분 동안 최대 10회**입니다. 기기·탭·기능을 바꿔도 합산합니다. 동시에 최대 2개까지 처리합니다. |
 
-**운영 무료 베타**에서는 문제별 질문과 복습 노트에 Cloudflare Workers AI를, 전체 학습 AI에 OpenAI를 사용합니다. 계정별 사용 횟수는 정상 완료 시에만 차감합니다. 유료 결제는 꺼져 있습니다. [서비스 설계·보안 검토와 남은 과제](docs/beta-review-2026-12-14.md)
+정상 완료한 답변이나 노트만 1회 차감합니다. 접수 후 실패·취소한 요청은 10분 제한에만 포함됩니다. 같은 요청의 결과를 다시 보거나 홈에서 목록·원문을 조회할 때는 추가 차감이 없습니다. 대화를 지워도 사용한 횟수는 복원되지 않습니다. 탈퇴 후 30일 안에 같은 Google 계정으로 재가입하면 이전 사용량이 이어집니다. 과도한 비용을 막기 위해 서비스 전체의 하루 한도를 소진하면 해당 AI가 일시 중지됩니다.
 
-**기본 스테이징**은 AI와 결제를 비활성화합니다. Cloudflare와 Google OAuth만 설정해도 문제 풀이·채점·수동 노트·계정별 저장을 검증할 수 있습니다. 이때 가입 AI 10회는 보존하며 AI·구매 버튼은 준비 중으로 안내합니다. [최소 설정과 단계별 검증](docs/saas-deployment.md#cloudflare-스테이징-준비)
-
-| 상품 | 가격 | 제공 내용 |
-| --- | ---: | --- |
-| 무료 학습 | 무료 | 비회원도 전체 문제·모의시험·Python 실행·채점·수동 노트를 이용 |
-| 신규 가입 | 무료 | 계정당 한 번 AI 질문·AI 노트 생성 합산 10회 |
-| 광고 영구 제거 | 4,900원 일회 결제 | 계정의 광고를 영구 제거하고 AI 30회를 추가 지급 |
-| AI 구독 | 월 6,900원 | 결제 주기마다 AI 200회, 구독 기간 광고 제거. 바로 구독 가능 |
-
-광고 영구 제거를 먼저 구매한 계정은 **생애 첫 AI 구독 첫 달에 4,900원**을 결제합니다. 다음 달과 재구독 요금은 6,900원입니다. 체험 횟수를 다 쓴 뒤 구독은 사용자가 직접 선택합니다.
-
-AI 질문 답변이나 노트 생성이 정상 완료될 때 1회를 사용합니다. 월 구독분을 먼저 쓰고, 남은 가입·구매 횟수는 보존합니다. 해지는 결제 기간 말에 적용하며, 작성한 노트와 영구 광고 제거 권리는 유지합니다. 무료 화면의 광고는 문제 목록이나 결과 화면에 한 번에 한 자리만 두고, 편집기와 시간제한 모의시험은 광고 없이 제공합니다.
+운영 환경은 문제별 질문과 복습 노트에 Cloudflare Workers AI를, 홈의 학습 자료 요약에 OpenAI를 사용합니다. 홈 질문의 범위는 브라우저에서 키워드로 해석하므로 복잡한 요청은 참고 범위를 확인해 주세요. AI가 답할 때 선택한 학습 자료가 외부 제공자에게 전송됩니다. 코드와 노트에 개인 정보나 비밀키를 넣지 마세요.
 
 ## 현재 연습실 기능
 
@@ -40,7 +34,7 @@ AI 질문 답변이나 노트 생성이 정상 완료될 때 1회를 사용합�
 
 ## 실행 구조
 
-React, CodeMirror, Vite를 사용합니다. Python 3.12(Pyodide)는 브라우저의 Web Worker 안에서 실행되며, 풀이와 채점은 API 키 없이 작동합니다. Cloudflare Workers Static Assets로 화면을 제공하고, 같은 도메인의 `/api`에서 로그인·학습 기록·결제·AI 중계를 처리합니다. `saas/`에 Worker·D1 스키마·결제 원장을 두며, 정적 자산 한도를 넘는 파일은 R2에서 제공합니다.
+React, CodeMirror, Vite를 사용합니다. Python 3.12(Pyodide)는 브라우저의 Web Worker 안에서 실행되며, 풀이와 채점은 API 키 없이 작동합니다. Cloudflare Workers Static Assets로 화면을 제공하고, 같은 도메인의 `/api`에서 로그인·학습 기록·AI 중계를 처리합니다. `saas/`에 Worker·D1 스키마·AI 사용 원장을 두며, 정적 자산 한도를 넘는 파일은 R2에서 제공합니다.
 
 풀이용 Python은 계정 사이트와 다른 출처의 iframe 안에서 Web Worker로 실행됩니다. 앱은 현재 문제의 코드와 제공된 데이터 파일만 전달하고 출력·그래프·제출 답안을 받습니다. 실행기는 자체 `/pyodide/0.27.7/`에서 pandas·NumPy를 초기화하고 scipy·scikit-learn·statsmodels·matplotlib를 필요할 때 불러옵니다. 브라우저 보안 정책으로 외부 데이터 요청을 차단합니다. 실행 환경을 받기 위해 외부 CDN이나 PyPI에 접속하지 않습니다. 첫 실행에는 사이트 접속이 필요하며 이후 브라우저 캐시를 활용합니다. multiprocessing·임의의 네이티브 패키지·서버 파일 접근은 지원하지 않습니다. 각 실행은 새로운 풀이 네임스페이스와 새로운 `data/` 작업 폴더를 사용합니다.
 
@@ -84,7 +78,7 @@ npm test --prefix saas
 APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_smoke.py
 # Ctrl/Cmd+Enter, 드래그 선택 강조, 읽기 전용 해설의 문법 강조 검증
 APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_editor.py
-# 두 계정의 격리, 문제별 AI, 결제 화면 검증
+# 두 계정의 격리, 무료 베타 화면과 AI 한도 검증
 APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python tests/browser_saas.py
 ```
 
@@ -109,13 +103,13 @@ APP_URL=http://127.0.0.1:3000/ CHROMIUM_PATH=/usr/bin/chromium .venv/bin/python 
 | 경로 | 역할 |
 |---|---|
 | `docs/saas-deployment.md` | 로컬 검증, 스테이징 설정, 운영 출시 절차 |
-| `saas/` | Google 로그인·계정 D1·AI 원장·토스 결제·R2 배포 |
+| `saas/` | Google 로그인·계정 D1·AI 원장·R2 배포 |
 | `saas/ai-generation.mjs` · `saas/ai-prompts.mjs` | AI 요청 검증·모델 입력 구성·제공업체 호출 |
 | `saas/credits.mjs` · `saas/ai-responses.mjs` | AI 사용권 예약·차감·취소와 응답 복구 |
-| `saas/billing.mjs` · `shared/pricing.mjs` | 주문 소유자 확인·결제·갱신과 공통 상품 가격 |
+| `saas/beta-quota.mjs` | 재가입 시 사용량 복원과 서비스 전체 호출 상한 |
 | `shared/` | 브라우저와 서버가 공유하는 학습 기록 변경 형식, AI 대화·입력 한도·복구 규칙 |
 | `web/src/SaaSGate.jsx` · `web/src/AccountDialogs.jsx` | 계정 전환·동기화와 계정 관리 대화상자 |
-| `web/src/Billing.jsx` | 이용권·광고 위치·결제 화면 |
+| `web/src/study-plan.js` | 홈에서 질문의 조회 범위와 요청 종류를 판별 |
 | `tests/browser_saas.py` | 동일 브라우저 계정 전환과 SaaS UI 검증 |
 | `bigbungi/extra_content.py` | 추가 34문제의 조건·스키마·기준 풀이·힌트·해설 |
 | `bigbungi/extra_datasets.py` | 기존 데이터와 독립된 시드로 추가 합성 데이터 생성 |

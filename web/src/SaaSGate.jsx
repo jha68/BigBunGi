@@ -1,7 +1,6 @@
 import { downloadJson } from "./download.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SaaSContext } from "./saas-context.js";
-import { Plans, PaymentReturn } from "./Billing.jsx";
 import { AccountDialog } from "./AccountDialogs.jsx";
 import Brand from "./Brand.jsx";
 import { flushSync } from "react-dom";
@@ -25,14 +24,13 @@ import {
 import { learningDiff } from "../../shared/learning-patch.mjs";
 import GuestImport from "./GuestImport.jsx";
 
-const unavailableFeatures = { ai: false, payments: false };
+const unavailableFeatures = { ai: false, homeAI: false };
 export default function SaaSGate({ children }) {
   const [identity, setIdentity] = useState(null),
     [connection, setConnection] = useState({ status: "checking" }),
     [syncError, setSyncError] = useState(""),
     [status, setStatus] = useState("saved");
-  const [plans, setPlans] = useState(false),
-    [rights, setRights] = useState(null);
+  const [rights, setRights] = useState(null);
   const [dialogError, setDialogError] = useState("");
   const [dialogKind, setDialogKind] = useState(null),
     [busy, setBusy] = useState(false);
@@ -74,7 +72,7 @@ export default function SaaSGate({ children }) {
       }
       setRights(session.entitlements);
       const features = session.features || unavailableFeatures;
-      setIdentity((previous) => previous && { ...previous, features, testMode: session.testMode });
+      setIdentity((previous) => previous && { ...previous, features });
     } catch {
       /* Keep the last known balance until the next successful refresh. */
     }
@@ -97,7 +95,6 @@ export default function SaaSGate({ children }) {
         offline,
         storage,
         examStorage: previousGuest?.examStorage ?? createMockStorage(storage.mock),
-        testMode: session?.testMode,
         features: session?.features || unavailableFeatures,
         serverAI: api ? createServerAI(api, refresh) : null,
       };
@@ -470,7 +467,6 @@ export default function SaaSGate({ children }) {
     refresh,
     connection,
     connect,
-    openPlans: () => setPlans(true),
     logout,
     busy,
     openAccount: () => setDialogKind("account"),
@@ -490,7 +486,6 @@ export default function SaaSGate({ children }) {
       ) : (
         children(identity.initialState, changed, controls, identity)
       )}
-      {plans && <Plans onClose={() => setPlans(false)} />}
       {dialogKind && (
         <AccountDialog
           key={dialogKind}
@@ -509,7 +504,6 @@ export default function SaaSGate({ children }) {
           onDelete={removeAccount}
         />
       )}
-      {!identity.offline && <PaymentReturn />}
     </SaaSContext.Provider>
   );
 }

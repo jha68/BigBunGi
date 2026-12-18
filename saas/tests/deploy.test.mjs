@@ -93,11 +93,10 @@ test("only the runner serves Pyodide assets and preserves public paths and hashe
     assert.doesNotMatch(local, /tosspayments/);
     const runner = "https://bigbungi-python-staging.example.workers.dev";
     await configureRunnerAssets(target, "https://staging.example", runner, true);
-    const paid = await readFile(join(target, "assets/_headers"), "utf8");
-    assert.ok(paid.includes("frame-src " + runner + " https://*.tosspayments.com;"));
-    assert.ok(paid.includes(" https://js.tosspayments.com;"));
-    assert.ok(paid.includes("connect-src 'self' https://*.tosspayments.com;"));
-    assert.doesNotMatch(paid, /localhost/);
+    const deployed = await readFile(join(target, "assets/_headers"), "utf8");
+    assert.ok(deployed.includes("frame-src " + runner + ";"));
+    assert.ok(deployed.includes("connect-src 'self';"));
+    assert.doesNotMatch(deployed, /localhost|tosspayments/);
     await assert.rejects(stat(join(source, "_headers")));
     await writeFile(
       join(source, "pyodide/0.27.7/manifest.json"),
@@ -116,13 +115,9 @@ test("deployment keeps resources separate and only connects the approved product
     SAAS_APP_ORIGIN: "https://bigbungi-saas-staging.example.workers.dev",
   };
   const config = deploymentConfig("staging", vars);
-  assert.equal(config.vars.PAYMENTS_MODE, "disabled");
   assert.equal(config.vars.AI_ENABLED, "false");
-  assert.equal(config.vars.PAYMENTS_ENABLED, "false");
-  const paid = deploymentConfig("staging", { ...vars, SAAS_PAYMENTS_ENABLED: "true" });
-  assert.equal(paid.vars.PAYMENTS_MODE, "test");
-  assert.equal(paid.vars.AI_ENABLED, "false");
-  assert.equal(config.vars.LIVE_PAYMENTS_ENABLED, "false");
+  assert.doesNotMatch(JSON.stringify(config), /PAYMENTS|TOSS|BILLING/);
+  assert.throws(() => deploymentConfig("staging", { ...vars, SAAS_PAYMENTS_ENABLED: "true" }), /free beta/);
   assert.equal(config.preview_urls, false);
   assert.equal(config.routes, undefined);
   assert.equal(config.d1_databases[0].database_name, "bigbungi-saas-staging");
@@ -143,8 +138,7 @@ test("deployment keeps resources separate and only connects the approved product
   assert.deepEqual(production.routes, [{ pattern: "bigbungi.com", custom_domain: true }]);
   assert.equal(production.workers_dev, false);
   assert.equal(production.preview_urls, false);
-  assert.equal(production.vars.PAYMENTS_MODE, "disabled");
-  assert.equal(production.vars.LIVE_PAYMENTS_ENABLED, "false");
+  assert.doesNotMatch(JSON.stringify(production), /PAYMENTS|TOSS|BILLING/);
   assert.equal(production.d1_databases[0].database_name, "bigbungi-saas-production");
   assert.equal(production.r2_buckets, undefined);
   const wheelPath = "/pyodide/0.27.7/package.whl";
@@ -186,24 +180,16 @@ test("basic staging requires only Google secrets; optional providers must be exp
   assert.deepEqual(deploymentSecrets({ ...configured, SAAS_AI_ENABLED: "true" }),
     { ...google, GEMINI_API_KEY: configured.GEMINI_API_KEY });
   const all = { ...configured, SAAS_AI_ENABLED: "true", SAAS_PAYMENTS_ENABLED: "true" };
-  assert.deepEqual(deploymentSecrets(all), configured);
-  assert.equal(deploymentSecrets({ ...configured, SAAS_PAYMENTS_ENABLED: "true" }).GEMINI_API_KEY, undefined);
-  for (const key of Object.keys(configured))
+  const allowed = { ...google, GEMINI_API_KEY: configured.GEMINI_API_KEY };
+  assert.deepEqual(deploymentSecrets(all), allowed);
+  for (const key of Object.keys(allowed))
     assert.throws(() => deploymentSecrets({ ...all, [key]: "" }), new RegExp(key));
-  for (const [key, value] of [
-    ["TOSS_PAYMENT_CLIENT_KEY", "live_ck_no"],
-    ["TOSS_BILLING_SECRET_KEY", "live_sk_no"],
-    ["TOSS_PAYMENT_CLIENT_KEY", "test_gck_widget"],
-    ["TOSS_PAYMENT_WEBHOOK_KEY", "short"],
-    ["TOSS_BILLING_WEBHOOK_KEY", "x".repeat(64)],
-    ["BILLING_ENCRYPTION_KEY", "short"],
-  ]) assert.throws(() => deploymentSecrets({ ...all, [key]: value }), new RegExp(key));
   const home = { ...google, OPENAI_API_KEY: "server-only-openai" };
   assert.deepEqual(deploymentSecrets(home), google);
   assert.deepEqual(deploymentSecrets({ ...home, SAAS_HOME_AI_ENABLED: "true" }), home);
   assert.throws(() => deploymentSecrets({ ...google, SAAS_HOME_AI_ENABLED: "true" }), /OPENAI_API_KEY/);
   assert.deepEqual(deploymentSecrets({ ...home, SAAS_AI_ENABLED: "true", SAAS_AI_PROVIDER: "workers-ai" }), google);
-  for (const flag of ["SAAS_AI_ENABLED", "SAAS_HOME_AI_ENABLED", "SAAS_PAYMENTS_ENABLED"])
+  for (const flag of ["SAAS_AI_ENABLED", "SAAS_HOME_AI_ENABLED"])
     assert.throws(() => deploymentSecrets({ ...google, [flag]: "yes" }), /true or false/);
 });
 

@@ -1,5 +1,5 @@
 import { AI_RECOVERY_SECONDS, validAIRequestId } from "../shared/ai-recovery.mjs";
-import { FIRST_MONTH_DISCOUNT_PRICE, MONTHLY_PRICE } from "../shared/pricing.mjs";
+import { AI_ACCOUNT_LIMIT, AI_WINDOW_LIMIT, AI_WINDOW_SECONDS } from "../shared/ai-limits.mjs";
 import { now, stmt, fail, json } from "./common.mjs";
 import { conversationEpoch, readAIRequest, storedAI, unavailableAI } from "./ai-responses.mjs";
 import { AI_GENERATION_RATE, MAX_PENDING } from "./ai-policy.mjs";
@@ -8,42 +8,43 @@ const RESERVATION_SECONDS = 120;
 const pendingResponse = () => json({ error: "같은 요청을 처리 중입니다.", pending: true }, 409);
 
 export async function entitlements(env, userId) {
-  const at = now();
-  const rows = (
-    await stmt(
-      env,
-      `SELECT g.*, (SELECT COUNT(*) FROM ai_requests a WHERE a.grant_id=g.id AND a.status='pending' AND a.expires_at>?) AS reserved FROM credit_grants g WHERE g.user_id=? AND (g.expires_at IS NULL OR g.expires_at>?)`,
-      at,
-      userId,
-      at,
-    ).all()
-  ).results;
-  const monthly = rows
-    .filter((x) => x.kind === "monthly")
-    .reduce((sum, x) => sum + Math.max(0, x.remaining - x.reserved), 0);
-  const permanent = rows
-    .filter((x) => x.kind !== "monthly")
-    .reduce((sum, x) => sum + Math.max(0, x.remaining - x.reserved), 0);
-  const paid = await stmt(
+  // Only the signup grant is spendable in beta. Retain historical order
+  // records for their owners, but never add them to the beta allowance.
+  const grant = await stmt(
     env,
-    "SELECT id FROM orders WHERE user_id=? AND product='ad_free' AND status='paid' LIMIT 1",
-    userId,
+    `SELECT remaining,
+      (SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND status='pending'
+        AND expires_at>unixepoch()) AS pending
+     FROM credit_grants WHERE user_id=? AND kind='signup' AND id=?`,
+    userId, userId, "signup:" + userId,
   ).first();
-  const subscription = await stmt(
-    env,
-    "SELECT status,period_end FROM subscriptions WHERE user_id=?",
-    userId,
-  ).first();
-  const user = await stmt(env, "SELECT first_subscribed_at FROM users WHERE id=?", userId).first();
+  const remaining = Math.min(AI_ACCOUNT_LIMIT, grant?.remaining ?? 0);
   return {
-    monthly,
-    permanent,
-    total: monthly + permanent,
-    permanentAdFree: !!paid,
-    adFree: !!paid || !!(subscription?.period_end > at && subscription.status !== "ended"),
-    subscription,
-    firstMonthPrice: paid && !user.first_subscribed_at ? FIRST_MONTH_DISCOUNT_PRICE : MONTHLY_PRICE,
+    total: Math.max(0, remaining - (grant?.pending ?? 0)),
+    used: AI_ACCOUNT_LIMIT - remaining,
+    limit: AI_ACCOUNT_LIMIT,
   };
+}
+
+function windowExceeded(seconds) {
+  return json({
+    error: `AI는 최근 ${AI_WINDOW_SECONDS / 60}분 동안 최대 ${AI_WINDOW_LIMIT}회 요청할 수 있습니다. ${seconds}초 후 다시 시도해 주세요.`,
+    retryAfter: seconds,
+  }, 429, { "Retry-After": String(seconds) });
+}
+
+// The trigger in 0007 serializes admission in D1. Read the release time
+// only on rejection. An old account may already have more than 10 attempts.
+async function windowWait(env, userId) {
+  const { wait } = await stmt(env,
+    `SELECT MAX(
+       COALESCE((SELECT created_at FROM ai_requests WHERE user_id=?
+         ORDER BY created_at DESC LIMIT 1 OFFSET ?),0),
+       COALESCE((SELECT last_request FROM ai_rejoin_cooldowns WHERE user_id=?),0)
+     ) + ? - unixepoch() AS wait`,
+    userId, AI_WINDOW_LIMIT - 1, userId, AI_WINDOW_SECONDS,
+  ).first();
+  return Math.max(0, wait);
 }
 
 function slowDown(seconds) {
@@ -101,7 +102,7 @@ async function replayRequest(env, userId, { requestId, fingerprint }) {
   );
 }
 
-async function reservationFailure(env, userId, { requestId, conversationId, epoch }, at) {
+async function reservationFailure(env, userId, { requestId, conversationId, epoch }) {
   const currentEpoch = await conversationEpoch(env, userId, conversationId);
   if (currentEpoch !== epoch)
     return json(
@@ -118,19 +119,18 @@ async function reservationFailure(env, userId, { requestId, conversationId, epoc
     await stmt(env, "SELECT id FROM ai_cancellations WHERE user_id=? AND id=?", userId, requestId).first()
   )
     return json({ error: "취소된 요청입니다.", terminal: true }, 409);
-  const pending = await stmt(
-    env,
-    "SELECT COUNT(*) AS n FROM ai_requests WHERE user_id=? AND status='pending' AND expires_at>?",
-    userId,
-    at,
-  ).first();
-  if (pending.n >= MAX_PENDING) return slowDown(5);
+  const rights = await entitlements(env, userId);
+  if (rights.used < AI_ACCOUNT_LIMIT) {
+    const wait = await windowWait(env, userId);
+    // The last slot may have reopened between the rejected INSERT and this read.
+    return wait ? windowExceeded(wait) : slowDown(5);
+  }
   return json(
     {
-      error: "사용 가능한 AI 횟수가 없습니다. 이용권에서 잔여 횟수를 확인해 주세요.",
+      error: `무료 베타의 계정당 AI ${AI_ACCOUNT_LIMIT}회를 모두 사용했습니다. 문제 풀이와 직접 노트 작성은 계속 이용할 수 있습니다.`,
       terminal: true,
     },
-    402,
+    403,
   );
 }
 
@@ -142,32 +142,30 @@ export async function reserveAI(env, userId, request) {
   const { requestId, fingerprint, conversationId, epoch } = request;
   // Replays above are free and remain available while generation is throttled.
   const limit = await env.AI_GENERATION_LIMITER.limit({ key: "generate:" + userId });
-  if (!limit.success) return slowDown(AI_GENERATION_RATE.period);
+  if (!limit.success) {
+    const wait = await windowWait(env, userId);
+    return wait ? windowExceeded(wait) : slowDown(AI_GENERATION_RATE.period);
+  }
   const at = now();
   const [reserved] = await env.DB.batch([
     stmt(
       env,
       `INSERT OR IGNORE INTO ai_requests(user_id,id,fingerprint,status,grant_id,created_at,expires_at)
-    SELECT ?,?,?,'pending',g.id,?,? FROM credit_grants g
-    WHERE g.user_id=? AND (g.expires_at IS NULL OR g.expires_at>?)
-      AND g.remaining > (SELECT COUNT(*) FROM ai_requests a WHERE a.grant_id=g.id AND a.status='pending' AND a.expires_at>?)
+    SELECT ?,?,?,'pending',g.id,unixepoch(),unixepoch()+? FROM credit_grants g
+    WHERE g.user_id=? AND g.kind='signup' AND g.id=?
+      AND (SELECT COUNT(*) FROM ai_requests a WHERE a.user_id=g.user_id
+           AND a.status='pending' AND a.expires_at>unixepoch()) < MIN(g.remaining,?)
       AND NOT EXISTS(SELECT 1 FROM ai_cancellations WHERE user_id=? AND id=?)
-      AND (SELECT COUNT(*) FROM ai_requests WHERE user_id=? AND status='pending' AND expires_at>?) < ?
-      AND COALESCE((SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?),0)=?
-    ORDER BY CASE g.kind WHEN 'monthly' THEN 0 ELSE 1 END, g.expires_at, g.id LIMIT 1`,
+      AND COALESCE((SELECT epoch FROM conversation_epochs WHERE user_id=? AND conversation_id=?),0)=?`,
       userId,
       requestId,
       fingerprint,
-      at,
-      at + RESERVATION_SECONDS,
+      RESERVATION_SECONDS,
       userId,
-      at,
-      at,
+      "signup:" + userId,
+      MAX_PENDING,
       userId,
       requestId,
-      userId,
-      at,
-      MAX_PENDING,
       userId,
       conversationId,
       epoch,
@@ -187,17 +185,16 @@ export async function reserveAI(env, userId, request) {
     ),
   ]);
 
-  return reserved.meta.changes ? null : reservationFailure(env, userId, request, at);
+  return reserved.meta.changes ? null : reservationFailure(env, userId, request);
 }
 
 export async function hasActiveReservation(env, userId, requestId) {
   return Boolean(
     await stmt(
       env,
-      "SELECT 1 FROM ai_requests WHERE user_id=? AND id=? AND status='pending' AND expires_at>?",
+      "SELECT 1 FROM ai_requests WHERE user_id=? AND id=? AND status='pending' AND expires_at>unixepoch()",
       userId,
       requestId,
-      now(),
     ).first(),
   );
 }
@@ -207,11 +204,10 @@ export async function completeAI(env, userId, requestId, text) {
   const output = { text, truncated: false, requestId };
   const completed = await stmt(
     env,
-    "UPDATE ai_requests SET status='succeeded',response=? WHERE user_id=? AND id=? AND status='pending' AND expires_at>?",
+    "UPDATE ai_requests SET status='succeeded',response=? WHERE user_id=? AND id=? AND status='pending' AND expires_at>unixepoch()",
     JSON.stringify(output),
     userId,
     requestId,
-    now(),
   ).run();
   if (!completed.meta.changes)
     return json(

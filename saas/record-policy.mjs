@@ -5,6 +5,24 @@ import { json } from "./common.mjs";
 export const RECORD_RATE = { limit: 40, period: 10 };
 export const BULK_RECORD_RATE = { limit: 10, period: 10 };
 
+// Bound D1 session lookups before we know the account. Group all request IDs
+// together. AI retries should not lock a shared IP out of login or cancellation.
+export async function limitAccountLookup(env, request, path) {
+  let group;
+  if (path === "/api/session") group = "session";
+  else if (path === "/api/auth/google/callback") group = "callback";
+  else if (path === "/api/ai") group = "generate";
+  else if (/^\/api\/ai\/[^/]+$/.test(path)) group = "recover";
+  else return null;
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const { success } = await env.RECORD_LIMITER.limit({ key: `api-ip:${group}:${ip}` });
+  if (success) return null;
+  return json(
+    { error: `요청이 많습니다. ${RECORD_RATE.period}초 후 다시 시도해 주세요.` },
+    429, { "Retry-After": String(RECORD_RATE.period) },
+  );
+}
+
 export async function limitRecordRequest(env, userId, path, method) {
   let group, bulk = false;
   if (path === "/api/state/import" && method === "POST") {

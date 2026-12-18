@@ -54,7 +54,7 @@ test("invalid task, problem and history combinations never create an AI reservat
   assert.equal((await ask(f, user, base, { "Content-Type": "application/json-seq" })).status, 415);
   assert.equal((await f.call("/conversations/t1-31", { user, method: "PUT", body: { revision: 0, turns: [] } })).status, 404);
   assert.equal((await f.db.prepare("SELECT COUNT(*) AS n FROM ai_requests").first()).n, 0);
-  assert.equal(await balance(f, user), 10);
+  assert.equal(await balance(f, user), 100);
   gemini(f);
   assert.equal((await ask(f, user, base, { "Content-Type": "application/json; charset=utf-8" })).status, 200);
 });
@@ -71,7 +71,7 @@ test("generation limits isolate accounts, preserve free replays and allow existi
   assert.equal(limited.status, 429);
   assert.equal(limited.headers.get("Retry-After"), "60");
   assert.equal((await (await ask(f, a, original)).json()).replayed, true);
-  assert.equal(await balance(f, a), 9);
+  assert.equal(await balance(f, a), 99);
   assert.equal((await ask(f, b, aiBody())).status, 200);
   assert.equal((await cancel(f, a, "early-cancel-1")).status, 200);
   assert.equal((await cancel(f, a, "early-cancel-2")).status, 429);
@@ -99,5 +99,5 @@ test("active reservations are capped across grants and cancellation releases cap
   assert.equal((await (await cancel(f, user, "pending-0")).json()).status, "cancelled");
   gemini(f);
   assert.equal((await ask(f, user, input)).status, 200);
-  assert.equal(await balance(f, user), 11 - MAX_PENDING);
+  assert.equal(await balance(f, user), 100 - MAX_PENDING);
 });

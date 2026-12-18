@@ -3,11 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { homeAnswer, makeHomeAnswer, verifyHomeAI } from "../home-ai.mjs";
 import { STUDY_INPUT_TARGET, studyTokenEstimate } from "../../shared/study-filters.mjs";
-import { aiBody, fixture, turn } from "./helpers.mjs";
+import { fixture, turn } from "./helpers.mjs";
 
 const features = { AI_ENABLED: "false", HOME_AI_ENABLED: "true", OPENAI_API_KEY: "server-only-openai" };
-const choice = (name, value) => ({ name, type: "choice", choice: value });
-const predicate = (name, probability) => ({ name, type: "predicate", probability });
 const balance = (f, user) => f.call("/session", { user }).then(r => r.json()).then(r => r.entitlements.total);
 const ask = (f, user, body) => f.call("/ai", { user, method: "POST", body });
 const studyBody = () => ({
@@ -16,35 +14,13 @@ const studyBody = () => ({
   context: { documents: [{ id: "t1-02", title: "누락값 연습", source: "highlights", text: "강조한 구절" }] },
 });
 
-test("home decisions receive only the question and are independent of Gemini and credits", async (t) => {
+test("the old unmetered routing endpoint is unavailable even when Home AI is enabled", async t => {
   const f = await fixture(features);
   t.after(f.close);
   const user = await f.user();
-  const question = "1유형 02번에서 다시 풀기로 표시했고 AI에게 질문했던 문제의 형광펜 요약";
-  let providerRequest;
-  f.mock.get("https://api.openai.com").intercept({ path: "/v1/decisions", method: "POST" })
-    .reply(200, async (request) => {
-      providerRequest = await new Response(request.body).json();
-      return JSON.stringify({ answers: [
-        choice("action", "answer"), choice("scope", "unspecified"), choice("retry", "yes"),
-        choice("asked", "yes"), predicate("type1", 0.99), predicate("highlights", 0.96), predicate("qa", 0.2),
-      ] });
-    });
-  const route = (user, body = { question, notes: "보내면 안 되는 노트" }) =>
-    f.call("/ai/study/route", { user, method: "POST", body });
-  assert.equal((await route()).status, 401);
-  assert.equal((await route(user, { question: 42 })).status, 400);
-  const reply = await route(user);
-  assert.equal(reply.status, 200, await reply.clone().text());
-  assert.deepEqual(await reply.json(), { action: "answer", filters: {
-    problemIds: ["t1-02"], scopes: ["type1"], retry: true, asked: true, sources: ["highlights"],
-  }, whole: false, followUp: false });
-  assert.equal(providerRequest.model, "gpt-6-luna");
-  assert.equal(providerRequest.input, question);
-  assert.deepEqual(Object.keys(providerRequest).sort(), ["input", "model", "questions"]);
-  assert.equal(await balance(f, user), 10);
-  assert.equal((await ask(f, user, aiBody())).status, 503);
-  assert.deepEqual((await (await f.call("/health")).json()).features, { ai: false, homeAI: true, payments: true });
+  const reply = await f.call("/ai/study/route", { user, method: "POST", body: { question: "요약" } });
+  assert.equal(reply.status, 404);
+  assert.deepEqual((await (await f.call("/health")).json()).features, { ai: false, homeAI: true, payments: false });
 });
 
 test("filtered Home AI generates with only specified documents and debits a completed request once", async (t) => {
@@ -71,11 +47,11 @@ test("filtered Home AI generates with only specified documents and debits a comp
   assert.deepEqual(JSON.parse(generated.input), { question: input.question, records: [{
     ...input.context.documents[0], source: "형광펜 구절",
   }] });
-  assert.equal(await balance(f, user), 9);
+  assert.equal(await balance(f, user), 99);
 
   provider.intercept({ path: "/v1/responses", method: "POST" }).reply(200, { status: "incomplete", output: [] });
   assert.equal((await ask(f, user, studyBody())).status, 502);
-  assert.equal(await balance(f, user), 9);
+  assert.equal(await balance(f, user), 99);
 });
 
 test("study conversations expose an ID-only index or selected snippets for the authenticated user", async (t) => {
@@ -133,10 +109,10 @@ test("a whole summary carries every record through chunking and completes with o
     assert.equal(parts.reduce((sum, { text }) => sum + text.length, 0), document.text.length);
     assert.ok(summaries.some((text) => text.includes(document.id)));
   }
-  assert.equal(await balance(f, user), 9);
+  assert.equal(await balance(f, user), 99);
   failGroup = true;
   assert.equal((await ask(f, user, { ...input, requestId: randomUUID() })).status, 502);
-  assert.equal(await balance(f, user), 9);
+  assert.equal(await balance(f, user), 99);
 });
 
 const longSummary = () => makeHomeAnswer("전체 학습 자료를 정리해 주세요.", {
@@ -216,7 +192,7 @@ for (const deleting of [false, true]) {
     }
     assert.equal((await pending).status, deleting ? 410 : 409);
     assert.deepEqual(calls, Array(deleting ? 2 : 3).fill(600));
-    assert.equal(await balance(f, user), 10);
+    assert.equal(await balance(f, user), 100);
   });
 }
 
@@ -241,11 +217,10 @@ test("deployment reports the failing provider endpoint and status without leakin
   const fetcher = t.mock.method(globalThis, "fetch", async () =>
     Response.json({ error: { code: "insufficient_quota", message: "sensitive key or input" } }, { status: 429 }));
   await assert.rejects(verifyHomeAI("test-key"), {
-    message: "OpenAI /v1/decisions check failed for gpt-6-luna (HTTP 429 insufficient_quota).",
+    message: "OpenAI /v1/responses check failed for gpt-6-luna (HTTP 429 insufficient_quota).",
   });
-  fetcher.mock.mockImplementation(async (url) => url.endsWith("/decisions")
-    ? Response.json({ answers: [choice("action", "answer")] })
-    : Response.json({ error: { code: "secret-input", message: "sensitive key or input" } }, { status: 403 }));
+  fetcher.mock.mockImplementation(async () =>
+    Response.json({ error: { code: "secret-input", message: "sensitive key or input" } }, { status: 403 }));
   await assert.rejects(verifyHomeAI("test-key"), {
     message: "OpenAI /v1/responses check failed for gpt-6-luna (HTTP 403).",
   });

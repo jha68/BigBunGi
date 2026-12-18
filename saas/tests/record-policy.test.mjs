@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fixture, state, turn } from "./helpers.mjs";
+import { aiBody, fixture, gemini, origin, state, turn } from "./helpers.mjs";
 import worker from "../worker.mjs";
 import { validConversation } from "../record-validation.mjs";
 import { MAX_ANSWER_CHARS, MAX_QUESTION_CHARS } from "../../shared/ai-limits.mjs";
@@ -92,11 +92,40 @@ test("malformed records cannot replace a valid practice and mock snapshot or cre
   assert.deepEqual(saved.state, valid);
 });
 
+test("IP limits cover the session, OAuth callback, AI recovery and replay while preserving cancellation and logout", async t => {
+  const f = await fixture({}, {
+    ratelimits: { RECORD_LIMITER: { namespace_id: "1652078107", simple: { limit: 1, period: 10 } } },
+  });
+  t.after(f.close);
+  const user = await f.user(), input = aiBody();
+  const headers = { "CF-Connecting-IP": "192.0.2.10" };
+  const read = path => f.call(path, { user, headers });
+  gemini(f);
+  assert.equal((await f.call("/session", { headers: { ...headers, "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  assert.equal((await read("/session")).status, 200);
+  const throttled = await f.call("/session", { headers, cookie: "__Host-bigbungi-saas=unrelated" });
+  assert.equal(throttled.status, 429);
+  assert.equal(throttled.headers.get("Retry-After"), "10");
+  assert.equal((await f.call("/session", { user, headers: { "CF-Connecting-IP": "192.0.2.11" } })).status, 200);
+  const callback = () => f.call("/auth/google/callback", {
+    headers: { ...headers, "Sec-Fetch-Site": "cross-site" }, redirect: "manual",
+  });
+  assert.equal((await callback()).status, 302);
+  assert.equal((await callback()).status, 429);
+  const send = () => f.call("/ai", { user, headers, method: "POST", body: input });
+  assert.equal((await send()).status, 200);
+  assert.equal((await send()).status, 429);
+  assert.equal((await read("/ai/" + input.requestId)).status, 200);
+  assert.equal((await read("/ai/different-id")).status, 429);
+  assert.equal((await f.call("/ai/" + input.requestId + "/cancel", { user, headers, method: "POST" })).status, 200);
+  assert.equal((await read("/state")).status, 200);
+  assert.equal((await f.call("/logout", { user, headers, method: "POST" })).status, 200);
+});
+
 test("unexpected platform errors with a status never expose diagnostics", async () => {
-  const origin = "https://app.example";
   const response = await worker.fetch(new Request(origin + "/api/session", {
     headers: { Cookie: "__Host-bigbungi-saas=fixture" },
-  }), { APP_ORIGIN: origin, DB: { prepare() {
+  }), { APP_ORIGIN: origin, RECORD_LIMITER: { limit: () => ({ success: true }) }, DB: { prepare() {
     throw Object.assign(new Error("private diagnostic"), { status: 502 });
   } } });
   assert.equal(response.status, 500);

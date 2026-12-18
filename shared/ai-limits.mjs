@@ -1,3 +1,7 @@
+// Mirrored in D1 migration 0007. All tutor features use the same account budget.
+export const AI_ACCOUNT_LIMIT = 100;
+export const AI_WINDOW_LIMIT = 10;
+export const AI_WINDOW_SECONDS = 600;
 export const AI_REQUEST_MAX_BYTES = 256 * 1024;
 export const MAX_CONVERSATION_TURNS = 200;
 

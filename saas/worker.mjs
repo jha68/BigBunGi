@@ -1,17 +1,15 @@
-import { validAIRequestId } from "../shared/ai-recovery.mjs";
+import { AI_RECOVERY_SECONDS, validAIRequestId } from "../shared/ai-recovery.mjs";
 import { now, stmt, fail, json, body, redirect, requireAccount, PublicError } from "./common.mjs";
 import { session, login, callback, logout, clearOAuthCookie } from "./auth.mjs";
 import { deleteAccount } from "./account.mjs";
 import { importGuest } from "./guest-import.mjs";
 import { generate } from "./ai-generation.mjs";
 import { entitlements, cancelAI } from "./credits.mjs";
-import { limitRecordRequest } from "./record-policy.mjs";
+import { limitAccountLookup, limitRecordRequest } from "./record-policy.mjs";
 import { recordRoute } from "./records.mjs";
-import { billingRoute, webhook, renewSubscriptions } from "./billing.mjs";
-import { features, paymentsEnabled } from "./features.mjs";
+import { features } from "./features.mjs";
 import { GOOGLE_LOGIN_PATH, GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import { storedAI, expireResponses } from "./ai-responses.mjs";
-import { routeHomeQuestion } from "./home-ai.mjs";
 
 export default {
   async fetch(request, env) {
@@ -21,17 +19,20 @@ export default {
       if (path === "/api" || path.startsWith("/api/")) {
         if (url.origin !== env.APP_ORIGIN)
           fail(403, "등록된 서비스 주소를 이용해 주세요.");
+        // Retired routes never reach sessions, D1, or the former payment provider.
+        if (path === "/api/billing" || path.startsWith("/api/billing/"))
+          fail(404, "API를 찾을 수 없습니다.");
         if (
           !["GET", "HEAD"].includes(request.method) &&
-          path !== "/api/billing/webhook" &&
           request.headers.get("Origin") !== env.APP_ORIGIN
         )
           fail(403, "다른 사이트에서 요청할 수 없습니다.");
         if (path === "/api/health" && request.method === "GET")
           return json({
             ok: true,
+            edition: "beta",
             environment: env.ENVIRONMENT,
-            payments: paymentsEnabled(env) ? env.PAYMENTS_MODE : "disabled",
+            payments: "disabled",
             features: features(env),
           });
         if (path === GOOGLE_LOGIN_PATH && request.method === "GET")
@@ -49,14 +50,14 @@ export default {
             );
           return await login(env, await body(request, 4096));
         }
-        if (path === "/api/auth/google/callback" && request.method === "GET")
-          return await callback(request, env);
-        if (path === "/api/billing/webhook" && request.method === "POST")
-          return await webhook(request, env);
+        const oauthCallback = path === "/api/auth/google/callback" && request.method === "GET";
         const source = request.headers.get("Origin");
-        if ((source !== null && source !== env.APP_ORIGIN) ||
-            ["cross-site", "same-site"].includes(request.headers.get("Sec-Fetch-Site")))
+        if (!oauthCallback && ((source !== null && source !== env.APP_ORIGIN) ||
+            ["cross-site", "same-site"].includes(request.headers.get("Sec-Fetch-Site"))))
           fail(403, "계정 API는 서비스 화면에서만 이용할 수 있습니다.");
+        const throttled = await limitAccountLookup(env, request, path);
+        if (throttled) return throttled;
+        if (oauthCallback) return await callback(request, env);
         const user = await session(request, env);
         if (path === "/api/session" && request.method === "GET")
           return json({
@@ -64,7 +65,6 @@ export default {
               ? { id: user.id, name: user.name, email: user.email }
               : null,
             entitlements: user ? await entitlements(env, user.id) : null,
-            testMode: env.PAYMENTS_MODE !== "live",
             features: features(env),
           });
         requireAccount(request, user);
@@ -78,8 +78,6 @@ export default {
           return json({ ok: true }, 200, {
             "Set-Cookie": await logout(request, env),
           });
-        if (path === "/api/ai/study/route" && request.method === "POST")
-          return await routeHomeQuestion(request, env, user.id);
         if (path === "/api/ai" && request.method === "POST")
           return await generate(request, env, user.id);
         const aiResult = /^\/api\/ai\/([^/]+)$/.exec(path);
@@ -89,9 +87,7 @@ export default {
         const cancel = /^\/api\/ai\/([a-zA-Z0-9_-]+)\/cancel$/.exec(path);
         if (cancel && request.method === "POST")
           return await cancelAI(env, user.id, cancel[1]);
-        const response =
-          (await recordRoute(request, env, user.id, path.slice(4))) ||
-          (await billingRoute(request, env, user, path.slice(4)));
+        const response = await recordRoute(request, env, user.id, path.slice(4));
         return response || json({ error: "API를 찾을 수 없습니다." }, 404);
       }
       if (path === "/python-worker.js" || path.startsWith("/pyodide/"))
@@ -117,17 +113,14 @@ export default {
           stmt(env, "DELETE FROM oauth_states WHERE expires_at<=?", now()),
           stmt(env, "DELETE FROM oauth_agreements WHERE expires_at<=?", now()),
           stmt(env, "DELETE FROM deleted_accounts WHERE deleted_at<?", now() - 30 * 86400),
+          stmt(env, "DELETE FROM ai_cancellations WHERE created_at<?", now() - AI_RECOVERY_SECONDS),
+          stmt(env, "DELETE FROM ai_beta_deletions WHERE expires_at<=unixepoch()"),
           stmt(
             env,
             "UPDATE ai_requests SET status='failed' WHERE status='pending' AND expires_at<=?",
             now(),
           ),
         ]);
-        const results = await renewSubscriptions(env);
-        if (results.some((x) => x.status === "needs_reconciliation"))
-          console.error(
-            "Subscription reconciliation required; inspect pending orders.",
-          );
       })(),
     );
   },

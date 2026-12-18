@@ -71,23 +71,32 @@ export function verifyRunner(origin, appOrigin, manifest, options) {
   }, options);
 }
 
-export function verifyDeployment(config, runnerOrigin, options) {
+export function verifyDeployment(config, runnerOrigin, options = {}) {
   const origin = config.vars.APP_ORIGIN;
   return verifyHTTPS(origin, async (get, json) => {
     const app = await get("/");
-    const expected = appHeaders(await app.text(), runnerOrigin, config.vars.PAYMENTS_ENABLED === "true");
+    const html = await app.text();
+    const expected = appHeaders(html, runnerOrigin);
     for (const [name, value] of Object.entries(expected)) {
       if (name !== "Cache-Control" && app.headers.get(name) !== value)
         throw new Error(`Application security header missing or incorrect: ${name}`);
     }
+    if (options.entry) {
+      if (!html.includes(`src="${options.entry}"`))
+        throw new Error("Waiting for the new app HTML");
+      const bytes = Buffer.from(await (await get(options.entry)).arrayBuffer());
+      if (createHash("sha256").update(bytes).digest("hex") !== options.entryHash)
+        throw new Error("App entry script SHA-256 mismatch");
+    }
     const health = await json("/api/health");
-    if (!health.ok || health.environment !== config.vars.ENVIRONMENT ||
-        health.payments !== config.vars.PAYMENTS_MODE ||
+    if (!health.ok || health.edition !== "beta" || health.environment !== config.vars.ENVIRONMENT ||
+        health.payments !== "disabled" ||
         health.features?.ai !== (config.vars.AI_ENABLED === "true") ||
         health.features?.practiceAiProvider !== (config.ai ? "workers-ai" : undefined) ||
         !!health.features?.homeAI !== (config.vars.HOME_AI_ENABLED === "true") ||
-        health.features?.payments !== (config.vars.PAYMENTS_ENABLED === "true"))
+        health.features?.payments !== false)
       throw new Error(`GET ${origin}/api/health: deployed feature settings do not match`);
+    await (await get("/api/billing/orders", { status: 404 })).arrayBuffer();
     if ((await json("/edition.json")).edition !== "saas")
       throw new Error(`GET ${origin}/edition.json: expected the SaaS edition`);
     if ((await json("/python-runner.json")).origin !== runnerOrigin)

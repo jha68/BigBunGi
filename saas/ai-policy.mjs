@@ -5,8 +5,8 @@ import {
   MAX_CODE_CHARS,
 } from "../shared/ai-limits.mjs";
 
-// Per-account attempt budget at each Cloudflare location, separate from credits.
-export const AI_GENERATION_RATE = { limit: 10, period: 60 };
+// Coarse abuse guard per Cloudflare location. D1 enforces the shared rolling limit.
+export const AI_GENERATION_RATE = { limit: 20, period: 60 };
 export const MAX_PENDING = 2;
 
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);

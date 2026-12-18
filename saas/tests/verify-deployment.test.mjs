@@ -8,12 +8,12 @@ import { appHeaders } from "../app-headers.mjs";
 const origin = "https://bigbungi-saas-staging.example.workers.dev";
 const runner = "https://bigbungi-python-staging.example.workers.dev";
 const config = { vars: {
-  APP_ORIGIN: origin, ENVIRONMENT: "staging", PAYMENTS_MODE: "disabled",
-  AI_ENABLED: "false", PAYMENTS_ENABLED: "false",
+  APP_ORIGIN: origin, ENVIRONMENT: "staging",
+  AI_ENABLED: "false",
 } };
 const bytes = Buffer.from("verified Python wheel"), route = "/pyodide/0.27.7/package.whl";
 const manifest = { [route]: { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } };
-const health = { ok: true, environment: "staging", payments: "disabled", features: { ai: false, payments: false } };
+const health = { ok: true, edition: "beta", environment: "staging", payments: "disabled", features: { ai: false, payments: false } };
 const html = '<html><script id="theme-init">init()</script><div id="root"></div></html>';
 function healthy(url) {
   const path = new URL(url).pathname;
@@ -22,6 +22,7 @@ function healthy(url) {
     PYODIDE_R2: { get: () => ({ size: bytes.length, body: bytes }) },
   }, manifest);
   if (path === "/") return new Response(html, { headers: appHeaders(html, runner) });
+  if (path === "/api/billing/orders") return new Response(null, { status: 404 });
   if (path === "/python-worker.js") return new Response(null, { status: 410 });
   const payloads = {
     "/api/health": health,
@@ -61,6 +62,28 @@ test("runner release requires the frame and worker policies, an absent API and c
       fetcher: url => url === runner + badPath ? new Response("invalid") : healthy(url), attempts: 1, log: () => {},
     }), expected);
   }
+});
+
+test("release waits for the current HTML, script bytes and beta Worker before testing live AI", async () => {
+  const entry = "/assets/index-fixture.js";
+  const current = html.replace("</html>", `<script type="module" src="${entry}"></script></html>`);
+  let round = 0;
+  const logs = [];
+  await verifyDeployment(config, runner, {
+    entry, entryHash: createHash("sha256").update("beta").digest("hex"),
+    fetcher: async url => {
+      if (url === origin + "/" && ++round > 1)
+        return new Response(current, { headers: appHeaders(current, runner) });
+      if (url === origin + entry) return new Response(round === 2 ? "old" : "beta");
+      if (url === origin + "/api/health" && round === 3) return Response.json({ ...health, edition: undefined });
+      return healthy(url);
+    },
+    wait: async () => {}, log: value => logs.push(value), attempts: 4,
+  });
+  assert.equal(round, 4);
+  assert.match(logs[0], /new app HTML/);
+  assert.match(logs[1], /SHA-256/);
+  assert.match(logs[2], /feature settings/);
 });
 
 test("temporary connection errors retry with a useful diagnostic", async () => {
@@ -106,6 +129,9 @@ test("HTTP 200 alone cannot accept wrong settings, edition, catalog, mock exams 
     ["/", () => new Response(html.replace("init()", "updated()"), { headers: appHeaders(html, runner) }), /Content-Security-Policy/],
     ["/", () => new Response(html, { headers: { ...appHeaders(html, runner), "X-Content-Type-Options": "" } }), /X-Content-Type-Options/],
     ["/api/health", () => Response.json({ ...health, features: { ai: true, payments: false } }), /feature settings/],
+    ["/api/health", () => Response.json({ ...health, edition: undefined }), /feature settings/],
+    ["/api/health", () => Response.json({ ...health, payments: "test" }), /feature settings/],
+    ["/api/billing/orders", () => Response.json({ orders: [] }), /HTTP 200/],
     ["/api/health", () => new Response("<html>unavailable</html>"), /invalid JSON/],
     ["/edition.json", () => Response.json({ edition: "unexpected" }), /SaaS edition/],
     ["/content/catalog.json", () => Response.json(Array(49).fill({})), /50 problems/],

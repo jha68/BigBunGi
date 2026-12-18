@@ -1,8 +1,17 @@
 import { Sparkles, SquareTerminal } from "lucide-react";
+import { storedNoteRequestKey } from "./saas-client.js";
 import { LoginLink } from "./ServicePages.jsx";
 import { Markdown as Answer } from "./LazyMarkdown.jsx";
 import { MAX_NOTE_INSTRUCTION_CHARS } from "../../shared/ai-limits.mjs";
 import { useTutor } from "./AIProvider.jsx";
+
+function hasNoteRequest(accountId, pid) {
+  try {
+    return Boolean(sessionStorage.getItem(storedNoteRequestKey(accountId, pid)));
+  } catch {
+    return false;
+  }
+}
 
 export function AINoteGenerator({ problem, onAppend, onOpenAI }) {
   const tutor = useTutor();
@@ -12,6 +21,9 @@ export function AINoteGenerator({ problem, onAppend, onOpenAI }) {
     (turn) => turn.answer && !turn.error,
   ).length;
   const ready = tutor.aiReady;
+  const exhausted = ready && tutor.exhausted;
+  // A lost response can be recovered even after the last available use.
+  const recoverable = exhausted && hasNoteRequest(tutor.user.id, problem.id);
   const busy = !!tutor.pending;
   const generating = tutor.pending?.kind === "note" && tutor.pending.pid === problem.id;
   return (
@@ -22,11 +34,11 @@ export function AINoteGenerator({ problem, onAppend, onOpenAI }) {
         </strong>
         <button
           className="note-ai-generate"
-          disabled={!ready || !count || busy || !tutor.historyStore.ready(problem.id)}
+          disabled={!ready || !count || busy || (exhausted && !recoverable) || !tutor.historyStore.ready(problem.id)}
           onClick={() => tutor.generateNote({ problem, instructions })}
         >
           {generating ? <SquareTerminal size={13} className="loading-prompt" /> : <Sparkles size={13} />}
-          {generating ? "노트 생성 중…" : "AI 대화로 노트 생성"}
+          {generating ? "노트 생성 중…" : recoverable ? "이전 노트 응답 확인" : "AI 대화로 노트 생성"}
         </button>
       </div>
       <p>
@@ -51,16 +63,21 @@ export function AINoteGenerator({ problem, onAppend, onOpenAI }) {
       </label>
       {!tutor.features?.ai ? (
         <small>AI 노트 생성은 준비 중입니다. 수동 노트는 계속 작성할 수 있습니다.</small>
+      ) : exhausted ? (
+        <small>무료 AI 횟수를 모두 사용했습니다. 수동 노트는 계속 작성할 수 있습니다.</small>
       ) : ready ? (
         <small>
-          {tutor.features.practiceAiProvider === "workers-ai"
-            ? "문답을 Cloudflare Workers AI로 전송합니다. 정상 완료 시 AI 1회 사용"
-            : "정상 완료 시 AI 1회 사용"}
+          문답과 요청을 {tutor.features.practiceAiProvider === "workers-ai" ? "Cloudflare Workers AI" : "Google Gemini"}로 전송합니다.
+          <br />
+          생성 완료 시 AI 1회 사용 · {tutor.balance}
         </small>
       ) : (
-        <LoginLink className="note-ai-link">Google 로그인 후 AI 이용하기</LoginLink>
+        <>
+          <LoginLink className="note-ai-link">Google 로그인 후 AI 이용하기</LoginLink>
+          <small>무료 베타 · {tutor.balance}</small>
+        </>
       )}
-      {ready && !count && (
+      {ready && !exhausted && !count && (
         <button className="note-ai-link" onClick={onOpenAI}>
           이 문제에 대해 AI에 질문하기
         </button>

@@ -1,12 +1,97 @@
-"""Real local Worker/D1/R2 + Chromium. Provider responses are fixtures, not sandbox payments."""
+"""Free beta on a disposable loopback Worker/D1/R2 fixture with simulated AI replies."""
 import asyncio
 import os
 import re
-from browser_profile import expect_profile, profile_action
+from urllib.parse import urlparse
+from browser_profile import expect_profile, open_profile, profile_action
 from playwright.async_api import async_playwright, expect
 
 BASE = os.environ.get('APP_URL', 'http://127.0.0.1:3000').rstrip('/')
+assert urlparse(BASE).hostname in ('127.0.0.1', 'localhost'), 'Local disposable fixtures only'
 BASIC = os.environ.get('SAAS_TEST_BASIC') == 'true'
+
+
+async def expect_beta_profile(page, status):
+    profile = await open_profile(page)
+    await expect(profile).to_contain_text(status)
+    await expect(profile).to_contain_text('계정당 총 100회')
+    await expect(profile).to_contain_text('10분에 최대 10회')
+    await expect(profile).not_to_contain_text(re.compile('이용권|구매|구독|결제'))
+    await profile.get_by_role('button', name='프로필 닫기').click()
+
+
+async def check_combined_limit(page):
+    # The local account B is fresh. The problem tutor, notes and study tutor
+    # share a single allowance, even after a page reload and a problem change.
+    composer = page.get_by_label('AI에게 질문', exact=True)
+    send = page.get_by_role('button', name='AI 질문 보내기')
+    for index in range(8):
+        await composer.fill(f'계정별 질문 {index + 1}')
+        await send.click()
+        await expect(page.locator('.gemini-turn').nth(index)).to_contain_text('모의 AI 답변')
+    await page.locator('.gemini-history-status.saved').wait_for()
+    await page.get_by_role('tab', name='노트', exact=True).click()
+    await page.get_by_role('button', name='AI 대화로 노트 생성', exact=True).click()
+    await expect(page.locator('.note-ai-preview')).to_contain_text('모의 AI 답변')
+    await expect(page.locator('.note-ai')).to_contain_text('100회 중 91회 남음')
+    await page.get_by_role('button', name='내 노트에 추가', exact=True).click()
+    await expect_profile(page, '남은 AI 횟수91회')
+    await page.locator('.brand').click()
+    await page.get_by_role('button', name='AI 질문하기', exact=True).click()
+    await composer.fill('전체 노트를 요약해 줘.')
+    async with page.expect_response(BASE + '/api/ai') as home:
+        await send.click()
+    assert (await home.value).request.post_data_json['task'] == 'study-filtered'
+    await expect(page.locator('.gemini-turn')).to_contain_text('모의 홈 AI 답변')
+    await page.locator('.gemini-history-status.saved').wait_for()
+    await expect(page.locator('.gemini-heading')).to_contain_text('100회 중 90회 남음')
+    await expect_profile(page, '남은 AI 횟수90회')
+    await expect_profile(page, '서버 저장됨')
+
+    # Free metadata queries stay available even with a full rolling window.
+    await composer.fill('AI 질문한 문제 목록')
+    await send.click()
+    await expect(page.locator('.gemini-turn').nth(1)).to_contain_text('고객 점수 상위')
+    await page.locator('.gemini-history-status.saved').wait_for()
+    await expect_profile(page, '남은 AI 횟수90회')
+    await page.goto(BASE + '/?limit#t1-02')
+    await page.get_by_role('tab', name='AI 질문', exact=True).click()
+    await composer.fill('11번째 요청')
+    async with page.expect_response(BASE + '/api/ai') as blocked:
+        await send.click()
+    response = await blocked.value
+    assert response.status == 429
+    assert 0 < int(await response.header_value('Retry-After')) <= 600
+    message = page.locator('.gemini-turn [role="alert"]')
+    await expect(message).to_contain_text('10분')
+    await expect(message).to_contain_text('10회')
+    await page.locator('.gemini-history-status.saved').wait_for()
+    await expect_profile(page, '남은 AI 횟수90회')
+    await expect_profile(page, '서버 저장됨')
+    print('Shared 10-request window across tutor, notes and home AI; 11th request blocked without debit.', flush=True)
+
+
+async def check_exhausted_account(page):
+    # Simulate the final balance while keeping the same account and saved work.
+    async def exhausted_session(route):
+        session = await (await route.fetch()).json()
+        session['entitlements'] = {'total': 0, 'used': 100}
+        await route.fulfill(json=session)
+
+    await page.route('**/api/session', exhausted_session)
+    await page.goto(BASE + '/?used#t1-01')
+    await expect_beta_profile(page, '남은 AI 횟수0회')
+    await page.get_by_role('tab', name='AI 질문', exact=True).click()
+    await expect(page.locator('.gemini-panel')).to_contain_text('무료 AI 횟수를 모두 사용했습니다.')
+    await expect(page.get_by_label('AI에게 질문', exact=True)).to_be_disabled()
+    await expect(page.locator('.gemini-turn')).to_have_count(8)
+    await page.get_by_role('tab', name='노트', exact=True).click()
+    await expect(page.get_by_role('button', name='AI 대화로 노트 생성', exact=True)).to_be_disabled()
+    await page.get_by_role('button', name='노트 편집', exact=True).click()
+    await expect(page.get_by_label('풀이 노트', exact=True)).to_be_enabled()
+    await page.unroute('**/api/session', exhausted_session)
+    print('Exhausted-account UI preserves history and manual notes.', flush=True)
+
 
 async def main():
     async with async_playwright() as p:
@@ -19,23 +104,32 @@ async def main():
         await page.add_init_script("""document.addEventListener('securitypolicyviolation',
           event => window.reportBlockedDirective(event.effectiveDirective));""")
         runner_origin = (await (await context.request.get(BASE + '/python-runner.json')).json())['origin']
-        page.on('request', lambda request: external.append(request.url) if request.url.startswith('http') and not request.url.startswith((BASE.rstrip('/') + '/', runner_origin + '/')) and (BASIC or request.url != 'https://js.tosspayments.com/v2/standard') else None)
-        if not BASIC:
-            # The SDK navigation is a fixture; approval/entitlement code is the real Worker.
-            await page.route('https://js.tosspayments.com/v2/standard', lambda route: route.fulfill(content_type='text/javascript', body="""
-              window.TossPayments = () => ({payment: ({customerKey}) => ({
-                requestPayment: async o => { const u=new URL(o.successUrl); u.searchParams.set('paymentKey','pay_'+o.orderId); u.searchParams.set('orderId',o.orderId); u.searchParams.set('amount',o.amount.value); location.assign(u); },
-                requestBillingAuth: async o => { const u=new URL(o.successUrl); u.searchParams.set('authKey','test-ui-auth'); u.searchParams.set('customerKey',customerKey); location.assign(u); }
-              })});
-            """))
+        assert urlparse(runner_origin).hostname == 'localhost'
+
+        async def local_only(route):
+            url = route.request.url
+            if url.startswith((BASE + '/api/billing', BASE + '/api/ai/study/route')) or (
+                url.startswith('http') and not url.startswith((BASE + '/', runner_origin + '/'))
+            ):
+                external.append(url)
+                await route.abort()
+            else:
+                await route.continue_()
+
+        await context.route('**/*', local_only)
         initial = await page.goto(BASE)
         policy = (await initial.header_value('Content-Security-Policy') or '').split('; ')
         assert "frame-ancestors 'none'" in policy
-        assert ("frame-src " + runner_origin + ("" if BASIC else " https://*.tosspayments.com")) in policy
-        assert ("https://js.tosspayments.com" in ' '.join(policy)) == (not BASIC)
-        await expect_profile(page, "비회원 무료 학습")
+        assert 'frame-src ' + runner_origin in policy
+        assert 'tosspayments' not in ' '.join(policy)
+        health = await (await context.request.get(BASE + '/api/health')).json()
+        assert health['edition'] == 'beta'
+        assert health['features']['ai'] == (not BASIC)
+        assert health['features']['payments'] is False and health['payments'] == 'disabled'
+        await expect_beta_profile(page, '비회원 무료 학습')
         home = page.get_by_role('region', name='학습 홈', exact=True)
         await expect(home).to_be_visible()
+        await expect(home).to_contain_text('무료 베타')
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).to_have_count(0)
         await home.get_by_role('button', name='AI 질문하기', exact=True).click()
         await page.set_viewport_size({'width':320,'height':640})
@@ -70,6 +164,10 @@ async def main():
             await link.click()
             dialog = page.get_by_role('dialog', name=title, exact=True)
             await expect(dialog).to_be_visible()
+            if title == '이용약관':
+                await expect(dialog).to_contain_text('계정당 총 100회')
+                await expect(dialog).to_contain_text('10분에 최대 10회')
+                await expect(dialog).not_to_contain_text(re.compile('이용권|구매|구독|결제'))
             await page.keyboard.press('Escape')
             await expect(dialog).to_have_count(0)
             await expect(link).to_be_focused()
@@ -109,23 +207,13 @@ async def main():
         await page.get_by_role('button', name='다시 풀 문제 해제', exact=True).click()
         await expect(page.locator('.review-count')).to_have_text('0')
         await page.locator('.brand').click()
-        await expect(page.locator('[data-ad-slot]')).to_have_count(1)
-        await profile_action(page, "이용권")
-        await expect(page.get_by_role('dialog')).to_contain_text('50문제·모의시험 11회차')
-        await expect(page.get_by_role('dialog')).to_contain_text('월 6,900원')
-        if BASIC:
-            health = await (await context.request.get(BASE + '/api/health')).json()
-            assert health['features'] == {'ai': False, 'payments': False}
-            assert health['payments'] == 'disabled'
-            await expect(page.get_by_role('dialog')).to_contain_text('결제 서비스는 준비 중')
-            await expect(page.get_by_role('dialog')).to_contain_text('AI 서비스는 준비 중')
-        await page.get_by_role('button', name='이용권 닫기').click()
+        await expect(page.locator('[data-ad-slot]')).to_have_count(0)
         await page.get_by_role('button', name='모의시험 연습하기', exact=True).click()
         await expect(page.locator('.mock-round')).to_have_count(11)
         await expect(page.locator('.mock-round time').first).to_have_text(re.compile(r'^\d{4}년 \d{1,2}월$'))
         await expect(page.get_by_text('복기 출처', exact=True)).to_have_count(0)
-        await expect(page.locator('.mock-page > [data-ad-slot] + .mock-rounds')).to_be_visible()
-        await expect(page.locator('[data-ad-slot]')).to_have_count(1)
+        await expect(page.locator('.mock-page > .mock-rounds')).to_be_visible()
+        await expect(page.locator('[data-ad-slot]')).to_have_count(0)
         await page.get_by_role('button', name='응시 준비', exact=True).first.click()
         await expect(page.get_by_role('button', name='시험 시작', exact=True)).to_be_enabled(timeout=120000)
         await page.get_by_role('button', name='시험 시작', exact=True).click()
@@ -134,10 +222,10 @@ async def main():
         page.once('dialog', lambda dialog: dialog.accept())
         await page.get_by_role('button', name='최종 제출', exact=True).click()
         await expect(page.locator('.mock-result-header')).to_be_visible()
-        await expect(page.locator('[data-ad-slot]')).to_have_count(1)
+        await expect(page.locator('[data-ad-slot]')).to_have_count(0)
         await page.locator('.mock-review-expand').first.click()
         await expect(page.locator('[data-ad-slot]')).to_have_count(0)
-        print('Guest learning, single list ad and pricing verified.', flush=True)
+        print('Ad-free guest home, practice, exam, results and review verified.', flush=True)
 
         await context.request.get(BASE + '/__test__/login/A')
         await page.goto(BASE + '/?login=A#t1-01')
@@ -145,6 +233,8 @@ async def main():
         if await page.get_by_role('heading', name='이 브라우저의 변경분 가져오기').count():
             await page.get_by_role('button', name='이번에는 건너뛰기').click()
         session_a = await page.evaluate("async () => (await fetch('/api/session')).json()")
+        assert session_a['entitlements']['total'] == 100
+        await expect_beta_profile(page, '남은 AI 횟수100회')
         account_a = session_a['user']['id']
         editor = page.get_by_role('textbox', name='Python 코드 편집기')
         await editor.click(); await page.keyboard.press('Control+a'); await page.keyboard.insert_text('print("ACCOUNT_A_CODE")')
@@ -174,18 +264,18 @@ async def main():
             await expect(page.get_by_role('button', name='AI 대화로 노트 생성', exact=True)).to_be_disabled()
             await page.get_by_role('button', name='노트 편집', exact=True).click()
             await expect(page.get_by_label('풀이 노트', exact=True)).to_be_enabled()
-            await expect_profile(page, "남은 AI 횟수10회")
+            await expect_profile(page, "남은 AI 횟수100회")
         else:
             await page.get_by_label('AI에게 질문', exact=True).fill('ACCOUNT_A_PRIVATE_QUESTION')
             await page.get_by_role('button', name='AI 질문 보내기').click()
             await expect(page.locator('.gemini-turn')).to_contain_text('모의 AI 답변')
             await page.locator('.gemini-history-status.saved').wait_for(timeout=15000)
-            await expect_profile(page, "남은 AI 횟수9회")
+            await expect_profile(page, "남은 AI 횟수99회")
             await page.get_by_role('tab', name='노트', exact=True).click()
             await page.get_by_role('button', name='AI 대화로 노트 생성', exact=True).click()
             await expect(page.locator('.note-ai-preview')).to_contain_text('모의 AI 답변')
             await page.get_by_role('button', name='내 노트에 추가', exact=True).click()
-            await expect_profile(page, "남은 AI 횟수8회")
+            await expect_profile(page, "남은 AI 횟수98회")
         await page.get_by_role('button', name=re.compile('작업형 3유형')).click()
         await page.get_by_role('button', name='다시 풀 문제 등록', exact=True).click()
         await page.locator('.brand').click()
@@ -210,7 +300,7 @@ async def main():
         await page.locator('.guest-import, .sidebar-profile-button').first.wait_for(state='visible')
         if await page.get_by_role('heading', name='이 브라우저의 변경분 가져오기').count():
             await page.get_by_role('button', name='이번에는 건너뛰기').click()
-        await expect_profile(page, "남은 AI 횟수10회")
+        await expect_profile(page, "남은 AI 횟수100회")
         await expect(page.get_by_role('textbox', name='Python 코드 편집기')).not_to_contain_text('ACCOUNT_A_CODE')
         await page.get_by_role('tab', name='노트', exact=True).click()
         assert 'ACCOUNT_A_PRIVATE_NOTE' not in await page.locator('body').inner_text()
@@ -229,40 +319,14 @@ async def main():
         assert await page.evaluate("id => !localStorage.getItem('bigbungi.saas.' + id + '.practice')", account_a)
         print('Same browser A logout → B: code, notes, AI history and second tab isolated.', flush=True)
 
-        await profile_action(page, "이용권")
-        await expect(page.get_by_role('dialog')).to_contain_text('가입·구매 10회')
-        if BASIC:
-            await expect(page.get_by_role('button', name='일회 구매', exact=True)).to_be_disabled()
-            await expect(page.get_by_role('button', name='구독 시작 · 첫 달 6,900원', exact=True)).to_be_disabled()
-        await page.get_by_role('button', name='이용권 닫기').click()
         await other.close()
         if not BASIC:
-            await profile_action(page, "이용권")
-            await page.get_by_role('button', name='일회 구매', exact=True).click()
-            await expect(page.locator('.saas-payment-result')).to_contain_text('결제가 완료됐습니다.')
-            await expect_profile(page, "남은 AI 횟수40회")
-            await page.locator('.saas-payment-result').get_by_role('button', name='닫기', exact=True).click()
-            await page.locator('.brand').click()
-            await expect(page.locator('[data-ad-slot]')).to_have_count(0)
-            await profile_action(page, "이용권")
-            await page.get_by_role('button', name='구독 시작 · 첫 달 4,900원', exact=True).click()
-            await expect(page.locator('.saas-payment-result')).to_contain_text('결제가 완료됐습니다.')
-            await expect_profile(page, "남은 AI 횟수240회")
-            await page.locator('.saas-payment-result').get_by_role('button', name='닫기', exact=True).click()
-            await profile_action(page, "이용권")
-            await expect(page.get_by_role('dialog')).to_contain_text('월 구독 200회 + 가입·구매 40회')
-            await page.get_by_role('button', name='기간 말에 구독 해지', exact=True).click()
-            await expect(page.get_by_role('dialog')).to_contain_text('해지 예약됨')
-            await page.get_by_role('button', name='이용권 닫기').click()
-            print('Checkout return, 4900 one-time, discounted subscription, balances, ad removal and cancellation UI verified with provider fixtures.', flush=True)
-        else:
-            await page.goto(BASE + '/billing/success?orderId=unused&paymentKey=unused&amount=4900')
-            await expect(page.locator('.saas-payment-result')).to_contain_text('결제 서비스는 준비 중')
-            await expect(page.locator('.saas-payment-result').get_by_role('button', name='다시 확인')).to_be_disabled()
-            await page.locator('.saas-payment-result').get_by_role('button', name='닫기', exact=True).click()
-            session = await page.evaluate("async () => (await fetch('/api/session')).json()")
-            assert session['entitlements']['total'] == 10
-            print('Basic staging: AI/checkout disabled, signup credits preserved, manual notes and saved history available, no provider calls.', flush=True)
+            await check_combined_limit(page)
+            await check_exhausted_account(page)
+        # Stale checkout links must never initialize billing or change the account.
+        await page.goto(BASE + '/billing/success?orderId=unused&paymentKey=unused&amount=4900')
+        await expect_beta_profile(page, '남은 AI 횟수100회' if BASIC else '남은 AI 횟수90회')
+        await expect(page.locator('.saas-payment-result, [data-ad-slot]')).to_have_count(0)
         await page.set_viewport_size({'width':390,'height':844})
         assert await page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Mobile overflow'
         await page.screenshot(path='/tmp/bigbungi-saas-mobile.png', full_page=True)

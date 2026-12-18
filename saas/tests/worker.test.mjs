@@ -7,7 +7,6 @@ import {
   timestamp,
   gemini,
   aiBody,
-  tossProvider,
 } from "./helpers.mjs";
 let f;
 before(async () => {
@@ -99,7 +98,7 @@ test("signup grant is atomic and only successful completed AI requests debit onc
   const user = await f.user();
   assert.equal(
     (await (await f.call("/session", { user })).json()).entitlements.total,
-    10,
+    100,
   );
   const input = aiBody();
   gemini(f);
@@ -111,7 +110,7 @@ test("signup grant is atomic and only successful completed AI requests debit onc
   assert.equal((await replay.json()).replayed, true);
   assert.equal(
     (await (await f.call("/session", { user })).json()).entitlements.total,
-    9,
+    99,
   );
   assert.equal(
     (
@@ -144,10 +143,10 @@ test("AI provider errors, blocked/truncated output and empty answers never debit
   }
   assert.equal(
     (await (await f.call("/session", { user })).json()).entitlements.total,
-    10,
+    100,
   );
 });
-test("monthly credits precede durable signup/purchase credits; notes share the same balance", async () => {
+test("only the beta allowance funds notes even with a legacy grant", async () => {
   const user = await f.user();
   await f.db
     .prepare("INSERT INTO credit_grants VALUES(?,?,'monthly',1,1,?,NULL)")
@@ -166,8 +165,9 @@ test("monthly credits precede durable signup/purchase credits; notes share the s
   );
   const rights = (await (await f.call("/session", { user })).json())
     .entitlements;
-  assert.equal(rights.monthly, 0);
-  assert.equal(rights.permanent, 10);
+  assert.deepEqual(rights, { total: 99, used: 1, limit: 100 });
+  assert.equal((await f.db.prepare("SELECT remaining FROM credit_grants WHERE kind='monthly' AND user_id=?")
+    .bind(user.id).first()).remaining, 1);
 });
 test("parallel requests cannot overspend the final credit and duplicate requests run once", async () => {
   const user = await f.user();
@@ -181,7 +181,9 @@ test("parallel requests cannot overspend the final credit and duplicate requests
       f.call("/ai", { user, method: "POST", body: aiBody() }),
     ),
   );
-  assert.deepEqual(responses.map((x) => x.status).sort(), [200, 402, 402]);
+  assert.equal(responses.filter(x => x.status === 200).length, 1);
+  // Pending reservations are temporary (429), already settled debits final (403).
+  assert.ok(responses.every(x => [200, 429, 403].includes(x.status)));
   await f.db
     .prepare("UPDATE credit_grants SET remaining=1 WHERE user_id=?")
     .bind(user.id)
@@ -229,7 +231,7 @@ test("cancel before reservation, cancel during generation and complete/cancel ra
   assert.equal((await pending).status, 409);
   assert.equal(
     (await (await f.call("/session", { user })).json()).entitlements.total,
-    10,
+    100,
   );
   const complete = aiBody();
   gemini(f);
@@ -245,7 +247,7 @@ test("cancel before reservation, cancel during generation and complete/cancel ra
   assert.ok(late.text);
   assert.equal(
     (await (await f.call("/session", { user })).json()).entitlements.total,
-    9,
+    99,
   );
 });
 test("expired AI reservations release capacity and can never complete later", async () => {

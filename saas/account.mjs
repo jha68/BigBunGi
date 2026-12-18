@@ -1,3 +1,4 @@
+import { preserveUsage } from "./beta-quota.mjs";
 import { body, fail, json, now, stmt } from "./common.mjs";
 import { sessionCookie } from "./auth.mjs";
 
@@ -10,9 +11,10 @@ export async function deleteAccount(request, env, user) {
   const order = await stmt(env, "SELECT id FROM orders WHERE user_id=? LIMIT 1", user.id).first();
   const subscription = await stmt(env, "SELECT user_id FROM subscriptions WHERE user_id=?", user.id).first();
   if (order || subscription)
-    fail(409, "결제 요청 또는 구독 기록이 있는 계정은 문의하기에서 탈퇴를 요청해 주세요. 이용권과 보관할 거래 기록을 확인한 뒤 처리합니다.");
+    fail(409, "이전 계정 기록을 확인해야 합니다. 문의하기에서 탈퇴를 요청해 주세요.");
   try {
     await env.DB.batch([
+      await preserveUsage(env, user),
       stmt(env, "INSERT INTO deleted_accounts VALUES(?,?)", user.id, now()),
       ...["guest_imports", "ai_requests", "ai_cancellations", "records", "sessions", "account_agreements", "legacy_imports", "credit_grants"].map(
         (table) => stmt(env, `DELETE FROM ${table} WHERE user_id=?`, user.id),

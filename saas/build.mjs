@@ -14,9 +14,9 @@ import { resolve, relative } from "node:path";
 import { frameHTML, staticHeaders } from "./runner/http.mjs";
 import { appHeaders } from "./app-headers.mjs";
 const root = fileURLToPath(new URL(".", import.meta.url));
-export async function configureRunnerAssets(target, appOrigin, runnerOrigin, payments = false) {
+export async function configureRunnerAssets(target, appOrigin, runnerOrigin) {
   const html = await readFile(resolve(target, "assets/index.html"), "utf8");
-  const headers = appHeaders(html, runnerOrigin, payments);
+  const headers = appHeaders(html, runnerOrigin);
   await writeFile(resolve(target, "assets/_headers"),
     "/*\n" + Object.entries(headers).map(([name, value]) => `  ${name}: ${value}\n`).join(""));
   await writeFile(resolve(target, "runner/frame.html"), frameHTML(appOrigin));

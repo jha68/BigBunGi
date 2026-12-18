@@ -1,5 +1,6 @@
 import { validAIRequestId } from "../shared/ai-recovery.mjs";
-import { body, fail, sha256, PublicError } from "./common.mjs";
+import { reserveProviderCalls } from "./beta-quota.mjs";
+import { body, fail, json, sha256, PublicError } from "./common.mjs";
 import { reserveAI, hasActiveReservation, completeAI, failAI } from "./credits.mjs";
 import { validAIInput } from "./ai-policy.mjs";
 import { makeRequest, makeNoteRequest, makeStudyRequest } from "./ai-prompts.mjs";
@@ -66,11 +67,16 @@ async function prepareGeneration(request, env) {
   return { requestId, fingerprint, conversationId, epoch, home, practice, model, payload };
 }
 
-function requestAnswer(env, userId, { requestId, payload, home, practice, model }, signal) {
+async function requestAnswer(env, userId, { requestId, payload, home, practice, model }, signal) {
+  async function reserveCalls(count) {
+    if (!(await reserveProviderCalls(env, home ? "home" : "practice", count)))
+      fail(503, "오늘의 서비스 전체 AI 한도에 도달했습니다. 한국 시간 오전 9시 이후 다시 시도해 주세요. 계정 횟수는 차감되지 않았습니다.");
+    signal.throwIfAborted();
+  }
   if (home)
-    return homeAnswer(env.OPENAI_API_KEY, payload, signal, () =>
-      hasActiveReservation(env, userId, requestId),
-    );
+    return homeAnswer(env.OPENAI_API_KEY, payload, signal,
+      () => hasActiveReservation(env, userId, requestId), reserveCalls);
+  await reserveCalls(1);
   if (practice === "workers-ai") return workersAiAnswer(env.PRACTICE_AI, payload, signal);
   return geminiAnswer(env.GEMINI_API_KEY, model, payload, signal);
 }
@@ -86,8 +92,11 @@ export async function generate(request, env, userId) {
     const text = await requestAnswer(env, userId, generation, signal);
     signal.throwIfAborted();
     return await completeAI(env, userId, generation.requestId, text);
-  } catch {
-    return failAI(env, userId, generation.requestId);
+  } catch (error) {
+    const failed = await failAI(env, userId, generation.requestId);
+    if (failed.status === 502 && error instanceof PublicError && [413, 503].includes(error.status))
+      return json({ error: error.message, terminal: true }, error.status);
+    return failed;
   }
 }
 

@@ -1,7 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { fixture, origin, hash, timestamp } from "./helpers.mjs";
+import { fixture, origin, hash, timestamp, aiBody } from "./helpers.mjs";
 import { POLICY_VERSION } from "../../shared/service-policy.mjs";
 let f;
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -94,7 +94,7 @@ test("signed Google identity, PKCE and one-time state create secure sessions and
   const result = await (
     await f.call("/session", { cookie: sessionCookie.split(";")[0] })
   ).json();
-  assert.equal(result.entitlements.total, 10);
+  assert.equal(result.entitlements.total, 100);
   assert.equal(result.user.email, "verified@example.com");
   const stored = await f.db
     .prepare("SELECT token_hash FROM sessions WHERE user_id=?")
@@ -222,4 +222,34 @@ test("cancelled OAuth returns a recoverable page and consumes the state without 
   assert.equal(await f.db.prepare("SELECT state_hash FROM oauth_states WHERE state_hash=?").bind(hash(initial.state)).first(), null);
   assert.equal(await f.db.prepare("SELECT state_hash FROM oauth_agreements WHERE state_hash=?").bind(hash(initial.state)).first(), null);
   assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM users").first()).n, usersBefore);
+});
+
+test("rejoining after deletion restores usage and cooldown only for the verified Google subject", async () => {
+  const sub = "rejoining-user";
+  const signIn = async () => {
+    const callback = await finish(await start(), { sub });
+    const cookie = callback.headers.getSetCookie().find(x => x.startsWith("__Host-bigbungi-saas=")).split(";")[0];
+    const { user, entitlements } = await (await f.call("/session", { cookie })).json();
+    return { ...user, cookie, entitlements };
+  };
+  const remove = async user => {
+    const response = await f.call("/account", { method: "DELETE", user, body: { confirmation: user.email } });
+    assert.equal(response.status, 200);
+  };
+  const user = await signIn();
+  await f.db.prepare("UPDATE credit_grants SET remaining=12 WHERE user_id=?").bind(user.id).run();
+  await f.db.prepare("INSERT INTO ai_requests VALUES(?,?,'mock','failed',NULL,NULL,unixepoch(),0)").bind(user.id, "last-request").run();
+  await remove(user);
+  const data = await f.db.prepare("SELECT * FROM ai_beta_deletions").first();
+  assert.equal(data.used, 88);
+  assert.ok(data.expires_at > timestamp() + 29 * 86400);
+  for (const value of [user.email, user.id, sub]) assert.ok(!JSON.stringify(data).includes(value));
+  const next = await signIn();
+  assert.notEqual(next.id, user.id);
+  assert.equal(next.entitlements.total, 12);
+  assert.equal((await f.db.prepare("SELECT * FROM ai_beta_deletions").first()), null);
+  assert.equal((await f.call("/ai", { method: "POST", user: next, body: aiBody() })).status, 429);
+  await remove(next);
+  assert.equal((await signIn()).entitlements.total, 12);
+  assert.equal((await f.db.prepare("SELECT last_request FROM ai_rejoin_cooldowns").first()).last_request, data.last_request);
 });

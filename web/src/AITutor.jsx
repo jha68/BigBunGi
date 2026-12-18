@@ -103,6 +103,8 @@ export function AITutor({
   const currentTurns = tutor.conversationStates[problem.id]?.turns || [],
     draft = tutor.drafts[problem.id] || "";
   const ready = scopedStudy ? Boolean(tutor.user && tutor.features?.homeAI) : tutor.aiReady;
+  const exhausted = ready && tutor.exhausted;
+  const canAsk = ready && (scopedStudy || !exhausted);
   const aiUnavailable = !(scopedStudy ? tutor.features?.homeAI : tutor.features?.ai);
   const conversation = tutor.conversationStates[problem.id] || {
     state: "loading",
@@ -172,14 +174,12 @@ export function AITutor({
         </span>
         <div>
           <h2>{isStudy ? "전체 학습 AI" : "AI 튜터"}</h2>
-          <small className={ready ? "gemini-selected-model" : ""}>
-            {scopedStudy
-              ? "GPT-6 Luna · 답변 생성이 완료되면 AI 1회 사용"
-              : "AI 질문·노트 생성 정상 완료 시 1회 사용"}
+          <small className="gemini-selected-model">
+            {ready ? tutor.balance : "질문·노트 생성 완료 시 1회 사용"}
           </small>
         </div>
         <span className={`gemini-status ${ready ? "ready" : ""}`}>
-          {aiUnavailable ? "준비 중" : ready ? "연결됨" : "로그인 필요"}
+          {aiUnavailable ? "준비 중" : exhausted ? "한도 도달" : ready ? "연결됨" : "로그인 필요"}
         </span>
         {!isStudy && (
           <button
@@ -222,7 +222,7 @@ export function AITutor({
           !ready && (
             <p className="gemini-persistence">
               <LoginLink>Google 로그인</LoginLink>
-              <span>가입 시 AI 질문·노트 생성 합산 10회</span>
+              <span>무료 베타 · {tutor.balance}</span>
             </p>
           )
         )}
@@ -317,7 +317,7 @@ export function AITutor({
               )}
             </p>
             <div>
-              {(scopedStudy
+              {!exhausted && (scopedStudy
                 ? ready
                   ? ["1유형 형광펜의 공통점을 정리해 줘", "다시 풀기로 표시한 문제의 노트를 요약해 줘"]
                   : []
@@ -349,7 +349,7 @@ export function AITutor({
             turn={turn}
             isStudy={isStudy}
             busy={busy}
-            ready={ready}
+            ready={ready && (!exhausted || !turn.aiTerminal)}
             submit={submit}
           />
         ))}
@@ -358,7 +358,7 @@ export function AITutor({
         className="gemini-composer"
         onSubmit={(event) => {
           event.preventDefault();
-          if (ready && historyReady && !busy && !studyConflict) submit();
+          if (canAsk && historyReady && !busy && !studyConflict) submit();
         }}
       >
         {isStudy && tutor.studyCoverage && <p className="gemini-study-coverage">{tutor.studyCoverage}</p>}
@@ -468,21 +468,31 @@ export function AITutor({
             {formError}
           </p>
         )}
+        {exhausted && (
+          <p className="gemini-other-pending" role="status">
+            무료 AI 횟수를 모두 사용했습니다.{" "}
+            {scopedStudy ? "학습 기록은 계속 조회할 수 있습니다." : "기존 대화와 노트는 계속 볼 수 있습니다."}
+          </p>
+        )}
         <div className="gemini-input-wrap">
           <textarea
             ref={input}
             aria-label="AI에게 질문"
-            disabled={aiUnavailable || (scopedStudy && busy)}
+            disabled={aiUnavailable || (exhausted && !scopedStudy) || (scopedStudy && busy)}
             rows={2}
             maxLength={MAX_QUESTION_CHARS}
             placeholder={
-              ready
-                ? isStudy
-                  ? "학습 기록·노트·강조한 내용에 대해 질문하세요…"
-                  : "현재 문제나 코드에 대해 질문하세요…"
-                : aiUnavailable
-                  ? "AI 서비스를 준비 중입니다…"
-                  : "Google 로그인 후 질문을 보내세요…"
+              exhausted
+                ? scopedStudy
+                  ? "예: 다시 풀기 목록 보여 줘"
+                  : "AI 이용 한도에 도달했습니다."
+                : ready
+                  ? isStudy
+                    ? "학습 기록·노트·강조한 내용에 대해 질문하세요…"
+                    : "현재 문제나 코드에 대해 질문하세요…"
+                  : aiUnavailable
+                    ? "AI 서비스를 준비 중입니다…"
+                    : "Google 로그인 후 질문을 보내세요…"
             }
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -494,7 +504,7 @@ export function AITutor({
                 event.nativeEvent.keyCode !== 229
               ) {
                 event.preventDefault();
-                if (ready && historyReady && !busy && !studyConflict) submit();
+                if (canAsk && historyReady && !busy && !studyConflict) submit();
               }
             }}
           />
@@ -511,7 +521,7 @@ export function AITutor({
             <button
               type="submit"
               aria-label="AI 질문 보내기"
-              disabled={!ready || !historyReady || !draft.trim() || !!studyConflict}
+              disabled={!canAsk || !historyReady || !draft.trim() || !!studyConflict}
             >
               <Send size={15} />
             </button>
@@ -522,7 +532,7 @@ export function AITutor({
             {aiUnavailable
               ? "AI 기능은 아직 연결되지 않았습니다."
               : scopedStudy
-                ? "질문과 참고 범위에 포함된 자료는 OpenAI로 전송됩니다."
+                ? "답변을 생성할 때만 질문과 참고 자료를 OpenAI로 전송합니다."
                 : worksWithCloudflare
                   ? "질문·첨부 내용은 Cloudflare Workers AI로 전송됩니다."
                   : "질문·첨부 내용은 Google Gemini로 전송됩니다."}

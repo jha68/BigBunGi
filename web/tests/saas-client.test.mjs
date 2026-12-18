@@ -204,3 +204,40 @@ test("an acknowledged cancellation does not retain the generation payload", asyn
   await ai({ ...aiParams, question: "다음 질문" });
   assert.equal(posts[1].question, "다음 질문");
 });
+
+test("exhausted accounts recover prior answers and notes without a new generation", async () => {
+  const calls = [];
+  let status = "succeeded";
+  const ai = createServerAI(async (path, method) => {
+    calls.push([path, method]);
+    return { status, text: "마지막 답변" };
+  });
+  for (const task of ["chat", "study-filtered", "notes"]) {
+    const params = { ...aiParams, task, recoveryOnly: true };
+    status = "succeeded";
+    assert.equal((await ai(params)).text, "마지막 답변");
+    status = "new";
+    await assert.rejects(ai(params), { terminal: true, message: /복구할 답변/ });
+    await assert.rejects(ai({ ...params, requestId: undefined }), { terminal: true });
+    await assert.rejects(ai({ ...params, requestId: "../invalid" }), { terminal: true });
+  }
+  assert.equal(calls.length, 6);
+  assert.ok(calls.every(([path, method]) => path === "/ai/" + aiParams.requestId && !method));
+});
+
+test("AI throttling shows a retry time, preserves the server explanation and never auto-retries", async () => {
+  const message = "최근 10분간 요청 한도에 도달했습니다.";
+  let calls = 0;
+  const api = accountApi("A", async () => {
+    calls++;
+    return Response.json(
+      { error: message },
+      { status: 429, headers: { "Retry-After": "127" } },
+    );
+  });
+  await assert.rejects(api("/ai", "POST", aiParams), (error) =>
+    error.status === 429 && error.message.startsWith(message) && error.message.includes("재시도 가능 시각"),
+  );
+  assert.equal(calls, 1);
+  await assert.rejects(api("/state"), { status: 429, message });
+});

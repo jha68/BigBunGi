@@ -1,4 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { planStudyQuestion } from "./study-plan.js";
+import { aiBalance, aiExhausted } from "./ai-quota.js";
+import { useSaaS } from "./saas-context.js";
+import { storedNoteRequestKey } from "./saas-client.js";
 import { makeContext } from "./ai-context.js";
 import { createConversationStore } from "./conversation-store.js";
 import { describeStudyCoverage, loadStudyContext } from "./study-context.js";
@@ -16,6 +20,8 @@ export const useTutor = () => useContext(TutorContext);
 
 export function AIProvider({ children, registerBeforeLogout, account }) {
   const { user, api, features, serverAI } = account;
+  const { rights } = useSaaS();
+  const exhausted = aiExhausted(rights);
   const accountId = user?.id;
   const accountApi = user ? api : null;
   const aiReady = Boolean(user && features?.ai);
@@ -143,6 +149,8 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
     const turns = conversationStates[problem.id]?.turns || [];
     const previousTurn = retryId && turns.find((turn) => turn.id === retryId);
     const savedSelection = previousTurn?.studyScope?.selection;
+    const newGenerationBlocked = exhausted && (!previousTurn?.aiRequestId || previousTurn.aiTerminal);
+    if (!scopedStudy && newGenerationBlocked) return "무료 AI 횟수를 모두 사용했습니다.";
     if (
       scopedStudy &&
       !studyShortcut &&
@@ -207,20 +215,15 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
         setStudyCoverage("");
         let selection = confirmedStudy || savedSelection;
         if (!selection) {
-          const proposed =
-            studyShortcut ||
-            (await accountApi(
-              "/ai/study/route",
-              "POST",
-              { question: turn.question },
-              { signal: controller.signal },
-            ));
+          const proposed = studyShortcut || planStudyQuestion(turn.question);
           controller.signal.throwIfAborted();
           if (proposed.action === "clarify") return "찾을 목록이나 요약할 기록을 질문에 적어 주세요.";
           const plan = planStudySelection(proposed, studyFilters, history);
           if (plan.conflict) return { conflict: { ...plan.conflict, epoch } };
           selection = plan.selection;
         }
+        if (newGenerationBlocked && selection.action === "answer")
+          return "AI 답변은 더 생성할 수 없습니다. 목록 조회나 원문 모아보기를 이용해 주세요.";
         setPending({ pid, id });
         const reply = await prepareStudyReply(studyData, selection, turn.question, {
           api: accountApi,
@@ -255,6 +258,7 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
       }
       const response = await requestAI({
         task: scopedStudy ? "study-filtered" : studyData ? "study" : "chat",
+        recoveryOnly: exhausted,
         requestId: turn.aiRequestId || id,
         conversationId: pid,
         epoch,
@@ -296,7 +300,7 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
     setPending({ pid, kind: "note" });
     update({ status: "pending", error: "" });
     const epoch = historyStore.epoch(pid);
-    const noteRequestKey = `bigbungi.saas.${accountId}.note-request.${pid}`;
+    const noteRequestKey = storedNoteRequestKey(accountId, pid);
     try {
       const history = conversationStates[pid]?.turns || [];
       const bytes = new TextEncoder().encode(JSON.stringify({ instructions, history }));
@@ -310,10 +314,11 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
       } catch {
         /* No saved request. */
       }
-      const requestId = previous?.signature === signature ? previous.id : crypto.randomUUID();
-      sessionStorage.setItem(noteRequestKey, JSON.stringify({ id: requestId, signature }));
+      const requestId = exhausted || previous?.signature === signature ? previous?.id : crypto.randomUUID();
+      if (!exhausted) sessionStorage.setItem(noteRequestKey, JSON.stringify({ id: requestId, signature }));
       const response = await requestAI({
         task: "notes",
+        recoveryOnly: exhausted,
         requestId,
         conversationId: pid,
         epoch,
@@ -329,7 +334,7 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
       });
       sessionStorage.removeItem(noteRequestKey);
     } catch (error) {
-      if (error.terminal) sessionStorage.removeItem(noteRequestKey);
+      if (error.terminal || error.unavailable) sessionStorage.removeItem(noteRequestKey);
       update({
         status: "error",
         error: generationError(error, "노트"),
@@ -344,6 +349,8 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
         user,
         features,
         aiReady,
+        exhausted,
+        balance: aiBalance(rights?.total),
         historyEnabled: Boolean(accountApi),
         studyCoverage,
         historyStore,

@@ -14,7 +14,6 @@ import Dialog from "./Dialog.jsx";
 import HomeScreen from "./HomeScreen.jsx";
 import MockExam from "./MockExam.jsx";
 import useMockExam from "./useMockExam.js";
-import { AdSlot } from "./Billing.jsx";
 import { ServiceLink, ServiceLinks } from "./ServicePages.jsx";
 import { resumePracticeId } from "./learning-state.js";
 import { jsonFile, studyMockFile } from "./content.js";
@@ -372,7 +371,6 @@ export default function App({
         <TopBar sidebar={sidebar} selectHome={selectHome} title={title} />
         <SaveWarnings records={records} mockExam={mockExam} syncControls={syncControls} />
         {renderPage()}
-        <AdSlot eligible={selected === "home" && homeMode === "overview" && !mockExam.saved.active} />
         <footer className="site-footer">
           <BrandName />
           <ServiceLinks />

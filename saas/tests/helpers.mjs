@@ -5,7 +5,6 @@ import { readFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { RECORD_RATE, BULK_RECORD_RATE } from "../record-policy.mjs";
 import { GOOGLE_LOGIN_RATE } from "../login-rate-limit.mjs";
-import { HOME_AI_RATE } from "../home-ai.mjs";
 import { AI_GENERATION_RATE } from "../ai-policy.mjs";
 export const origin = "https://staging.bigbungi.example";
 export const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -43,19 +42,12 @@ export async function fixture(overrides = {}, options = {}) {
     APP_ORIGIN: origin,
     ENVIRONMENT: "staging",
     AI_ENABLED: "true",
-    PAYMENTS_ENABLED: "true",
-    PAYMENTS_MODE: "test",
     GOOGLE_CLIENT_ID: "test-google-client",
     GOOGLE_CLIENT_SECRET: "test-google-secret",
     GEMINI_API_KEY: "server-only-gemini",
-    TOSS_PAYMENT_CLIENT_KEY: "test_ck_payment",
-    TOSS_PAYMENT_SECRET_KEY: "test_sk_payment",
-    TOSS_BILLING_CLIENT_KEY: "test_ck_billing",
-    TOSS_BILLING_SECRET_KEY: "test_sk_billing",
-    TOSS_PAYMENT_WEBHOOK_KEY: "b".repeat(64), TOSS_BILLING_WEBHOOK_KEY: "c".repeat(64),
-    BILLING_ENCRYPTION_KEY: "a".repeat(64),
     ...overrides,
   };
+  const { ratelimits, ...restOptions } = options;
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     script: bundle.outputFiles[0].text,
@@ -64,10 +56,10 @@ export async function fixture(overrides = {}, options = {}) {
     d1Databases: ["DB"],
     ratelimits: {
       GOOGLE_LOGIN_LIMITER: { namespace_id: "1652078101", simple: GOOGLE_LOGIN_RATE },
-      HOME_AI_LIMITER: { namespace_id: "1652078103", simple: HOME_AI_RATE },
       RECORD_LIMITER: { namespace_id: "1652078107", simple: RECORD_RATE },
       BULK_RECORD_LIMITER: { namespace_id: "1652078109", simple: BULK_RECORD_RATE },
       AI_GENERATION_LIMITER: { namespace_id: "1652078105", simple: AI_GENERATION_RATE },
+      ...ratelimits,
     },
     bindings,
     // Miniflare 5 routes outbound requests through an explicit service.
@@ -82,7 +74,7 @@ export async function fixture(overrides = {}, options = {}) {
       });
       return new Response(response.body, response);
     },
-    ...options,
+    ...restOptions,
   }));
   const db = await mf.getD1Database("DB");
   // D1 exec is line-oriented; prepare executes entire trigger statements.
@@ -166,63 +158,3 @@ export const aiBody = (requestId = randomUUID()) => ({
   history: [],
   task: "chat",
 });
-
-export function tossProvider(f) {
-  const payments = new Map(),
-    counts = { approved: 0, refunds: 0, issued: 0, queries: 0 };
-  const controls = { dropNextApproval: false };
-  f.mock
-    .get("https://api.tosspayments.com")
-    .intercept({ path: /^\/v1\//, method: "GET" })
-    .reply((options) => {
-      counts.queries++;
-      const id = decodeURIComponent(options.path.split("/").at(-1));
-      const payment = payments.get(id);
-      return {
-        statusCode: payment ? 200 : 404,
-        data: JSON.stringify(payment || { code: "NOT_FOUND_PAYMENT" }),
-      };
-    })
-    .persist();
-  f.mock
-    .get("https://api.tosspayments.com")
-    .intercept({ path: /^\/v1\//, method: "POST" })
-    .reply(200, async (options) => {
-      const input = await new Response(options.body).json();
-      if (options.path.endsWith("/authorizations/issue")) {
-        counts.issued++;
-        return JSON.stringify({
-          billingKey: "secret-billing-key",
-          customerKey: input.customerKey,
-        });
-      }
-      if (options.path.endsWith("/cancel")) {
-        const payment = [...payments.values()].find((x) =>
-          options.path.includes(x.paymentKey),
-        );
-        if (payment.status !== "CANCELED") counts.refunds++;
-        payment.status = "CANCELED";
-        payment.balanceAmount = 0;
-        return JSON.stringify(payment);
-      }
-      if (!payments.has(input.orderId)) {
-        counts.approved++;
-        payments.set(input.orderId, {
-          orderId: input.orderId,
-          paymentKey: input.paymentKey || "pay_" + input.orderId,
-          totalAmount: input.amount,
-          balanceAmount: input.amount,
-          status: "DONE",
-          currency: "KRW",
-          approvedAt: new Date().toISOString(),
-        });
-      }
-      if (controls.dropNextApproval) {
-        controls.dropNextApproval = false;
-        return '{"incomplete":';
-      }
-      return JSON.stringify(payments.get(input.orderId));
-    })
-    .persist();
-  return { payments, counts, controls };
-}
