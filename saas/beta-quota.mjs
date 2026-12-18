@@ -14,19 +14,30 @@ async function subjectKey(env, sub) {
 }
 
 // Run inside the deletion transaction so an in-flight completion cannot be lost.
+// Only an active ten-minute window requires retaining the last request time.
 export async function preserveUsage(env, user) {
   return stmt(env,
     `INSERT OR REPLACE INTO ai_beta_deletions(subject_key,used,last_request,expires_at)
-     SELECT ?, ?-remaining, MAX(
-       COALESCE((SELECT MAX(created_at) FROM ai_requests WHERE user_id=?),0),
-       COALESCE((SELECT last_request FROM ai_rejoin_cooldowns WHERE user_id=?),0)
-     ), unixepoch()+30*86400 FROM credit_grants
-     WHERE user_id=? AND kind='signup' AND id=? AND (remaining<? OR
-       EXISTS(SELECT 1 FROM ai_requests WHERE user_id=? AND created_at>unixepoch()-?) OR
-       EXISTS(SELECT 1 FROM ai_rejoin_cooldowns WHERE user_id=? AND last_request>unixepoch()-?))`,
-    await subjectKey(env, user.google_sub), AI_ACCOUNT_LIMIT, user.id, user.id,
-    user.id, "signup:" + user.id, AI_ACCOUNT_LIMIT, user.id, AI_WINDOW_SECONDS, user.id, AI_WINDOW_SECONDS,
+     SELECT ?, used, last_request, unixepoch()+30*86400 FROM (
+       SELECT ?-remaining AS used, MAX(
+         COALESCE((SELECT MAX(created_at) FROM ai_requests WHERE user_id=? AND created_at>unixepoch()-?),0),
+         COALESCE((SELECT last_request FROM ai_rejoin_cooldowns WHERE user_id=? AND last_request>unixepoch()-?),0)
+       ) AS last_request FROM credit_grants
+       WHERE user_id=? AND kind='signup' AND id=?
+     ) WHERE used>0 OR last_request>0`,
+    await subjectKey(env, user.google_sub), AI_ACCOUNT_LIMIT,
+    user.id, AI_WINDOW_SECONDS, user.id, AI_WINDOW_SECONDS, user.id, "signup:" + user.id,
   );
+}
+
+// Run together in the scheduled D1 batch. Zero is the schema's "no cooldown"
+// marker. Once the cooldown ends only accounts with spent uses need a digest.
+export function cleanupRejoinQuota(env) {
+  return [
+    stmt(env, "DELETE FROM ai_rejoin_cooldowns WHERE last_request<=unixepoch()-?", AI_WINDOW_SECONDS),
+    stmt(env, "UPDATE ai_beta_deletions SET last_request=0 WHERE last_request>0 AND last_request<=unixepoch()-?", AI_WINDOW_SECONDS),
+    stmt(env, "DELETE FROM ai_beta_deletions WHERE expires_at<=unixepoch() OR (used=0 AND last_request=0)"),
+  ];
 }
 
 // Applied between upserting the user and issuing the first session in one batch.

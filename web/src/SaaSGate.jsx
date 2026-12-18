@@ -25,6 +25,15 @@ import { learningDiff } from "../../shared/learning-patch.mjs";
 import GuestImport from "./GuestImport.jsx";
 
 const unavailableFeatures = { ai: false, homeAI: false };
+function clearAccountSessionStorage(userId) {
+  try {
+    for (const key of Object.keys(sessionStorage))
+      if (key.startsWith(`bigbungi.saas.${userId}.`)) sessionStorage.removeItem(key);
+  } catch {
+    /* A blocked tab store must not prevent cleanup or cross-tab session updates. */
+  }
+}
+
 export default function SaaSGate({ children }) {
   const [identity, setIdentity] = useState(null),
     [connection, setConnection] = useState({ status: "checking" }),
@@ -42,6 +51,7 @@ export default function SaaSGate({ children }) {
     saving = useRef(null),
     beforeLogout = useRef(null);
   const reset = useCallback(() => {
+    if (leaving.current) return;
     pendingConnection.current?.abort();
     clearTimeout(timer.current);
     activeAccount.current = null;
@@ -167,6 +177,10 @@ export default function SaaSGate({ children }) {
   useEffect(() => {
     connect();
     const storageChanged = (event) => {
+      // Each tab owns its own session storage, including pending note recovery keys.
+      if (event.key === "bigbungi.saas.account" && event.newValue === "guest" &&
+          event.oldValue === activeAccount.current?.user?.id)
+        clearAccountSessionStorage(event.oldValue);
       if (event.key === "bigbungi.saas.session-event" && !activeAccount.current?.offline) reset();
     };
     const accountChanged = () => {
@@ -299,27 +313,51 @@ export default function SaaSGate({ children }) {
       if (value.unsaved) items.push(`${id} · AI 대화`);
     return items;
   }
-  function finishExit(destination = "/") {
-    const account = activeAccount.current;
+  async function finishExit(account, deleted = false) {
+    const userId = account.user.id;
     leaving.current = true;
+    pendingConnection.current?.abort();
     clearTimeout(timer.current);
     beforeLogout.current?.discard?.();
-    try {
-      localStorage.removeItem(account.storage.practice);
-      localStorage.removeItem(account.storage.mock);
-      localStorage.removeItem(GUEST_REVIEW_STORAGE);
-      for (const key of Object.keys(sessionStorage))
-        if (key.startsWith(`bigbungi.saas.${account.user.id}.`)) sessionStorage.removeItem(key);
-      localStorage.setItem("bigbungi.saas.session-event", crypto.randomUUID());
-    } catch {
-      /* The server session has already ended, including with blocked storage. */
-    }
     activeAccount.current = null;
     flushSync(() => {
       setIdentity(null);
       setRights(null);
     });
-    location.assign(destination);
+    try {
+      localStorage.removeItem(account.storage.practice);
+      localStorage.removeItem(account.storage.mock);
+      if (readStored(GUEST_REVIEW_STORAGE).userId === userId)
+        localStorage.removeItem(GUEST_REVIEW_STORAGE);
+      // Set guest before broadcasting. Otherwise a sibling reconnect can initiate
+      // a second session reset while the newly logged-out page is loading.
+      if (localStorage.getItem("bigbungi.saas.account") === userId)
+        localStorage.setItem("bigbungi.saas.account", "guest");
+      if (readStored("bigbungi.saas.conversation-event").account === userId)
+        localStorage.removeItem("bigbungi.saas.conversation-event");
+    } catch {
+      /* Browser storage can be blocked independently of the server session. */
+    }
+    clearAccountSessionStorage(userId);
+    if (deleted) {
+      let deadline;
+      try {
+        await Promise.race([
+          guestJournal.forgetAccount(userId),
+          new Promise((resolve) => { deadline = setTimeout(resolve, 2000); }),
+        ]);
+      } catch {
+        /* The server deletion succeeded even if IndexedDB is unavailable. */
+      } finally {
+        clearTimeout(deadline);
+      }
+    }
+    try {
+      localStorage.setItem("bigbungi.saas.session-event", crypto.randomUUID());
+    } catch {
+      /* The server session has already ended, including with blocked storage. */
+    }
+    location.assign(deleted ? "/account/deleted" : "/");
   }
   async function logout(discard = false) {
     if (busy) return;
@@ -347,7 +385,7 @@ export default function SaaSGate({ children }) {
       }
       const account = activeAccount.current;
       await account.api("/logout", "POST", {});
-      finishExit();
+      await finishExit(account);
     } catch (err) {
       setDialogError("로그아웃 완료를 확인하지 못했습니다. " + err.message);
       setDialogKind("unsaved");
@@ -360,8 +398,9 @@ export default function SaaSGate({ children }) {
     setBusy(true);
     setDialogError("");
     try {
-      await activeAccount.current.api("/account", "DELETE", { confirmation });
-      finishExit("/account/deleted");
+      const account = activeAccount.current;
+      await account.api("/account", "DELETE", { confirmation });
+      await finishExit(account, true);
     } catch (err) {
       setDialogError(err.message);
     } finally {

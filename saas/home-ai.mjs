@@ -1,3 +1,4 @@
+import { normalizeStudyQuestion, restrictSources, SOURCE_CLARIFICATION } from "../shared/study-sources.mjs";
 import { validAnswerText, MAX_QUESTION_CHARS } from "../shared/ai-limits.mjs";
 import { fail, PublicError } from "./common.mjs";
 import { STUDY_INPUT_TARGET, STUDY_SOURCES, studyProblemId, studyTokenEstimate } from "../shared/study-filters.mjs";
@@ -40,6 +41,11 @@ export function makeHomeAnswer(question, context) {
       !context || !Array.isArray(context.documents) || !context.documents.length || context.documents.length > 600 ||
       (context.whole !== undefined && typeof context.whole !== "boolean"))
     fail(400, "보낼 질문과 참고 기록을 확인해 주세요.");
+  // A stale client can attach sources that contradict the original question.
+  // Reject the whole request before reserving usage or contacting a provider.
+  const restriction = restrictSources(normalizeStudyQuestion(question));
+  if (restriction === "clarify" || (restriction && context.documents.some(doc => doc?.source !== restriction)))
+    fail(400, SOURCE_CLARIFICATION);
   const documents = context.documents.map((document) => {
     const { id, title, source, text } = document || {};
     if (!studyProblemId(id) || typeof title !== "string" || title.length > 200 ||

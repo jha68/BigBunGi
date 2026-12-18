@@ -5,6 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { RECORD_RATE, BULK_RECORD_RATE } from "../record-policy.mjs";
 import { GOOGLE_LOGIN_RATE } from "../login-rate-limit.mjs";
+import { AI_TRANSFER_VERSION } from "../../shared/service-policy.mjs";
 import { AI_GENERATION_RATE } from "../ai-policy.mjs";
 export const origin = "https://staging.bigbungi.example";
 export const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -89,6 +90,14 @@ export async function fixture(overrides = {}, options = {}) {
     await mf.dispose();
     throw error;
   }
+  // Miniflare rolls each limiter over at wall-clock boundaries. Start tests
+  // that compare consecutive requests in the same bucket away from its edge.
+  for (const { simple } of Object.values(ratelimits || {})) {
+    if (simple?.limit !== 1) continue;
+    const period = simple.period * 1000;
+    const remaining = period - Date.now() % period;
+    if (remaining < 1500) await new Promise(resolve => setTimeout(resolve, remaining + 20));
+  }
   const call = (
     path,
     { method = "GET", body, user, cookie, headers = {}, ...rest } = {},
@@ -105,7 +114,7 @@ export async function fixture(overrides = {}, options = {}) {
       body: body === undefined ? undefined : JSON.stringify(body),
       ...rest,
     });
-  const user = async (sub = randomUUID()) => {
+  const user = async (sub = randomUUID(), { consent = true } = {}) => {
     const id = randomUUID(),
       token = randomUUID();
     await db
@@ -118,6 +127,11 @@ export async function fixture(overrides = {}, options = {}) {
       .prepare("INSERT INTO sessions VALUES(?,?,?)")
       .bind(hash(token), id, timestamp() + 86400)
       .run();
+    // Most generation tests start after opt-in. Consent tests and the UI
+    // harness start with a fresh account and use the real consent endpoints.
+    if (consent) await db.batch(["openai", "workers-ai", "gemini"].map(provider =>
+      db.prepare("INSERT INTO ai_transfer_consents(user_id,provider,version,accepted_at) VALUES(?,?,?,unixepoch())")
+        .bind(id, provider, AI_TRANSFER_VERSION)));
     return { id, cookie: "__Host-bigbungi-saas=" + token, sub };
   };
   return {
@@ -151,6 +165,7 @@ export function gemini(
   return scope;
 }
 export const aiBody = (requestId = randomUUID()) => ({
+  transferVersion: AI_TRANSFER_VERSION, transferProvider: "gemini",
   requestId,
   conversationId: "t1-01", epoch: 0,
   question: "결측치를 처리하려면?",

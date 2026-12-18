@@ -1,6 +1,7 @@
 import { MAX_ANSWER_CHARS, head } from "../../shared/ai-limits.mjs";
 import { activeHighlights } from "./note-highlights.js";
 import { gradeExam } from "./mock-exam.js";
+import { planStudyQuestion, SOURCE_CLARIFICATION } from "./study-plan.js";
 import {
   studyFilterLabels,
   resolveStudyFilters,
@@ -98,16 +99,28 @@ function matchesProgress(progress, status) {
 // Follow-up questions inherit the last confirmed selection, never an unrelated turn.
 // A broader request requires an explicit choice before we read any evidence.
 export function planStudySelection(proposed, studyFilters, history) {
-  const { followUp, filters, ...options } = proposed;
-  const previous = followUp ? history.findLast((entry) => entry.studyScope)?.studyScope : undefined;
+  if (proposed.action === "clarify") throw new Error(proposed.message || SOURCE_CLARIFICATION);
+  const { followUp, filters, strictSource, ...options } = proposed;
+  const previousTurn = followUp ? history.findLast((entry) => entry.studyScope) : undefined;
+  const previous = previousTurn?.studyScope;
   const base = {
     ...options,
     ...(previous && !filters.problemIds ? { previousIds: previous.ids } : {}),
   };
   const requested = { ...filters };
-  if (previous?.selection.filters.sources && !requested.sources && !studyFilters.sources)
-    requested.sources = previous.selection.filters.sources;
+  let restriction = strictSource;
+  if (previous?.selection.filters.sources && !requested.sources) {
+    const prior = previousTurn.question && planStudyQuestion(previousTurn.question);
+    if (prior?.action === "clarify") throw new Error(SOURCE_CLARIFICATION);
+    restriction = prior?.strictSource;
+    if (restriction) {
+      if (!previous.selection.filters.sources.includes(restriction)) throw new Error(SOURCE_CLARIFICATION);
+      requested.sources = [restriction];
+    } else if (!studyFilters.sources) requested.sources = previous.selection.filters.sources;
+  }
   const resolution = resolveStudyFilters(studyFilters, requested);
+  // Never offer to keep a filter that contradicts a source restriction.
+  if (restriction && resolution.changes.includes("sources")) throw new Error(SOURCE_CLARIFICATION);
   if (resolution.changes.length)
     return {
       conflict: {
@@ -142,6 +155,14 @@ export async function loadStudyEvidence(data, selection, { api, snapshots, signa
   const limitations = [];
   const { filters, action, whole } = selection;
   const sources = filters.sources || ["notes"];
+  if (selection.question) {
+    // A retry or previously confirmed selection can predate the current rules.
+    // Check before reading local records or requesting any saved dialogue.
+    const plan = planStudyQuestion(selection.question);
+    if (plan.action === "clarify" || (action === "answer" && plan.action !== "answer") ||
+        (plan.strictSource && sources.some(source => source !== plan.strictSource)))
+      throw new Error(SOURCE_CLARIFICATION);
+  }
   const usesLearningState =
     filters.retry !== undefined ||
     filters.status ||
@@ -212,7 +233,7 @@ export async function loadStudyEvidence(data, selection, { api, snapshots, signa
   if (action === "list") return { problems: candidates, documents: [], limitations };
 
   const qa = sources.includes("qa") ? await readHistory("qa", candidates) : null;
-  const local = snapshots(),
+  const local = sources.includes("qa") ? snapshots() : null,
     documents = [];
   let unavailableQA = 0;
   for (const { id, title } of candidates) {
@@ -224,7 +245,7 @@ export async function loadStudyEvidence(data, selection, { api, snapshots, signa
         text = activeHighlights(note, data.highlights[id])
           .map((item) => item.text)
           .join("\n\n");
-      else {
+      else if (source === "qa") {
         const q = mergedTurns(qa?.records.get(id), local[id], !!qa && !qa.unavailable.has(id));
         if (api && !q) unavailableQA++;
         text = q?.turns

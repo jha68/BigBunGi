@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { learningDiff, applyLearningPatch, box, pathKey } from "../../shared/learning-patch.mjs";
-import { initializeJournal, recordGuestChanges, guestCandidates, acknowledgeGuest } from "../src/guest-journal.js";
+import { initializeJournal, recordGuestChanges, guestCandidates, acknowledgeGuest, forgetDeletedAccount } from "../src/guest-journal.js";
 
 test("viewing and starter restoration are not edits; field changes preserve untouched server notes and answers", () => {
   const empty = { drafts:{}, notes:{}, answers:{}, progress:{} };
@@ -41,6 +41,19 @@ test("legacy records require selection and acknowledgements preserve edits, undo
   journal.pending=next; acknowledgeGuest(journal,next);
   acknowledgeGuest(journal,batch);
   assert.equal(guestCandidates(journal).length,0,"old acknowledgement cannot resurrect already imported edits");
+});
+test("account deletion releases only its own pending import and preserves all guest edits", () => {
+  const journal=initializeJournal({notes:{"t1-01":"before upload"}});
+  const batch={id:"batch",userId:"A",entries:structuredClone(guestCandidates(journal))};
+  journal.pending=batch;
+  recordGuestChanges(journal,[{path:["notes","t1-01"],before:box("before upload"),after:box("during upload")}]);
+  const entries=structuredClone(journal.entries);
+  forgetDeletedAccount(journal,"B");
+  assert.equal(journal.pending,batch);
+  forgetDeletedAccount(journal,"A");
+  assert.equal(journal.pending,null);
+  acknowledgeGuest(journal,batch);
+  assert.deepEqual(journal.entries,entries);
 });
 test("explicit removals and mock retry flags preserve other rounds and reject unsafe paths", () => {
   const state={notes:{"t1-01":"remove"},mockExam:{completed:{},retryMarks:{"2":["r02-01","r02-02"]},retryMarkTimes:{}}};

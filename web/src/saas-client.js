@@ -1,4 +1,5 @@
 import { recoveryMessage, validAIRequestId } from "../../shared/ai-recovery.mjs";
+import { AI_TRANSFER_VERSION } from "../../shared/service-policy.mjs";
 import { AI_REQUEST_MAX_BYTES } from "../../shared/ai-limits.mjs";
 import { chatHistory, completedHistory } from "../../shared/ai-history.mjs";
 
@@ -90,6 +91,8 @@ function prepareAIRequest(requestId, params) {
   const request = notes
     ? { requestId, task, history, instructions, conversationId, epoch }
     : { requestId, task, context, question, history, conversationId, epoch };
+  request.transferProvider = params.transferProvider;
+  request.transferVersion = AI_TRANSFER_VERSION;
   const encoder = new TextEncoder();
   // Measure exactly what accountApi serializes, including JSON escapes and UTF-8.
   // Chat can omit old pairs. A note must cover every successful turn.
@@ -155,6 +158,13 @@ export function createServerAI(api, refresh) {
           terminal: true,
         });
       const body = attempts.get(logicalId) ?? prepareAIRequest(logicalId, params);
+      // Show the exact serialized attempt (including retries), never newly read evidence.
+      // Recovery of an already completed answer above requires no new transfer.
+      if (!params.authorizeTransfer || !params.transferProvider)
+        throw new Error("AI 전송 동의를 확인할 수 없습니다. 화면을 새로고침해 주세요.");
+      await params.authorizeTransfer(JSON.parse(body));
+      params.signal?.throwIfAborted();
+      params.beforeSend?.();
       attempts.set(logicalId, body);
       // Cancellation is acknowledged by the server, including the complete/cancel race.
       const cancellation = new Promise((resolve) => {

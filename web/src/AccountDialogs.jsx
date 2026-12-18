@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronRight, CircleUserRound, LogIn, LogOut, Settings, X } from "lucide-react";
 import Dialog from "./Dialog.jsx";
+import { AITransferSettings } from "./AITransfer.jsx";
 import { LoginLink, ServiceLink } from "./ServicePages.jsx";
 import { AI_BETA_POLICY } from "./ai-quota.js";
 import { useSaaS } from "./saas-context.js";
@@ -48,6 +49,7 @@ export function AccountDialog({
             <p>
               현재 계정: <strong>{user.email}</strong>
             </p>
+            <AITransferSettings />
             <p>
               탈퇴하면 코드·답안·노트·학습 결과·AI 대화와 응답이 삭제되고, 모든 기기의
               로그인이 종료됩니다. 이 작업은 되돌릴 수 없습니다.

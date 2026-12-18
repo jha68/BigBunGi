@@ -11,6 +11,7 @@ export async function limitAccountLookup(env, request, path) {
   let group;
   if (path === "/api/session") group = "session";
   else if (path === "/api/auth/google/callback") group = "callback";
+  else if (path === "/api/ai-consent") group = "ai-consent:" + request.method;
   else if (path === "/api/ai") group = "generate";
   else if (/^\/api\/ai\/[^/]+$/.test(path)) group = "recover";
   else return null;
@@ -31,7 +32,8 @@ export async function limitRecordRequest(env, userId, path, method) {
   } else if (path === "/api/conversations" && method === "GET") {
     group = "summary";
     bulk = true;
-  } else if (path === "/api/state") group = "state";
+  } else if (path === "/api/ai-consent") group = "ai-consent";
+  else if (path === "/api/state") group = "state";
   else if (path.startsWith("/api/conversations/")) group = "turns";
   else return null;
 

@@ -17,7 +17,6 @@ import { LoginLink } from "./ServicePages.jsx";
 import { Markdown as Answer } from "./LazyMarkdown.jsx";
 import { useTutor } from "./AIProvider.jsx";
 import { downloadJson } from "./download.js";
-import { STUDY_PROMPTS } from "./study-context.js";
 import { studyFilterLabels } from "../../shared/study-filters.mjs";
 import { MAX_QUESTION_CHARS } from "../../shared/ai-limits.mjs";
 import StudyFilters from "./StudyFilters.jsx";
@@ -90,8 +89,6 @@ export function AITutor({
   const tutor = useTutor();
   const isStudy = !!studyData;
   const worksWithCloudflare = tutor.features?.practiceAiProvider === "workers-ai";
-  const scopedStudy =
-    isStudy && (worksWithCloudflare || !tutor.features?.ai || Boolean(tutor.features.homeAI));
   const [studyFilters, setStudyFilters] = useState({}),
     [studyConflict, setStudyConflict] = useState(null);
   const [contextOpen, setContextOpen] = useState(false);
@@ -102,10 +99,10 @@ export function AITutor({
     input = useRef(null);
   const currentTurns = tutor.conversationStates[problem.id]?.turns || [],
     draft = tutor.drafts[problem.id] || "";
-  const ready = scopedStudy ? Boolean(tutor.user && tutor.features?.homeAI) : tutor.aiReady;
+  const ready = isStudy ? Boolean(tutor.user && tutor.features?.homeAI) : tutor.aiReady;
   const exhausted = ready && tutor.exhausted;
-  const canAsk = ready && (scopedStudy || !exhausted);
-  const aiUnavailable = !(scopedStudy ? tutor.features?.homeAI : tutor.features?.ai);
+  const canAsk = ready && (isStudy || !exhausted);
+  const aiUnavailable = !(isStudy ? tutor.features?.homeAI : tutor.features?.ai);
   const conversation = tutor.conversationStates[problem.id] || {
     state: "loading",
   };
@@ -124,7 +121,7 @@ export function AITutor({
   useEffect(() => {
     if (!expanded || hidden) return;
     const collapse = (event) => {
-      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented && !event.target.closest("dialog")) {
         event.preventDefault();
         onExpandedChange?.(false);
       }
@@ -149,7 +146,7 @@ export function AITutor({
       includeExecution,
       retryId,
       studyData,
-      ...(scopedStudy
+      ...(isStudy
         ? { studyFilters, studyShortcut: options.shortcut, confirmedStudy: options.selection }
         : {}),
       examReview,
@@ -214,7 +211,7 @@ export function AITutor({
       <div className="tutor-options">
         {aiUnavailable ? (
           <p className="gemini-persistence">
-            {scopedStudy
+            {isStudy
               ? "홈 AI 연결을 준비 중입니다. 학습 기록은 아래 버튼으로 바로 조회할 수 있습니다."
               : "AI 질문과 노트 생성은 준비 중입니다. 잔여 횟수는 보존됩니다. 문제 풀이와 수동 노트는 무료로 이용할 수 있습니다."}
           </p>
@@ -226,13 +223,11 @@ export function AITutor({
             </p>
           )
         )}
-        {!scopedStudy && (
+        {!isStudy && (
           <div className="gemini-context-bar">
             <button aria-expanded={contextOpen} onClick={() => setContextOpen((value) => !value)}>
               <span className="context-dot" />
-              {isStudy ? (
-                "전체 문제의 질문 기록 · 노트 · 형광펜 참고"
-              ) : examReview ? (
+              {examReview ? (
                 "제출한 코드 · 기준 풀이 · 채점 결과 첨부"
               ) : (
                 <>현재 문제 + 최신 코드 {code.split("\n").length}줄 첨부</>
@@ -241,13 +236,11 @@ export function AITutor({
             </button>
           </div>
         )}
-        {!scopedStudy && contextOpen && (
+        {!isStudy && contextOpen && (
           <div className="gemini-context-detail">
             <strong>{problem.title}</strong>
             <p>
-              {isStudy
-                ? "전송할 때마다 최신 노트·강조 내용과 저장된 문제별 질문 이력을 조회합니다. 전체 코드는 보내지 않습니다."
-                : examReview
+              {examReview
                   ? "문제 조건 · 데이터 열 설명 · 제출한 코드 · 이 문항의 기준 풀이와 채점 결과"
                   : "수행 조건 · 변수 설명 · 데이터 미리보기 · 현재 코드"}
             </p>
@@ -270,7 +263,7 @@ export function AITutor({
             )}
           </div>
         )}
-        {scopedStudy && (
+        {isStudy && (
           <StudyFilters
             filters={studyFilters}
             catalog={studyData.catalog}
@@ -302,28 +295,16 @@ export function AITutor({
             <Bot size={27} />
             <strong>{isStudy ? "학습 기록을 함께 정리해 볼까요?" : "어디에서 막혔나요?"}</strong>
             <p>
-              {scopedStudy
+              {isStudy
                 ? "질문을 쓰거나 참고 범위를 고르세요."
-                : isStudy
-                  ? "문제별 AI 질문 이력과 노트,"
-                  : "질문할 때마다 지금 작성한 코드와"}
-              {!scopedStudy && (
-                <>
-                  <br />
-                  {isStudy
-                    ? "형광펜으로 강조한 내용을 참고합니다."
-                    : "현재 문제를 함께 읽고 답해 드려요."}
-                </>
-              )}
+                : <>질문할 때마다 지금 작성한 코드와<br />현재 문제를 함께 읽고 답해 드려요.</>}
             </p>
             <div>
-              {!exhausted && (scopedStudy
+              {!exhausted && (isStudy
                 ? ready
                   ? ["1유형 형광펜의 공통점을 정리해 줘", "다시 풀기로 표시한 문제의 노트를 요약해 줘"]
                   : []
-                : isStudy
-                  ? STUDY_PROMPTS
-                  : [
+                : [
                       "정답 말고 다음 단계 힌트만 줘",
                       "내 코드의 오류 원인을 알려줘",
                       "문제 조건을 놓친 부분이 있어?",
@@ -331,7 +312,7 @@ export function AITutor({
               ).map((question) => (
                 <button
                   key={question}
-                  disabled={scopedStudy && busy}
+                  disabled={isStudy && busy}
                   onClick={() => {
                     setDraft(question);
                     input.current?.focus();
@@ -362,7 +343,7 @@ export function AITutor({
         }}
       >
         {isStudy && tutor.studyCoverage && <p className="gemini-study-coverage">{tutor.studyCoverage}</p>}
-        {scopedStudy && tutor.pending?.routing && tutor.pending.pid === problem.id && (
+        {isStudy && tutor.pending?.routing && tutor.pending.pid === problem.id && (
           <p className="gemini-study-coverage" role="status">
             질문의 참고 범위를 확인하는 중…
           </p>
@@ -471,19 +452,19 @@ export function AITutor({
         {exhausted && (
           <p className="gemini-other-pending" role="status">
             무료 AI 횟수를 모두 사용했습니다.{" "}
-            {scopedStudy ? "학습 기록은 계속 조회할 수 있습니다." : "기존 대화와 노트는 계속 볼 수 있습니다."}
+            {isStudy ? "학습 기록은 계속 조회할 수 있습니다." : "기존 대화와 노트는 계속 볼 수 있습니다."}
           </p>
         )}
         <div className="gemini-input-wrap">
           <textarea
             ref={input}
             aria-label="AI에게 질문"
-            disabled={aiUnavailable || (exhausted && !scopedStudy) || (scopedStudy && busy)}
+            disabled={aiUnavailable || (exhausted && !isStudy) || (isStudy && busy)}
             rows={2}
             maxLength={MAX_QUESTION_CHARS}
             placeholder={
               exhausted
-                ? scopedStudy
+                ? isStudy
                   ? "예: 다시 풀기 목록 보여 줘"
                   : "AI 이용 한도에 도달했습니다."
                 : ready
@@ -531,7 +512,7 @@ export function AITutor({
           <span>
             {aiUnavailable
               ? "AI 기능은 아직 연결되지 않았습니다."
-              : scopedStudy
+              : isStudy
                 ? "답변을 생성할 때만 질문과 참고 자료를 OpenAI로 전송합니다."
                 : worksWithCloudflare
                   ? "질문·첨부 내용은 Cloudflare Workers AI로 전송됩니다."

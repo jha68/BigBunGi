@@ -3,6 +3,7 @@ import { now, stmt, fail, json, body, redirect, requireAccount, PublicError } fr
 import { session, login, callback, logout, clearOAuthCookie } from "./auth.mjs";
 import { deleteAccount } from "./account.mjs";
 import { importGuest } from "./guest-import.mjs";
+import { aiConsent } from "./ai-consent.mjs";
 import { generate } from "./ai-generation.mjs";
 import { entitlements, cancelAI } from "./credits.mjs";
 import { limitAccountLookup, limitRecordRequest } from "./record-policy.mjs";
@@ -10,6 +11,7 @@ import { recordRoute } from "./records.mjs";
 import { features } from "./features.mjs";
 import { GOOGLE_LOGIN_PATH, GOOGLE_LOGIN_RATE } from "./login-rate-limit.mjs";
 import { storedAI, expireResponses } from "./ai-responses.mjs";
+import { cleanupRejoinQuota } from "./beta-quota.mjs";
 
 export default {
   async fetch(request, env) {
@@ -78,6 +80,7 @@ export default {
           return json({ ok: true }, 200, {
             "Set-Cookie": await logout(request, env),
           });
+        if (path === "/api/ai-consent") return await aiConsent(request, env, user.id);
         if (path === "/api/ai" && request.method === "POST")
           return await generate(request, env, user.id);
         const aiResult = /^\/api\/ai\/([^/]+)$/.exec(path);
@@ -114,7 +117,7 @@ export default {
           stmt(env, "DELETE FROM oauth_agreements WHERE expires_at<=?", now()),
           stmt(env, "DELETE FROM deleted_accounts WHERE deleted_at<?", now() - 30 * 86400),
           stmt(env, "DELETE FROM ai_cancellations WHERE created_at<?", now() - AI_RECOVERY_SECONDS),
-          stmt(env, "DELETE FROM ai_beta_deletions WHERE expires_at<=unixepoch()"),
+          ...cleanupRejoinQuota(env),
           stmt(
             env,
             "UPDATE ai_requests SET status='failed' WHERE status='pending' AND expires_at<=?",

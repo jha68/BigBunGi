@@ -51,6 +51,11 @@ export function acknowledgeGuest(journal, batch) {
   if (journal.pending?.id === batch.id) journal.pending = null;
   return journal;
 }
+export function forgetDeletedAccount(journal, userId) {
+  // The deleted account can no longer acknowledge its import. Leave all guest edits intact.
+  if (userId && journal.pending?.userId === userId) journal.pending = null;
+  return journal;
+}
 
 // IndexedDB read/write transactions serialize edits and acknowledgements across tabs.
 let connection, pending = Promise.resolve();
@@ -97,5 +102,6 @@ export const guestJournal = {
     return structuredClone(batch);
   }),
   acknowledge: batch => transact(journal => acknowledgeGuest(journal, batch)),
+  forgetAccount: userId => transact(journal => forgetDeletedAccount(journal, userId)),
   releaseConflict: id => transact(journal => { if (journal.pending?.id === id) journal.pending = null; }),
 };

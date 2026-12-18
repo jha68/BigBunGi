@@ -2,7 +2,7 @@
 import asyncio
 import os
 from urllib.parse import urlparse
-from browser_profile import expect_profile, profile_action
+from browser_profile import confirm_first_transfer, expect_profile, profile_action
 from playwright.async_api import async_playwright, expect
 
 BASE=os.environ.get('APP_URL','http://127.0.0.1:3000')
@@ -133,6 +133,7 @@ async def main():
     page.on('request',lambda request: captured.append(request.post_data_json) if request.method=='POST' and request.url==BASE+'/api/ai' else None)
     await page.get_by_label('AI에게 질문',exact=True).fill('삭제 확인용 질문')
     await page.get_by_role('button',name='AI 질문 보내기').click()
+    await confirm_first_transfer(page, 'gemini')
     await expect(page.locator('.gemini-turn')).to_contain_text('모의 AI 답변')
     await expect(page.locator('.gemini-history-status')).to_contain_text('AI 대화 저장됨')
     assert await remaining()==initial-1

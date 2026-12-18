@@ -5,7 +5,7 @@ import { useSaaS } from "./saas-context.js";
 import { storedNoteRequestKey } from "./saas-client.js";
 import { makeContext } from "./ai-context.js";
 import { createConversationStore } from "./conversation-store.js";
-import { describeStudyCoverage, loadStudyContext } from "./study-context.js";
+import { useAITransfer } from "./AITransfer.jsx";
 import { planStudySelection, prepareStudyReply } from "./scoped-study.js";
 import { MAX_CONVERSATION_TURNS, MAX_QUESTION_CHARS } from "../../shared/ai-limits.mjs";
 
@@ -25,6 +25,7 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
   const accountId = user?.id;
   const accountApi = user ? api : null;
   const aiReady = Boolean(user && features?.ai);
+  const { authorize, transferDialog } = useAITransfer(accountApi);
   const [drafts, setDrafts] = useState({});
   const [conversationStates, setConversationStates] = useState({});
   const historyStore = useMemo(
@@ -107,7 +108,24 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
     [historyStore, registerBeforeLogout],
   );
   async function requestAI(params) {
-    const promise = serverAI(params);
+    const { signal, conversationId, epoch } = params;
+    const transferProvider = params.task === "study-filtered" ? "openai" : features.practiceAiProvider || "gemini";
+    const checkConversation = () => {
+      signal.throwIfAborted();
+      if (epoch !== historyStore.epoch(conversationId) || !historyStore.ready(conversationId))
+        throw new Error("대화가 변경되었습니다. 최신 기록을 확인한 뒤 다시 보내 주세요.");
+    };
+    const promise = serverAI({
+      ...params,
+      transferProvider,
+      authorizeTransfer: async (payload) => {
+        checkConversation();
+        if (payload.transferProvider !== transferProvider)
+          throw new Error("AI 서비스가 변경되었습니다. 다시 질문해 주세요.");
+        await authorize(payload, signal);
+        checkConversation();
+      },
+    });
     requestDone.current = promise;
     try {
       return await promise;
@@ -144,7 +162,7 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
     confirmedStudy,
     examReview,
   }) {
-    const scopedStudy = !!studyData && studyFilters !== undefined;
+    const scopedStudy = !!studyData;
     if (request.current || (!scopedStudy && !aiReady)) return;
     const turns = conversationStates[problem.id]?.turns || [];
     const previousTurn = retryId && turns.find((turn) => turn.id === retryId);
@@ -207,7 +225,6 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
       }
       recorded = true;
     };
-    if (!scopedStudy) recordTurn();
     request.current = controller;
     setPending({ pid, id, routing: scopedStudy && !studyShortcut && !confirmedStudy && !savedSelection });
     try {
@@ -217,8 +234,8 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
         if (!selection) {
           const proposed = studyShortcut || planStudyQuestion(turn.question);
           controller.signal.throwIfAborted();
-          if (proposed.action === "clarify") return "찾을 목록이나 요약할 기록을 질문에 적어 주세요.";
-          const plan = planStudySelection(proposed, studyFilters, history);
+          if (proposed.action === "clarify") return proposed.message || "찾을 목록이나 요약할 기록을 질문에 적어 주세요.";
+          const plan = planStudySelection(proposed, studyFilters || {}, history);
           if (plan.conflict) return { conflict: { ...plan.conflict, epoch } };
           selection = plan.selection;
         }
@@ -247,17 +264,11 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
             : crypto.randomUUID();
         turn.aiTerminal = false;
         context = reply.context;
-        recordTurn();
-      } else if (studyData) {
-        context = await loadStudyContext(studyData, question, {
-          api: accountApi,
-          snapshots: historyStore.snapshots,
-          signal: controller.signal,
-        });
-        setStudyCoverage(describeStudyCoverage(context.coverage));
       }
       const response = await requestAI({
-        task: scopedStudy ? "study-filtered" : studyData ? "study" : "chat",
+        task: scopedStudy ? "study-filtered" : "chat",
+        // Declining leaves the draft intact, including when no request was previously made.
+        beforeSend: recordTurn,
         recoveryOnly: exhausted,
         requestId: turn.aiRequestId || id,
         conversationId: pid,
@@ -266,8 +277,11 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
         question,
         history: scopedStudy ? [] : history,
         signal: controller.signal,
-        onText: (answer) => updateTurn(pid, id, { answer }),
       });
+      if (!recorded) {
+        if (epoch !== historyStore.epoch(pid) || !historyStore.ready(pid)) return "대화가 변경되었습니다.";
+        recordTurn();
+      }
       updateTurn(pid, id, {
         answer: response.text,
         truncated: response.truncated,
@@ -275,7 +289,11 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
       });
     } catch (error) {
       const message = generationError(error, "응답");
-      if (!recorded) return message;
+      if (!recorded) {
+        if (error.declined) return;
+        // A retry can discover a terminal or deleted answer before any transfer.
+        if (!previousTurn || (!error.unavailable && !error.terminal)) return message;
+      }
       updateTurn(pid, id, {
         error: message,
         status: "error",
@@ -335,6 +353,10 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
       sessionStorage.removeItem(noteRequestKey);
     } catch (error) {
       if (error.terminal || error.unavailable) sessionStorage.removeItem(noteRequestKey);
+      if (error.declined) {
+        setNoteGenerations((previous) => ({ ...previous, [pid]: null }));
+        return;
+      }
       update({
         status: "error",
         error: generationError(error, "노트"),
@@ -372,6 +394,7 @@ export function AIProvider({ children, registerBeforeLogout, account }) {
       }}
     >
       {children}
+      {transferDialog}
     </TutorContext.Provider>
   );
 }

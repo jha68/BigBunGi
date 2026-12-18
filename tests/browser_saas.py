@@ -3,7 +3,8 @@ import asyncio
 import os
 import re
 from urllib.parse import urlparse
-from browser_profile import expect_profile, open_profile, profile_action
+from browser_profile import confirm_first_transfer, expect_profile, open_profile, profile_action
+from browser_wait import expect_condition
 from playwright.async_api import async_playwright, expect
 
 BASE = os.environ.get('APP_URL', 'http://127.0.0.1:3000').rstrip('/')
@@ -20,6 +21,63 @@ async def expect_beta_profile(page, status):
     await profile.get_by_role('button', name='프로필 닫기').click()
 
 
+async def check_home_transfer(page, transfer_posts):
+    # Account A already consented to practice AI. Home AI needs separate permission.
+    await expect_profile(page, '서버 저장됨')
+    await page.locator('.brand').click()
+    await page.get_by_role('button', name='AI 질문하기', exact=True).click()
+    composer = page.get_by_label('AI에게 질문', exact=True)
+    send = page.get_by_role('button', name='AI 질문 보내기')
+    dialog = page.locator('.ai-transfer-dialog')
+    await composer.fill('이전 대화는 제외하고 노트만 요약해 줘')
+    await send.click()
+    await expect(dialog).to_contain_text('OpenAI')
+    preview = dialog.locator('.transfer-preview')
+    await expect(preview).to_contain_text('풀이 노트')
+    await preview.locator('summary').click()
+    await expect(preview).to_contain_text('ACCOUNT_A_PRIVATE_NOTE')
+    await expect(preview).not_to_contain_text('ACCOUNT_A_PRIVATE_QUESTION')
+    shown = await preview.locator('pre').all_text_contents()
+    await page.set_viewport_size({'width': 390, 'height': 844})
+    assert await dialog.evaluate('d => d.scrollWidth <= d.clientWidth'), 'Mobile consent overflow'
+    body = await confirm_first_transfer(page, 'openai')
+    await page.set_viewport_size({'width': 1440, 'height': 1000})
+    assert body['task'] == 'study-filtered' and not body['history']
+    documents = body['context']['documents']
+    assert [d['text'] for d in documents] == shown
+    assert {d['source'] for d in documents} == {'notes'}
+    assert any('ACCOUNT_A_PRIVATE_NOTE' in d['text'] for d in documents)
+    assert 'ACCOUNT_A_PRIVATE_QUESTION' not in str(body)
+    await expect(page.locator('.gemini-turn')).to_contain_text('모의 홈 AI 답변')
+    await page.locator('.gemini-history-status.saved').wait_for()
+
+    # The preview remains mandatory on repeat requests, and cancel never sends.
+    sent = len(transfer_posts)
+    await composer.fill('노트 요약해 줘')
+    await send.click()
+    await expect(dialog).to_be_visible()
+    await expect(dialog.get_by_role('checkbox')).to_have_count(0)
+    await dialog.get_by_role('button', name='취소', exact=True).click()
+    await profile_action(page, '계정 관리')
+    account = page.locator('.account-dialog')
+    async with page.expect_response(
+        lambda r: r.url == BASE + '/api/ai-consent' and r.request.method == 'DELETE'
+    ) as withdrawn:
+        await account.get_by_role('button', name='홈 AI 동의 철회', exact=True).click()
+    assert (await (await withdrawn.value).json())['providers'] == ['gemini']
+    await expect(account.get_by_role('button', name='연습 AI 동의 철회')).to_be_visible()
+    await account.get_by_role('button', name='닫기', exact=True).click()
+    await composer.fill('풀이 노트 요약해 줘')
+    await send.click()
+    checkbox = dialog.get_by_role('checkbox', name='개인정보 국외 이전에 동의합니다')
+    await expect(checkbox).to_be_visible()
+    await expect(checkbox).not_to_be_checked()
+    await dialog.get_by_role('button', name='취소', exact=True).click()
+    await expect_profile(page, '남은 AI 횟수97회')
+    assert len(transfer_posts) == sent
+    print('Home opt-in, note-only preview and payload, cancellation and provider withdrawal verified.', flush=True)
+
+
 async def check_combined_limit(page):
     # The local account B is fresh. The problem tutor, notes and study tutor
     # share a single allowance, even after a page reload and a problem change.
@@ -28,6 +86,8 @@ async def check_combined_limit(page):
     for index in range(8):
         await composer.fill(f'계정별 질문 {index + 1}')
         await send.click()
+        if index == 0:
+            await confirm_first_transfer(page, 'gemini')
         await expect(page.locator('.gemini-turn').nth(index)).to_contain_text('모의 AI 답변')
     await page.locator('.gemini-history-status.saved').wait_for()
     await page.get_by_role('tab', name='노트', exact=True).click()
@@ -39,9 +99,9 @@ async def check_combined_limit(page):
     await page.locator('.brand').click()
     await page.get_by_role('button', name='AI 질문하기', exact=True).click()
     await composer.fill('전체 노트를 요약해 줘.')
-    async with page.expect_response(BASE + '/api/ai') as home:
-        await send.click()
-    assert (await home.value).request.post_data_json['task'] == 'study-filtered'
+    await send.click()
+    home = await confirm_first_transfer(page, 'openai')
+    assert home['task'] == 'study-filtered'
     await expect(page.locator('.gemini-turn')).to_contain_text('모의 홈 AI 답변')
     await page.locator('.gemini-history-status.saved').wait_for()
     await expect(page.locator('.gemini-heading')).to_contain_text('100회 중 90회 남음')
@@ -98,7 +158,7 @@ async def main():
         browser = await p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH', '/usr/bin/chromium'), headless=True)
         context = await browser.new_context(color_scheme='light', viewport={'width':1440,'height':1000})
         page = await context.new_page()
-        errors, external = [], []
+        errors, external, transfer_posts = [], [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
         await page.expose_function("reportBlockedDirective", lambda directive: errors.append("CSP " + directive))
         await page.add_init_script("""document.addEventListener('securitypolicyviolation',
@@ -108,6 +168,8 @@ async def main():
 
         async def local_only(route):
             url = route.request.url
+            if route.request.method == 'POST' and url in (BASE + '/api/ai', BASE + '/api/ai-consent'):
+                transfer_posts.append(url)
             if url.startswith((BASE + '/api/billing', BASE + '/api/ai/study/route')) or (
                 url.startswith('http') and not url.startswith((BASE + '/', runner_origin + '/'))
             ):
@@ -266,8 +328,16 @@ async def main():
             await expect(page.get_by_label('풀이 노트', exact=True)).to_be_enabled()
             await expect_profile(page, "남은 AI 횟수100회")
         else:
+            await page.get_by_label('AI에게 질문', exact=True).fill('CANCEL_BEFORE_CONSENT')
+            await page.get_by_role('button', name='AI 질문 보내기').click()
+            await page.locator('.ai-transfer-dialog').get_by_role('button', name='취소', exact=True).click()
+            await expect(page.locator('.gemini-turn')).to_have_count(0)
+            await expect(page.get_by_label('AI에게 질문', exact=True)).to_have_value('CANCEL_BEFORE_CONSENT')
+            await expect_profile(page, '남은 AI 횟수100회')
+            assert not transfer_posts, transfer_posts
             await page.get_by_label('AI에게 질문', exact=True).fill('ACCOUNT_A_PRIVATE_QUESTION')
             await page.get_by_role('button', name='AI 질문 보내기').click()
+            await confirm_first_transfer(page, 'gemini')
             await expect(page.locator('.gemini-turn')).to_contain_text('모의 AI 답변')
             await page.locator('.gemini-history-status.saved').wait_for(timeout=15000)
             await expect_profile(page, "남은 AI 횟수99회")
@@ -276,6 +346,7 @@ async def main():
             await expect(page.locator('.note-ai-preview')).to_contain_text('모의 AI 답변')
             await page.get_by_role('button', name='내 노트에 추가', exact=True).click()
             await expect_profile(page, "남은 AI 횟수98회")
+            await check_home_transfer(page, transfer_posts)
         await page.get_by_role('button', name=re.compile('작업형 3유형')).click()
         await page.get_by_role('button', name='다시 풀 문제 등록', exact=True).click()
         await page.locator('.brand').click()
@@ -293,7 +364,9 @@ async def main():
         await expect(other.get_by_role('textbox', name='Python 코드 편집기')).to_contain_text('ACCOUNT_A_CODE')
         await other.get_by_role('textbox', name='Python 코드 편집기').click()
         await other.keyboard.press('End'); await other.keyboard.insert_text('\n# UNSAVED_ACCOUNT_A')
-        await profile_action(page, "로그아웃")
+        async with page.expect_navigation(url=BASE + '/'):
+            await profile_action(page, "로그아웃")
+        await expect_condition(page, "() => localStorage.getItem('bigbungi.saas.account') === 'guest'")
         await expect_profile(page, "비회원 무료 학습")
         await context.request.get(BASE + '/__test__/login/B')
         await page.goto(BASE + '/?login=B#t1-01')

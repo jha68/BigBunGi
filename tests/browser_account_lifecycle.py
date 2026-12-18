@@ -30,6 +30,28 @@ async def code(page, text):
     await page.keyboard.insert_text(text)
 
 
+async def guest_journal(page, seed_account=None):
+    # Simulate an import whose acknowledgement was lost just before deletion.
+    return await page.evaluate("""id => new Promise((resolve, reject) => {
+        const open = indexedDB.open("bigbungi-guest-changes", 1);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction("journal", id ? "readwrite" : "readonly");
+            const store = tx.objectStore("journal"), read = store.get("current");
+            read.onsuccess = () => {
+                if (!id) return;
+                const path = ["notes","t1-02"], after = {exists:true, value:"KEEP_GUEST_NOTE"};
+                read.result.entries[JSON.stringify(path)] = {path, before:after, after, version:crypto.randomUUID()};
+                read.result.pending = {id:"orphan", userId:id, entries:[]};
+                store.put(read.result, "current");
+            };
+            tx.onabort = () => { db.close(); reject(tx.error); };
+            tx.oncomplete = () => { db.close(); resolve(read.result); };
+        };
+    })""", seed_account)
+
+
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH", "/usr/bin/chromium"), headless=True)
@@ -171,8 +193,33 @@ async def main():
         await expect(deletion).to_be_disabled()
         await dialog.get_by_role("textbox").fill(user["email"])
         await expect(deletion).to_be_enabled()
-        await deletion.click()
+        assert await page.evaluate("localStorage.getItem('bigbungi.saas.account')") == account
+        sibling = await context.new_page()
+        await sibling.goto(BASE + "/#t1-01")
+        await expect_profile(sibling, "계정 관리")
+        await sibling.evaluate("""id => {
+            sessionStorage.setItem(`bigbungi.saas.${id}.fixture`, "ACCOUNT_ONLY");
+            sessionStorage.setItem("bigbungi.saas.other-user.fixture", "KEEP_OTHER_ACCOUNT");
+        }""", account)
+        await page.evaluate("""account => {
+            localStorage.setItem("bigbungi.saas.conversation-event",
+                JSON.stringify({account, pid:"t1-01", epoch:1, nonce:crypto.randomUUID()}));
+            localStorage.setItem("bigbungi.saas.other-user.practice", "KEEP_OTHER_ACCOUNT");
+        }""", account)
+        before = await guest_journal(page, account)
+        async with sibling.expect_navigation():
+            await deletion.click()
         await expect(page.get_by_role("heading", name="계정이 삭제되었습니다")).to_be_visible()
+        # Check before navigating back to guest mode, which also updates the active account.
+        assert await page.evaluate("localStorage.getItem('bigbungi.saas.account')") in (None, "guest")
+        assert await page.evaluate("localStorage.getItem('bigbungi.saas.conversation-event')") is None
+        assert await page.evaluate("localStorage.getItem('bigbungi.saas.other-user.practice')") == "KEEP_OTHER_ACCOUNT"
+        after = await guest_journal(page)
+        assert after["pending"] is None and after["entries"] == before["entries"]
+        await expect_profile(sibling, "비회원 무료 학습")
+        assert await sibling.evaluate("id => sessionStorage.getItem(`bigbungi.saas.${id}.fixture`)", account) is None
+        assert await sibling.evaluate("sessionStorage.getItem('bigbungi.saas.other-user.fixture')") == "KEEP_OTHER_ACCOUNT"
+        await sibling.close()
         assert (await api(page, "/session"))["data"]["user"] is None
         assert (await api(page, "/state", account=account))["status"] == 401
         await page.get_by_role("link", name="비회원으로 학습하기", exact=True).click()

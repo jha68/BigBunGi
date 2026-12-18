@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { DAILY_CALLS, reserveProviderCalls } from "../beta-quota.mjs";
+import { DAILY_CALLS, reserveProviderCalls, restoreUsage } from "../beta-quota.mjs";
 import { AI_ACCOUNT_LIMIT, AI_WINDOW_LIMIT, AI_WINDOW_SECONDS } from "../../shared/ai-limits.mjs";
 import { aiBody, fixture, gemini, turn } from "./helpers.mjs";
 
@@ -13,7 +13,7 @@ test("D1 enforces a rolling account window across features and atomically admits
   const f = await fixture({ HOME_AI_ENABLED: "true", OPENAI_API_KEY: "mock-home" });
   t.after(f.close);
   const user = await f.user(), other = await f.user(), first = aiBody();
-  const home = { ...aiBody(), conversationId: "home", task: "study-filtered",
+  const home = { ...aiBody(), transferProvider: "openai", conversationId: "home", task: "study-filtered",
     context: { documents: [{ id: "t1-01", title: "복습", source: "notes", text: "질문" }] } };
   f.mock.get("https://api.openai.com").intercept({ path: "/v1/responses", method: "POST" })
     .reply(200, { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "ok" }] }] });
@@ -54,6 +54,43 @@ test("failed, cancelled and expired attempts count for 600 seconds, without spen
   assert.ok(+limited.headers.get("Retry-After") <= 150);
   assert.equal((await rights(f, user)).total, AI_ACCOUNT_LIMIT);
   assert.equal((await f.db.prepare("SELECT calls FROM ai_provider_budget").first()).calls, 1);
+});
+
+test("deletion never carries forward a 31-day-old request or inherited cooldown, even before cleanup", async t => {
+  const f = await fixture();
+  t.after(f.close);
+  const user = await f.user(), env = { ...f.bindings, DB: f.db };
+  const remove = async account => {
+    const response = await f.call("/account", {
+      user: account, method: "DELETE", body: { confirmation: account.id + "@example.com" },
+    });
+    assert.equal(response.status, 200);
+    return f.db.prepare("SELECT used,last_request FROM ai_beta_deletions").first();
+  };
+  const rejoin = async () => {
+    const next = await f.user(user.sub);
+    await f.db.batch(await restoreUsage(env, user.sub));
+    return next;
+  };
+  gemini(f).persist();
+  assert.equal((await ask(f, user)).status, 200);
+  assert.ok((await remove(user)).last_request > 0);
+  const next = await rejoin();
+  assert.equal((await ask(f, next)).status, 429);
+  // Simulate a user who rejoined immediately, then returned a month later.
+  // Older deployments left this expired cooldown attached to the new account.
+  await f.db.prepare("UPDATE ai_rejoin_cooldowns SET last_request=unixepoch()-31*86400 WHERE user_id=?")
+    .bind(next.id).run();
+  assert.deepEqual(await remove(next), { used: 1, last_request: 0 });
+  const again = await rejoin();
+  assert.equal((await rights(f, again)).total, 99);
+  assert.equal((await ask(f, again)).status, 200);
+  await f.db.prepare("UPDATE ai_requests SET created_at=unixepoch()-31*86400 WHERE user_id=?").bind(again.id).run();
+  assert.deepEqual(await remove(again), { used: 2, last_request: 0 });
+  // More than 30 days since deletion, even if the scheduled purge was delayed.
+  await f.db.prepare("UPDATE ai_beta_deletions SET expires_at=expires_at-31*86400").run();
+  assert.equal((await rights(f, await rejoin())).total, AI_ACCOUNT_LIMIT);
+  assert.equal(await f.db.prepare("SELECT subject_key FROM ai_beta_deletions").first(), null);
 });
 
 test("100 successful generations across ten windows exhaust the account even after deletion and retries", async t => {

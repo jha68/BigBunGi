@@ -65,8 +65,8 @@ if (process.env.SAAS_TEST_BASIC !== "true") {
     }).persist();
 }
 const users = {
-  A: await f.user("test-account-A"),
-  B: await f.user("test-account-B"),
+  A: await f.user("test-account-A", { consent: false }),
+  B: await f.user("test-account-B", { consent: false }),
 };
 const runnerServer = await startLocalRunner(origin);
 const server = createServer(async (request, response) => {

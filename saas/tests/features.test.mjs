@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fixture, aiBody, state, turn, timestamp, gemini } from "./helpers.mjs";
-import { AI_ACCOUNT_LIMIT } from "../../shared/ai-limits.mjs";
+import { AI_ACCOUNT_LIMIT, AI_WINDOW_SECONDS } from "../../shared/ai-limits.mjs";
 import { AI_RECOVERY_SECONDS } from "../../shared/ai-recovery.mjs";
 
 for (const retainedKeys of [false, true]) {
@@ -97,4 +97,26 @@ test("scheduled cleanup expires only old cancellation markers and deleted-accoun
   await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() });
   assert.deepEqual((await f.db.prepare("SELECT id FROM ai_cancellations").all()).results, [{ id: "fresh" }]);
   assert.deepEqual((await f.db.prepare("SELECT subject_key FROM ai_beta_deletions").all()).results, [{ subject_key: "fresh" }]);
+});
+
+test("cleanup discards stale rejoin timestamps and unneeded digests while preserving spent uses", async t => {
+  const f = await fixture();
+  t.after(f.close);
+  const active = await f.user(), legacy = await f.user(), now = timestamp();
+  const recent = now - 60, stale = now - AI_WINDOW_SECONDS, historical = now - 31 * 86400;
+  const expiry = now + 29 * 86400;
+  await f.db.batch([
+    f.db.prepare("INSERT INTO ai_rejoin_cooldowns VALUES(?,?),(?,?)").bind(active.id, recent, legacy.id, historical),
+    ...[["failed-only", 0, stale], ["legacy", 3, historical], ["recent", 0, recent], ["used", 4, stale]]
+      .map(([key, used, last]) => f.db.prepare("INSERT INTO ai_beta_deletions VALUES(?,?,?,?)")
+        .bind(key, used, last, expiry)),
+  ]);
+  await (await f.mf.getWorker()).scheduled({ cron: "*/15 * * * *" });
+  assert.deepEqual((await f.db.prepare("SELECT * FROM ai_rejoin_cooldowns").all()).results,
+    [{ user_id: active.id, last_request: recent }]);
+  assert.deepEqual((await f.db.prepare("SELECT * FROM ai_beta_deletions ORDER BY subject_key").all()).results, [
+    { subject_key: "legacy", used: 3, last_request: 0, expires_at: expiry },
+    { subject_key: "recent", used: 0, last_request: recent, expires_at: expiry },
+    { subject_key: "used", used: 4, last_request: 0, expires_at: expiry },
+  ]);
 });

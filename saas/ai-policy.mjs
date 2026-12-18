@@ -13,7 +13,7 @@ const record = (value) => value !== null && typeof value === "object" && !Array.
 const text = (value, max) => typeof value === "string" && value.length <= max;
 
 export function validAIInput({ task, conversationId, question, context, history, instructions }) {
-  const study = task === "study" || task === "study-filtered";
+  const study = task === "study-filtered";
   if (study !== (conversationId === "home")) return false;
   if (
     !history.every(
@@ -28,7 +28,6 @@ export function validAIInput({ task, conversationId, question, context, history,
   if (task === "notes") return text(instructions, MAX_NOTE_INSTRUCTION_CHARS);
   if (!text(question, MAX_QUESTION_CHARS) || !question.trim() || !record(context)) return false;
   if (task === "study-filtered") return true; // makeHomeAnswer validates the selected documents.
-  if (task === "study") return context.scope === "study" && Array.isArray(context.problems);
   if (
     task !== "chat" ||
     !record(context.problem) ||

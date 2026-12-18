@@ -1,5 +1,7 @@
 // Public service information shared by the browser and the OAuth handler.
-export const POLICY_VERSION = "2026-12-18.1";
+export const POLICY_VERSION = "2026-12-18.2";
+// Update when a recipient, transfer country, data item, purpose or retention term changes.
+export const AI_TRANSFER_VERSION = "2026-12-18.2";
 // Public contact supplied by the operator; keep policy and support in sync.
 export const SERVICE_CONTACT = {
   operator: "운영자",

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import worker from "../worker.mjs";
 import { generate } from "../ai-generation.mjs";
 import { features } from "../features.mjs";
 import { PRACTICE_AI_MODEL } from "../practice-ai.mjs";
@@ -9,11 +10,12 @@ import { AI_ACCOUNT_LIMIT } from "../../shared/ai-limits.mjs";
 
 const completion = (text, reason = "stop") => ({ choices: [{ message: { content: text }, finish_reason: reason }] });
 const workerAi = (f, run) => ({
+  RECORD_LIMITER: { limit: async () => ({ success: true }) },
   AI_GENERATION_LIMITER: { limit: async () => ({ success: true }) },
   ...f.bindings, DB: f.db, AI_ENABLED: "true", AI_PROVIDER: "workers-ai", GEMINI_API_KEY: "", PRACTICE_AI: { run },
 });
 const requestFor = (input) => new Request(origin + "/api/ai", {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, transferProvider: "workers-ai" }),
 });
 
 test("deployment checks questions, notes and Home AI and removes the temporary account and credits", async (t) => {
@@ -38,7 +40,7 @@ test("deployment checks questions, notes and Home AI and removes the temporary a
     assert.equal(init.redirect, "manual");
     assert.equal(init.cache, "no-store");
     return init.body && JSON.parse(init.body).task !== "study-filtered"
-      ? generate(new Request(url, init), env, init.headers["X-BigBunGi-Account"])
+      ? worker.fetch(new Request(url, init), env)
       : f.mf.dispatchFetch(url, init);
   };
   const sql = async (batch) => f.db.batch(batch.split(";").filter((s) => s.trim()).map((s) => f.db.prepare(s.trim())));
@@ -74,6 +76,7 @@ test("home-only deployment checks clean up on failure and hide credentials and r
   };
   for (const status of [200, 502]) {
     const read = async (url, init) => {
+      if (url === origin + "/api/ai-consent") return Response.json({ providers: ["openai"] });
       assert.equal(url, origin + "/api/ai");
       assert.equal(JSON.parse(init.body).task, "study-filtered");
       credential = init.headers.Cookie.split("=")[1];
@@ -92,7 +95,7 @@ test("Workers AI partial responses are not charged, and legacy home requests are
   const user = await f.user();
   const result = [completion("잘린 답변", "length"), { response: "완료 답변", usage: { completion_tokens: 10 } }];
   const env = workerAi(f, () => Promise.resolve(result.shift()));
-  await assert.rejects(generate(requestFor({ ...aiBody(), task: "study", conversationId: "home" }), env, user.id), { status: 503 });
+  await assert.rejects(generate(requestFor({ ...aiBody(), task: "study", conversationId: "home" }), env, user.id), { status: 400 });
   assert.equal(result.length, 2);
   const partial = await generate(requestFor(aiBody()), env, user.id);
   assert.equal(partial.status, 502);

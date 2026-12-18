@@ -1,11 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { AI_TRANSFER_VERSION } from "../../shared/service-policy.mjs";
 import { AI_REQUEST_MAX_BYTES } from "../../shared/ai-limits.mjs";
 import {
   accountStorage,
   accountApi,
   createServerAI,
 } from "../src/saas-client.js";
+function approvedAI(api) {
+  const generate = createServerAI(api);
+  return (params) => generate({
+    ...params, transferProvider: params.task === "study-filtered" ? "openai" : "workers-ai",
+    authorizeTransfer: async () => {},
+  });
+}
+
 test("network failures and non-JSON server pages get usable Korean errors", async () => {
   await assert.rejects(accountApi(null, async () => { throw new TypeError("Failed to fetch"); })("/session"), /인터넷 연결/);
   await assert.rejects(accountApi(null, async () => new Response("<html>Bad Gateway</html>",{status:502}))("/session"), /서버 응답을 확인하지 못했습니다/);
@@ -14,7 +23,7 @@ test("network failures and non-JSON server pages get usable Korean errors", asyn
 test("deleted or expired AI recovery records never trigger a new POST, including repeat clicks", async () => {
   for (const status of ["deleted", "expired"]) {
     let posts = 0;
-    const ai = createServerAI(async (_path, method) => { if (method === "POST") posts++; return { status }; });
+    const ai = approvedAI(async (_path, method) => { if (method === "POST") posts++; return { status }; });
     for (let i=0;i<2;i++) await assert.rejects(ai({ requestId:"removed-response-id" }), error => error.unavailable === status);
     assert.equal(posts,0);
   }
@@ -49,8 +58,8 @@ test("lost AI response can be recovered after provider remount without a second 
     question: "Help",
     history: [],
   };
-  await assert.rejects(createServerAI(api)(params), /Connection lost/);
-  assert.equal((await createServerAI(api)(params)).text, "Completed answer");
+  await assert.rejects(approvedAI(api)(params), /Connection lost/);
+  assert.equal((await approvedAI(api)(params)).text, "Completed answer");
   assert.equal(count, 1);
 });
 test("AI cancel awaits server acknowledgement; completed race returns the charged answer", async () => {
@@ -62,7 +71,7 @@ test("AI cancel awaits server acknowledgement; completed race returns the charge
     queueMicrotask(() => controller.abort());
     return new Promise(() => {});
   };
-  const answer = await createServerAI(api)({
+  const answer = await approvedAI(api)({
     requestId: "cancel-race-123",
     signal: controller.signal,
   });
@@ -76,7 +85,7 @@ const aiParams = {
 
 test("chat sends at most six successful pairs without UI metadata or mutating the transcript", async () => {
   const posts = [];
-  const ai = createServerAI(async (path, method, body) => {
+  const ai = approvedAI(async (path, method, body) => {
     if (!method) return { status: "new" };
     posts.push(body);
     return { text: "답변" };
@@ -101,7 +110,7 @@ test("chat measures serialized UTF-8 and drops the oldest pairs before any curre
     question: "설명\n" + i, answer: "가".repeat(30000),
   }));
   let sent;
-  const ai = createServerAI(async (path, method, body) => {
+  const ai = approvedAI(async (path, method, body) => {
     if (!method) return { status: "new" };
     sent = body;
     return { text: "ok" };
@@ -119,7 +128,7 @@ test("chat measures serialized UTF-8 and drops the oldest pairs before any curre
 test("notes retain every completed pair or stop before generation, with recovery checked first", async () => {
   const posts = [];
   let previous = { status: "new" };
-  const ai = createServerAI(async (path, method, body) => {
+  const ai = approvedAI(async (path, method, body) => {
     if (!method) return previous;
     posts.push(body);
     return { text: "ok" };
@@ -143,7 +152,7 @@ test("notes retain every completed pair or stop before generation, with recovery
 
 test("incomplete responses stay recoverable and never publish an empty answer", async () => {
   const posts = [], displayed = [];
-  const ai = createServerAI(async (path, method, body) => {
+  const ai = approvedAI(async (path, method, body) => {
     if (!method) return { status: "new" };
     posts.push(body);
     return posts.length === 1 ? { text: "" } : { text: "완료" };
@@ -158,7 +167,7 @@ test("incomplete responses stay recoverable and never publish an empty answer", 
 test("cancelling the status check aborts promptly without starting generation", async () => {
   const controller = new AbortController();
   const calls = [];
-  const ai = createServerAI(async (path, method, body, { signal }) => {
+  const ai = approvedAI(async (path, method, body, { signal }) => {
     calls.push(path);
     return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
   });
@@ -170,7 +179,7 @@ test("cancelling the status check aborts promptly without starting generation", 
 
 test("only uncertain outcomes keep the exact request snapshot for a retry", async () => {
   const posts = [];
-  const ai = createServerAI(async (path, method, body) => {
+  const ai = approvedAI(async (path, method, body) => {
     if (!method) return { status: "new" };
     posts.push(body);
     if (posts.length === 1) throw new TypeError("lost response");
@@ -192,7 +201,7 @@ test("only uncertain outcomes keep the exact request snapshot for a retry", asyn
 test("an acknowledged cancellation does not retain the generation payload", async () => {
   const controller = new AbortController();
   const posts = [];
-  const ai = createServerAI(async (path, method, body) => {
+  const ai = approvedAI(async (path, method, body) => {
     if (!method) return { status: "new" };
     if (path.endsWith("/cancel")) return { status: "cancelled" };
     posts.push(body);
@@ -208,7 +217,7 @@ test("an acknowledged cancellation does not retain the generation payload", asyn
 test("exhausted accounts recover prior answers and notes without a new generation", async () => {
   const calls = [];
   let status = "succeeded";
-  const ai = createServerAI(async (path, method) => {
+  const ai = approvedAI(async (path, method) => {
     calls.push([path, method]);
     return { status, text: "마지막 답변" };
   });
@@ -240,4 +249,50 @@ test("AI throttling shows a retry time, preserves the server explanation and nev
   );
   assert.equal(calls, 1);
   await assert.rejects(api("/state"), { status: 429, message });
+});
+
+test("preview must approve the exact frozen request before recording or sending a turn", async () => {
+  const calls = [];
+  let recovered = false;
+  const ai = createServerAI(async (_path, method, body) => {
+    if (!method) return recovered ? { status: "succeeded", text: "복구" } : { status: "new" };
+    calls.push(body);
+    if (calls.length === 2) throw new TypeError("lost response");
+    return { text: "ok" };
+  });
+  const params = { ...aiParams, task: "study-filtered", conversationId: "home", transferProvider: "openai",
+    context: { documents: [{ id: "t1-01", source: "notes", title: "연습", text: "original" }] },
+    beforeSend: () => calls.push("record"),
+  };
+  await assert.rejects(ai(params), /동의/);
+  await assert.rejects(ai({ ...params, authorizeTransfer() { throw new Error("declined"); } }), /declined/);
+  assert.deepEqual(calls, []);
+  const previews = [];
+  params.authorizeTransfer = async payload => {
+    previews.push(structuredClone(payload));
+    payload.context.documents[0].text = "do not send mutated content";
+  };
+  await assert.rejects(ai(params), /lost response/);
+  params.context.documents[0].text = "new edit";
+  await ai(params);
+  assert.deepEqual(previews[0], previews[1]);
+  assert.deepEqual(calls, ["record", previews[0], "record", previews[1]]);
+  assert.equal(previews[0].transferVersion, AI_TRANSFER_VERSION);
+  assert.equal(previews[0].transferProvider, "openai");
+  recovered = true;
+  assert.equal((await ai(params)).text, "복구");
+  assert.equal(previews.length, 2);
+});
+
+test("a cancelled transfer preview cannot post a request or a cancellation", async () => {
+  const controller = new AbortController();
+  const ai = createServerAI(async (_path, method) => {
+    assert.equal(method, undefined);
+    return { status: "new" };
+  });
+  await assert.rejects(ai({
+    ...aiParams, signal: controller.signal, transferProvider: "workers-ai",
+    authorizeTransfer: async () => controller.abort(),
+    beforeSend: () => assert.fail("cancelled turn"),
+  }), { name: "AbortError" });
 });

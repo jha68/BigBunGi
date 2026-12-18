@@ -1,3 +1,5 @@
+import { AI_TRANSFER_VERSION } from "../shared/service-policy.mjs";
+import { requireAIConsent } from "./ai-consent.mjs";
 import { AI_RECOVERY_SECONDS, validAIRequestId } from "../shared/ai-recovery.mjs";
 import { AI_ACCOUNT_LIMIT, AI_WINDOW_LIMIT, AI_WINDOW_SECONDS } from "../shared/ai-limits.mjs";
 import { now, stmt, fail, json } from "./common.mjs";
@@ -102,7 +104,8 @@ async function replayRequest(env, userId, { requestId, fingerprint }) {
   );
 }
 
-async function reservationFailure(env, userId, { requestId, conversationId, epoch }) {
+async function reservationFailure(env, userId, { requestId, conversationId, epoch, provider }) {
+  await requireAIConsent(env, userId, provider);
   const currentEpoch = await conversationEpoch(env, userId, conversationId);
   if (currentEpoch !== epoch)
     return json(
@@ -153,6 +156,7 @@ export async function reserveAI(env, userId, request) {
       `INSERT OR IGNORE INTO ai_requests(user_id,id,fingerprint,status,grant_id,created_at,expires_at)
     SELECT ?,?,?,'pending',g.id,unixepoch(),unixepoch()+? FROM credit_grants g
     WHERE g.user_id=? AND g.kind='signup' AND g.id=?
+      AND EXISTS(SELECT 1 FROM ai_transfer_consents c WHERE c.user_id=g.user_id AND c.provider=? AND c.version=?)
       AND (SELECT COUNT(*) FROM ai_requests a WHERE a.user_id=g.user_id
            AND a.status='pending' AND a.expires_at>unixepoch()) < MIN(g.remaining,?)
       AND NOT EXISTS(SELECT 1 FROM ai_cancellations WHERE user_id=? AND id=?)
@@ -163,6 +167,8 @@ export async function reserveAI(env, userId, request) {
       RESERVATION_SECONDS,
       userId,
       "signup:" + userId,
+      request.provider,
+      AI_TRANSFER_VERSION,
       MAX_PENDING,
       userId,
       requestId,

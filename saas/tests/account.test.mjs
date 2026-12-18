@@ -23,7 +23,7 @@ test("account deletion requires its owner and exact email, erases all account da
     assert.equal(removed.status,200,await removed.clone().text());
     assert.match(removed.headers.get("set-cookie"),/Max-Age=0/);
     assert.equal(await f.db.prepare("SELECT id FROM users WHERE id=?").bind(a.id).first(),null);
-    for (const table of ["records","sessions","ai_requests","ai_request_context","conversation_epochs","guest_imports","ai_cancellations","credit_grants","account_agreements"])
+    for (const table of ["records","sessions","ai_requests","ai_request_context","conversation_epochs","guest_imports","ai_cancellations","credit_grants","account_agreements","ai_transfer_consents"])
       assert.equal((await f.db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE user_id=?`).bind(a.id).first()).n,0,table);
     assert.ok(await f.db.prepare("SELECT user_id FROM deleted_accounts WHERE user_id=?").bind(a.id).first());
     assert.equal((await f.call("/state",{user:a})).status,401);

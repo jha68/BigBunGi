@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { homeAnswer, makeHomeAnswer, verifyHomeAI } from "../home-ai.mjs";
+import { AI_TRANSFER_VERSION } from "../../shared/service-policy.mjs";
 import { STUDY_INPUT_TARGET, studyTokenEstimate } from "../../shared/study-filters.mjs";
 import { fixture, turn } from "./helpers.mjs";
 
@@ -9,6 +10,7 @@ const features = { AI_ENABLED: "false", HOME_AI_ENABLED: "true", OPENAI_API_KEY:
 const balance = (f, user) => f.call("/session", { user }).then(r => r.json()).then(r => r.entitlements.total);
 const ask = (f, user, body) => f.call("/ai", { user, method: "POST", body });
 const studyBody = () => ({
+  transferVersion: AI_TRANSFER_VERSION, transferProvider: "openai",
   requestId: randomUUID(), conversationId: "home", epoch: 0, task: "study-filtered",
   question: "이 강조 내용 요약해 줘",
   context: { documents: [{ id: "t1-02", title: "누락값 연습", source: "highlights", text: "강조한 구절" }] },
@@ -21,6 +23,29 @@ test("the old unmetered routing endpoint is unavailable even when Home AI is ena
   const reply = await f.call("/ai/study/route", { user, method: "POST", body: { question: "요약" } });
   assert.equal(reply.status, 404);
   assert.deepEqual((await (await f.call("/health")).json()).features, { ai: false, homeAI: true, payments: false });
+});
+
+test("home rejects excluded or ambiguous sources before reserving capacity or transferring documents", async t => {
+  const f = await fixture(features);
+  t.after(f.close);
+  const user = await f.user();
+  const question = "이전 대화는 제외하고 노트만 요약해 줘";
+  const note = { id: "t1-01", title: "연습", source: "notes", text: "선택한 노트" };
+  const dialogue = { ...note, source: "qa", text: "제외한 대화" };
+  const provider = f.mock.get("https://api.openai.com");
+  let sent;
+  provider.intercept({ path: "/v1/responses", method: "POST" }).reply(200, async req => {
+    sent = JSON.parse((await new Response(req.body).json()).input);
+    return JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "요약" }] }] });
+  });
+  const request = (question, documents) => ask(f, user, { ...studyBody(), question, context: { documents } });
+  assert.equal((await request(question, [note, dialogue])).status, 400);
+  assert.equal((await request("개인 정보는 빼고 노트만 요약", [note])).status, 400);
+  assert.equal(sent, undefined);
+  assert.equal(await f.db.prepare("SELECT 1 FROM ai_requests").first(), null);
+  assert.equal(await f.db.prepare("SELECT 1 FROM ai_provider_budget").first(), null);
+  assert.equal((await request(question, [note])).status, 200);
+  assert.deepEqual(sent.records, [{ ...note, source: "풀이 노트" }]);
 });
 
 test("filtered Home AI generates with only specified documents and debits a completed request once", async (t) => {
@@ -165,8 +190,9 @@ test("whole summaries preserve Unicode, budget escaped JSON and synthesize in so
   }
 });
 
-for (const deleting of [false, true]) {
-  test(`a whole summary stops before ${deleting ? "synthesis after deletion" : "the next batch after cancellation"} without a debit`, async t => {
+for (const [action, expectedStatus] of [["cancellation", 409], ["deletion", 410], ["withdrawal", 403]]) {
+  test(`a whole summary stops before the next transfer after ${action} without a debit`, async t => {
+    const deleting = action === "deletion";
     const f = await fixture(features);
     t.after(f.close);
     const user = await f.user(), input = studyBody();
@@ -183,14 +209,17 @@ for (const deleting of [false, true]) {
     const pending = ask(f, user, input);
     try {
       await Promise.race([started.promise, pending.then(response => assert.fail(`AI returned ${response.status} before provider`))]);
-      const stopped = deleting
-        ? await f.call("/conversations/home", { user, method: "DELETE", body: { revision: 0, epoch: 0 } })
-        : await f.call(`/ai/${input.requestId}/cancel`, { user, method: "POST", body: {} });
+      const stop = {
+        deletion: () => f.call("/conversations/home", { user, method: "DELETE", body: { revision: 0, epoch: 0 } }),
+        withdrawal: () => f.call("/ai-consent", { user, method: "DELETE", body: { provider: "openai" } }),
+        cancellation: () => f.call(`/ai/${input.requestId}/cancel`, { user, method: "POST", body: {} }),
+      };
+      const stopped = await stop[action]();
       assert.equal(stopped.status, 200);
     } finally {
       release.resolve();
     }
-    assert.equal((await pending).status, deleting ? 410 : 409);
+    assert.equal((await pending).status, expectedStatus);
     assert.deepEqual(calls, Array(deleting ? 2 : 3).fill(600));
     assert.equal(await balance(f, user), 100);
   });

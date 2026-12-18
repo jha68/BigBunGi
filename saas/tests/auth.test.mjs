@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { fixture, origin, hash, timestamp, aiBody } from "./helpers.mjs";
-import { POLICY_VERSION } from "../../shared/service-policy.mjs";
+import { AI_TRANSFER_VERSION, POLICY_VERSION } from "../../shared/service-policy.mjs";
 let f;
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -248,6 +248,9 @@ test("rejoining after deletion restores usage and cooldown only for the verified
   assert.notEqual(next.id, user.id);
   assert.equal(next.entitlements.total, 12);
   assert.equal((await f.db.prepare("SELECT * FROM ai_beta_deletions").first()), null);
+  assert.equal((await f.call("/ai-consent", {
+    method: "POST", user: next, body: { provider: "gemini", version: AI_TRANSFER_VERSION, agreed: true },
+  })).status, 200);
   assert.equal((await f.call("/ai", { method: "POST", user: next, body: aiBody() })).status, 429);
   await remove(next);
   assert.equal((await signIn()).entitlements.total, 12);
